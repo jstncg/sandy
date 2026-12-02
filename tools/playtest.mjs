@@ -117,6 +117,76 @@ const scenarios = {
     const end = await S.g(() => ({ x: __game.player.x, state: __game.state, room: __game.room.id, msg: __game.msg }));
     return { pass: blocked < 1330 && has && (end.x > 1360 || end.room !== 'market' || end.state === 'door'), detail: { blocked, has, end } };
   },
+  async 'UX: steal prompt shows behind a guard with a key cap'(S) {
+    await S.set(() => { __game.player.x = 270; });
+    await S.down('Shift'); await S.down('ArrowRight');
+    let ids = [];
+    for (let i = 0; i < 60 && !ids.includes('steal'); i++) { await S.step(2); ids = await S.g(() => __game.prompts.map((q) => q.id)); }
+    await S.up('ArrowRight'); await S.up('Shift');
+    await S.shot('ux-steal');
+    return { pass: ids.includes('steal'), detail: { ids } };
+  },
+  async 'UX: low gate says too low without boots, slide with boots'(S) {
+    await S.set(() => { __game.player.x = 1310; __game.player.y = 224; });
+    await S.down('ArrowRight'); await S.secs(0.6);
+    const before = await S.g(() => __game.prompts.map((q) => q.id));
+    await S.set(() => { __game.player.abilities.slide = true; }); await S.step(2);
+    const after = await S.g(() => __game.prompts.map((q) => q.id));
+    await S.shot('ux-slide'); await S.up('ArrowRight');
+    return { pass: before.includes('slide-locked') && after.includes('slide'), detail: { before, after } };
+  },
+  async 'UX: wall jump prompt appears when pressed against a wall in the air'(S) {
+    await S.set(() => { const p = __game.player; p.abilities.walljump = true; p.x = 1316; p.y = 110; p.vy = 0; });
+    await S.down('ArrowRight');
+    let ids = [];
+    for (let i = 0; i < 40 && !ids.includes('walljump'); i++) { await S.step(1); ids = await S.g(() => __game.prompts.map((q) => q.id)); }
+    await S.down('Space'); await S.step(2); await S.up('Space');
+    const jumped = await S.g(() => ({ vx: __game.player.vx, vy: __game.player.vy, used: __game.used.walljump || 0 }));
+    await S.up('ArrowRight');
+    return { pass: ids.includes('walljump') && jumped.vy < 0 && jumped.vx < 0 && jumped.used === 1, detail: { ids, jumped } };
+  },
+  async '[roofs] UX: hovering a reachable sign shows the grapple prompt and a hot crosshair'(S) {
+    await S.set(() => { __game.player.abilities.grapple = true; __game.player.x = 320; });
+    await S.step(200);
+    const c = await S.g(() => ({ cam: __game.cam, s: __game.room.grapplePoints[0] }));
+    await S.page.mouse.move((c.s.x + 6 - c.cam.x) * 2, (c.s.y + 19 - c.cam.y) * 2);
+    await S.step(3);
+    const st = await S.g(() => ({ ids: __game.prompts.map((q) => q.id), aim: !!__game.player.aimTarget, mouseAim: __game.player.mouseAimT > 0 }));
+    await S.shot('ux-grapple');
+    return { pass: st.ids.includes('grapple') && st.aim && st.mouseAim, detail: st };
+  },
+  async 'UX: guards lose you after you break line of sight, then search and go back'(S) {
+    // enforcer 0 already chasing; Kit runs away into the dark; lookout moved out of the way
+    await S.set(() => {
+      const L = __game.enemies[1]; L.x = L.x0 = 1400; L.patrol = null;
+      const e = __game.enemies[0]; e.x = 400; e.state = 'chase'; e.sus = 1; e.lostT = 0; e.lastSeen = { x: 470, y: 224 }; e.facing = 1;
+      __game.player.x = 470; __game.player.y = 224;
+    });
+    await S.down('ArrowRight');
+    const seq = []; let meter = false;
+    for (let i = 0; i < 600; i++) {
+      await S.step(2);
+      const st = await S.g(() => ({ s: __game.enemies[0].state, lost: __game.enemies[0].lostT, game: __game.state, pop: __game.popups.map((q) => q.s) }));
+      if (st.s === 'chase' && st.lost > 0.3) meter = true;
+      if (seq[seq.length - 1] !== st.s) seq.push(st.s);
+      if (st.pop.includes('LOST YOU') && !seq.includes('popup')) seq.push('popup');
+      if (i === 120) await S.up('ArrowRight');
+      if (st.game === 'caught' || seq.includes('patrol') && seq.length > 3) break;
+    }
+    await S.up('ArrowRight');
+    const g = await S.g(() => __game.state);
+    return { pass: g === 'play' && meter && seq.includes('popup') && seq.includes('search') && (seq.includes('return') || seq.includes('patrol')), detail: { seq, meter, g } };
+  },
+  async 'UX: H pauses with the controls screen, H again resumes'(S) {
+    const t0 = await S.g(() => __game.time);
+    await S.press('KeyH');
+    await S.step(30);
+    const p1 = await S.g(() => ({ paused: __game.paused, t: __game.time }));
+    await S.shot('ux-paused');
+    await S.press('KeyH'); await S.step(30);
+    const p2 = await S.g(() => ({ paused: __game.paused, t: __game.time }));
+    return { pass: p1.paused && Math.abs(p1.t - t0) < 0.05 && !p2.paused && p2.t > p1.t + 0.3, detail: { t0, p1, p2 } };
+  },
 };
 
 const filter = process.argv[2] || '';

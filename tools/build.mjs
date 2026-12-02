@@ -46,7 +46,7 @@ const html = `<title>Small Change</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
   html, body { margin: 0; height: 100%; background: #050409; overflow: hidden; color-scheme: dark; }
-  canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; outline: none; }
+  canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; outline: none; cursor: none; }
 </style>
 <canvas id="game" tabindex="0"></canvas>
 <script>${loader}</script>

@@ -17,7 +17,7 @@ precision highp float;
 in vec2 vUv; out vec4 o;
 uniform sampler2D uFar, uMid, uPlay, uPlayX, uFront, uFrontX, uDyn, uDynX;
 uniform vec2 uCam, uRoom, uFarSize, uMidSize, uScreen;
-uniform float uFarP, uMidP, uTime, uIndoor;
+uniform float uFarP, uMidP, uTime, uIndoor, uRain;
 uniform vec3 uAmbient, uSkyTint;
 uniform int uNumLights;
 uniform vec2 uLPos[${MAX_LIGHTS}];
@@ -166,7 +166,7 @@ void main(){
   // Indoors (room.indoor) it only rains behind see-through pixels, such as window glass.
   if (uIndoor > 0.5) rain *= step(a, 0.5);
   float lum = dot(air, vec3(0.3, 0.5, 0.2));
-  col += rain * (vec3(0.025, 0.028, 0.04) + air * 0.55 + vec3(lum) * 0.3);
+  col += uRain * rain * (vec3(0.025, 0.028, 0.04) + air * 0.55 + vec3(lum) * 0.3);
 
   o = vec4(col, 1.);
 }`;
@@ -410,6 +410,7 @@ export function createRenderer(canvas) {
     gl.uniform1f(pr.loc.uFarP, room.farP); gl.uniform1f(pr.loc.uMidP, room.midP);
     gl.uniform1f(pr.loc.uTime, frame.time);
     gl.uniform1f(pr.loc.uIndoor, room.indoor ? 1 : 0);
+    gl.uniform1f(pr.loc.uRain, room.rain ?? (room.indoor ? 0 : 1));
     gl.uniform3fv(pr.loc.uAmbient, room.ambient);
     gl.uniform3fv(pr.loc.uSkyTint, room.sky);
     gl.uniform1i(pr.loc.uNumLights, n);

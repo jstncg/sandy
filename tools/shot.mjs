@@ -29,6 +29,7 @@ await page.goto(`http://localhost:${port}/${query}`);
 
 for (const s of steps) {
   if (s.click) await page.click('canvas');
+  if (s.mouse) await page.mouse.move(s.mouse[0], s.mouse[1]);
   if (s.wait) await page.waitForTimeout(s.wait);
   if (s.down) await page.keyboard.down(s.down);
   if (s.up) await page.keyboard.up(s.up);
