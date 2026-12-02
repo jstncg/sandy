@@ -41,7 +41,7 @@ const GR = {
 };
 
 // Grapple points Kit can reach from where he is (in range, line of sight, ability unlocked).
-function reachable(p, room) {
+export function reachable(p, room) {
   const pts = room.grapplePoints;
   if (!pts || !p.abilities.grapple) return [];
   const hx = p.x, hy = p.y - GR.HAND;
@@ -152,13 +152,14 @@ export function updatePlayer(p, input, room, dt, events, cam) {
   const keyPressed = GR.KEYS.some((k) => input.pressed && input.pressed.has(k));
   if (keyPressed) p.mouseAimT = 0;
   p.aimTarget = null;
-  if (!p.grapple && p.abilities.grapple && room.grapplePoints) {
+  if (!p.grapple && p.abilities.grapple) {
     const mt = p.mouseAimT > 0 ? mouseTarget(p, room, mouse, cam) : null;
     p.aimTarget = p.mouseAimT > 0 ? mt : keyTarget(p, room);
     // a click anywhere hooks the sign nearest the cursor, or else the nearest sign Kit faces
     const ct = mouse && mouse.clicked ? (mt || mouseTarget(p, room, mouse, cam) || keyTarget(p, room)) : null;
     if (ct) attachGrapple(p, ct, 'mouse', events);
-    else if (keyPressed) { const kt = keyTarget(p, room); if (kt) attachGrapple(p, kt, 'key', events); }
+    else if (mouse && mouse.clicked && cam) events.push({ type: 'hookMiss', x: mouse.x + cam.x, y: mouse.y + cam.y });
+    else if (keyPressed) { const kt = keyTarget(p, room); if (kt) attachGrapple(p, kt, 'key', events); else events.push({ type: 'hookMiss', x: p.x + p.facing * 30, y: p.y - 30 }); }
   }
   if (p.grapple && updateGrapple(p, input, room, dt, events, dir)) {
     p.anim += Math.abs(p.vx) * dt * 0.05;
@@ -308,7 +309,6 @@ const ROPE = hex('#8a8494'), ROPE_DARK = hex('#4a4652'), HOOK = hex('#c8c8d4'), 
 // Draw Kit into the dynamic layer at screen coords (sx, sy = feet), plus the grapple rope and the aim marker.
 export function drawPlayer(D, p, sx, sy, time) {
   sx = Math.round(sx); sy = Math.round(sy);
-  if (p.aimTarget && !p.grapple && !p.caught) drawAim(D, p.aimTarget, sx - p.x, sy - p.y, time);
   // dash afterimages: magenta-to-teal silhouettes that glow and fade
   for (const t of p.trail) {
     const gx = Math.round(sx + t.x - p.x), gy = Math.round(sy + t.y - p.y), a = t.t / 0.18;
