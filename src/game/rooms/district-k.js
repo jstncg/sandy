@@ -393,6 +393,17 @@ function scaffold(L, x, top, bottom, w, a = 255) {
   }
 }
 // Neon box sign centred at (s.x, s.y): steel casing, glowing tube border, invented characters as real strokes.
+// A lit doorway in a wall at a room exit: frame, lintel lamp, a glowing interior that fades into the building.
+function litDoor(L, x, y, w, h, glow, side = 1) {
+  L.rect(x - 1, y - 3, w + 2, 3, shade(R.metal, 1.3)); L.rect(x - 1, y - 3, w + 2, 1, shade(R.metal, 1.8));
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const depth = side > 0 ? i / w : 1 - i / w; // brighter toward the far side (the lit room beyond)
+    const k = 0.25 + 0.55 * depth * (0.85 + 0.15 * Math.sin(j * 0.7));
+    L.px(x + i, y + j, shade(glow, k)); L.aux(x + i, y + j, 0, Math.round(120 * depth));
+  }
+  L.rect(x, y + h - 1, w, 1, shade(glow, 0.9)); L.emit(x, y + h - 1, w, 1, 200);
+}
+
 function neonBox(L, s) {
   const n = NEON[s.kind];
   const x = Math.round(s.x - s.w / 2), y = Math.round(s.y - s.h / 2);
@@ -870,8 +881,8 @@ function dressK1(room) {
   for (let j = 0; j < 7; j++) for (let i = 0; i < 5; i++) { play.px(lantern.x - 2 + i, lantern.y - 1 + j, shade(hex('#ff6a40'), 0.7 + (j % 2) * 0.2)); play.aux(lantern.x - 2 + i, lantern.y - 1 + j, 0, 220); }
   lights.push({ id: 'lantern', x: lantern.x, y: lantern.y + 4, radius: 74, r: 1.5, g: 0.55, b: 0.3, haze: 0.6 });
   // a vertical magenta sign on the arcade's west face, lighting the chimney climb
-  const chimSign = { x: px(18) - 10, y: px(14), w: 11, h: 42, kind: 'magenta', seed: 71 };
-  play.rect(px(18) - 4, chimSign.y - 14, 4, 2, shade(R.metal, 1.2)); play.rect(px(18) - 4, chimSign.y + 14, 4, 2, shade(R.metal, 1.2));
+  // flush on the arcade's face (not hanging into the chimney, so it never reads as a hook)
+  const chimSign = { x: px(18) + 9, y: px(14), w: 11, h: 42, kind: 'magenta', seed: 71 };
   neonBox(play, chimSign);
   lights.push({ id: 'chim', x: chimSign.x, y: chimSign.y, radius: 120, ...l3(NEON.magenta), haze: 0.9, flicker: 0.04 });
   // the top of the chimney: an amber lamp on the tall tenement's roof marks the way up and out
@@ -933,8 +944,7 @@ function dressK1(room) {
   // --- the big tenement where the lookout walks, with its step ---
   const bigWins = tenement(play, px(104), px(128), px(30), bottom, 61, { lit: [2, 9] });
   tenement(play, px(128), px(130), px(41), bottom, 62, { edgeL: false });
-  const teal = { x: px(104) - 10, y: px(37), w: 11, h: 34, kind: 'teal', seed: 23 };
-  play.rect(px(104) - 4, teal.y - 10, 4, 2, shade(R.metal, 1.2)); play.rect(px(104) - 4, teal.y + 10, 4, 2, shade(R.metal, 1.2));
+  const teal = { x: px(104) + 10, y: px(37), w: 11, h: 34, kind: 'teal', seed: 23 }; // flush on the wall, out of the mast gap
   neonBox(play, teal);
   lights.push({ id: 'teal', x: teal.x, y: teal.y, radius: 118, ...l3(NEON.teal), haze: 0.9 });
   fans.push(...[condenser(play, px(106), px(30)), condenser(play, px(106) + 21, px(30))]);
@@ -1120,7 +1130,8 @@ function dressK2(room) {
   }
   // the east wall and the exit ledge (the one-way under exit 2)
   tenement(play, px(199), w, 0, h + 8, 223, { slab: false, edgeR: false, tone: shade(FACE, 0.8) });
-  play.rect(px(199), px(50), TILE, px(5), hex('#0a090c'));
+  litDoor(play, px(199), px(50), TILE, px(5), hex('#ffc890'));
+  lights.push({ id: 'door', x: px(199) + 6, y: px(52), radius: 80, ...LAMP, haze: 0.8 });
   for (let x = px(188); x < px(198); x++) { play.px(x, px(55), shade(R.lip, 1.4)); play.px(x, px(55) + 1, hex('#2a2a30')); if (x % 2 === 0) play.px(x, px(55) + 2, hex('#1c1c22')); }
   play.wet(px(188), px(55), px(10), 1, 230, px(55));
   for (let k = 0; k < 3; k++) play.line(px(188) + 4 + k * 28, px(55) + 3, px(198), px(55) + 22 + k * 4, R.pole);
@@ -1251,7 +1262,7 @@ function dressK3(room) {
   gangway(play, px(220), px(224), px(46), h);
   gangway(play, px(224), px(239), px(32), h);
   tenement(play, px(239), w, 0, px(27), 361, { slab: false, edgeR: false, tone: shade(FACE, 0.8) });
-  play.rect(w - 6, px(27), 6, px(5), hex('#0a090c'));
+  litDoor(play, w - 6, px(27), 6, px(5), hex('#ff5a5a'));
   const cpE = lampPost(play, px(227), px(32), 30, 1);
   lights.push({ id: 'cpE', x: cpE.x, y: cpE.y, radius: 80, ...LAMP, haze: 0.5, cone: 0.3, dirX: 0, dirY: 1 });
   // the Triad Tower's red glow spilling in from the east exit
