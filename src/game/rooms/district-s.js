@@ -497,8 +497,8 @@ function paintSolids(play, room, cfg, T, out) {
       play.wet(x, y, TILE, 3, 170, y);
       if (hash2(tx, ty) < 0.25) play.px(x + ((tx * 5) % 7), y - 1, shade(SP.lip, 0.5)); // grit on the edge
     }
-    if (T(tx - 1, ty) !== 1) { play.rect(x, y, 1, TILE, shade(SP.lip, 0.62)); play.rect(x + 1, y, 1, TILE, shade(SP.lip, 0.3)); }
-    if (T(tx + 1, ty) !== 1) { play.rect(x + TILE - 1, y, 1, TILE, shade(SP.lip, 0.5)); play.rect(x + TILE - 2, y, 1, TILE, SP.seam); }
+    if (T(tx - 1, ty) !== 1) { play.rect(x, y, 1, TILE, shade(SP.lip, 0.8)); play.rect(x + 1, y, 1, TILE, shade(SP.lip, 0.42)); play.wet(x, y, 2, TILE, 120); }
+    if (T(tx + 1, ty) !== 1) { play.rect(x + TILE - 1, y, 1, TILE, shade(SP.lip, 0.7)); play.rect(x + TILE - 2, y, 1, TILE, shade(SP.lip, 0.34)); play.wet(x + TILE - 2, y, 2, TILE, 120); }
     if (T(tx, ty + 1) === 0 && T(tx, ty - 1) === 1) { play.rect(x, y + TILE - 2, TILE, 2, SP.seam); }
     play.occlude(x, y, TILE, TILE);
   }
@@ -536,8 +536,9 @@ function paintOneWays(play, room, cfg, T, out) {
     const { x0, x1, y } = run;
     if (kind === 'line') { // laundry pole: a bamboo/steel pole between two brackets, clothes hanging under it
       for (const bx of [x0, x1 - 2]) { play.rect(bx, y - 2, 2, 12, SP.rail); play.line(bx + 1, y + 10, bx + (bx === x0 ? -6 : 6), y + 22, SP.rail); }
-      for (let x = x0; x < x1; x++) { play.px(x, y, hex('#c8c0a4')); play.px(x, y + 1, hex('#7a7058')); play.px(x, y + 2, hex('#3a3428')); if (x % 7 === 0) play.px(x, y + 1, hex('#2a2820')); }
-      play.wet(x0, y, x1 - x0, 2, 150, y);
+      for (let x = x0; x < x1; x++) { play.px(x, y, hex('#e4dcc0')); play.px(x, y + 1, hex('#b0a684')); play.px(x, y + 2, hex('#6a6048')); play.px(x, y + 3, hex('#2a261c')); if (x % 7 === 0) play.px(x, y + 2, hex('#2a2820')); }
+      for (const bx of [x0, x1 - 3]) play.rect(bx, y - 1, 3, 4, hex('#8a8478')); // end clamps
+      play.wet(x0, y, x1 - x0, 2, 190, y);
       out.garments.push(...hangClothes(play, x0 + 3, x1 - 3, y + 2, cfg.seed * 13 + run.tx));
     } else if (kind === 'balcony') { // long drying balcony: concrete slab edge, railing, clothes and pots
       play.rect(x0, y, x1 - x0, 1, shade(SP.lip, 1.05)); play.rect(x0, y + 1, x1 - x0, 1, shade(SP.slab, 0.9));
@@ -751,10 +752,15 @@ function setPieces(id, room, play, front, T, out) {
     // the scalding floor: red-hot pipe bundle glowing up
     for (let x = 224; x < 1032; x++) for (let j = 0; j < 8; j++) {
       const y = 507 + j, band = j % 3;
-      play.px(x, y, mix(SP.ember, SP.hotDeep, (band === 0 ? 0.1 : band === 1 ? 0.45 : 0.8) + hash2(x >> 2, j) * 0.2));
-      play.aux(x, y, 0, band === 0 ? 255 : band === 1 ? 160 : 90);
+      const bar = x % 6 === 0 || x % 6 === 1; // iron grill bars over the fire
+      if (bar) { play.px(x, y, hex('#1a100c')); play.aux(x, y, 0, 0); continue; }
+      const crack = hash2(x >> 1, j + 7) > 0.93;
+      play.px(x, y, crack ? hex('#ffd890') : mix(SP.hot, hex('#5a160c'), (band === 0 ? 0.35 : band === 1 ? 0.65 : 0.9) + hash2(x >> 2, j) * 0.1));
+      play.aux(x, y, 0, crack ? 255 : band === 0 ? 150 : band === 1 ? 100 : 50);
     }
-    for (const x of [300, 520, 740, 960]) add({ id: 'floor' + x, x, y: 516, radius: 160, r: 1.05, g: 0.36, b: 0.12, haze: 0.8, flicker: 0.02, shadow: false });
+    // scorched floor edges and a stencilled warning plate on each boiler foot
+    for (const bx of [260, 412, 540, 684, 816, 944]) { play.rect(bx, 490, 14, 9, hex('#2a2a2e')); for (let i = 0; i < 14; i++) for (let j = 1; j < 8; j++) if (((i + j) >> 1) % 2 === 0) play.px(bx + i, 490 + j, hex('#c89a28')); play.rect(bx, 490, 14, 1, hex('#6a6a70')); }
+    for (const x of [300, 520, 740, 960]) add({ id: 'floor' + x, x, y: 516, radius: 160, r: 0.85, g: 0.24, b: 0.08, haze: 0.8, flicker: 0.02, shadow: false });
     // entry shelf: a caged work lamp and the checkpoint
     play.rect(1112, 330, 10, 4, SP.metalDark); play.rect(1114, 334, 6, 3, hex('#ffd8a8')); play.emit(1114, 334, 6, 3, 255);
     add({ id: 'shelf', x: 1117, y: 340, radius: 120, r: 1.3, g: 0.85, b: 0.55, haze: 0.6, cone: 0.25, dirX: 0, dirY: 1 });
@@ -913,6 +919,10 @@ function buildDyn(room, cfg, out) {
           if (hash2(z.x + i, Math.floor(t * 12)) > 0.9) { dyn.px(sx + i, sy + 1, [255, 220, 150]); dyn.aux(sx + i, sy + 1, 0, 255); }
           const life = (t * 0.7 + ph) % 1;
           if (ph < 0.25) { const yy = sy - life * 26, xx = sx + i + Math.sin(t * 3 + ph * 20) * 2; dyn.px(xx, yy, [150, 140, 140], 90 * (1 - life)); }
+          // low flames licking up through the grill: fire reads as danger at a glance
+          const fl = Math.max(0, Math.sin(t * 6 + ph * 40) * 3 + Math.sin(t * 2.3 + i * 0.9) * 2 + 2);
+          for (let k = 1; k <= fl; k++) { const u = k / (fl + 1); dyn.px(sx + i, sy + 3 - k, u < 0.4 ? [255, 150, 60] : u < 0.75 ? [230, 80, 24] : [160, 34, 16]); dyn.aux(sx + i, sy + 3 - k, 0, 130 * (1 - u * 0.7)); }
+          if (ph > 0.96) { const e = (t * 1.3 + ph * 9) % 1, ey = sy - e * 40, ex = sx + i + Math.sin(t * 5 + ph * 30) * 3; dyn.px(ex, ey, [255, 170, 80]); dyn.aux(ex, ey, 0, 255 * (1 - e)); }
         }
       } else {
         for (let i = 0; i < z.w; i++) {
@@ -931,6 +941,8 @@ function buildDyn(room, cfg, out) {
         const sx = x * TILE - cx, sy = y * TILE - cy;
         if (sx < -8 || sx > W || sy < -8 || sy > H) continue;
         for (let j = 0; j < TILE; j++) for (let i = 0; i < TILE; i++) dyn.px(sx + i, sy + j, (i % 3 === 0) ? [34, 36, 44] : j === 0 ? [96, 98, 110] : [62, 64, 74]);
+        for (let k = 0; k < TILE; k++) { const cxk = (k + (x * 3 + y * 5)) % TILE, cyk = k; if (hash2(x * 8 + cxk, y * 8 + cyk) < 0.55) dyn.px(sx + cxk, sy + cyk, [14, 12, 16]); } // cracks
+        dyn.px(sx, sy, [150, 150, 160]); dyn.px(sx + TILE - 1, sy + TILE - 1, [150, 150, 160]); // bolts
         if ((x + y) % 2 === 0) { dyn.px(sx + 4, sy + 3, col); dyn.px(sx + 4, sy + 4, col); dyn.aux(sx + 4, sy + 3, 0, pulse); dyn.aux(sx + 4, sy + 4, 0, pulse); }
       }
     }
