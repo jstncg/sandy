@@ -14,7 +14,7 @@ const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const REACT = 15; // frames: a human reaction (0.25 s) before every decision
 const RHYTHM = 7; // frames: the beat of a practised move (wall-jump chains), still never frame-perfect
-const VERBOSE = !!process.env.VERBOSE;
+const VERBOSE = +process.env.VERBOSE || 0;
 
 async function session(room, entry) {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
@@ -43,6 +43,19 @@ async function walkTo(S, x, max = 600) {
   const p0 = await S.p(); const key = x > p0.x ? 'ArrowRight' : 'ArrowLeft';
   await S.down(key); const p = await until(S, (q) => (key === 'ArrowRight' ? q.x >= x : q.x <= x) || q.room !== p0.room, max); await S.up(key);
   return p;
+}
+// Walk toward x past any guards on the way: a guard who isn't chasing gets dash-swiped once he is close ahead
+// (the player has watched him come for seconds, so this is a planned move, not a reaction).
+async function sneakPast(S, x, max = 900) {
+  const p0 = await S.p(); const d = x > p0.x ? 1 : -1; const key = d > 0 ? 'ArrowRight' : 'ArrowLeft';
+  await S.down(key); let p = p0;
+  for (let i = 0; i < max; i += 2) {
+    await S.fast(2); p = await S.p();
+    if ((d > 0 ? p.x >= x : p.x <= x) || p.room !== p0.room) break;
+    const close = await S.page.evaluate(([px, py, dd]) => __game.enemies.some((e) => !(e.dazed > 0) && e.state !== 'chase' && Math.abs(e.y - py) < 12 && (e.x - px) * dd > 4 && (e.x - px) * dd < 34), [p.x, p.y, d]);
+    if (close && p.gr && p.dashes > 0) { await S.tap('ShiftLeft', 3); if (VERBOSE) console.log('    swipe at', p.x, p.y); }
+  }
+  await S.up(key); return p;
 }
 // Run right/left and jump at a takeoff x, keep holding until landed.
 async function runJump(S, dirKey, takeoff, opts = {}) {
@@ -105,7 +118,7 @@ async function hook(S, gx, gy, ox = 10, oy = -8) { await S.react(); await S.clic
 
 const results = [];
 async function run(name, room, entry, fn) {
-  if (process.argv[2] && !name.includes(process.argv[2])) return;
+  if (process.argv[2] && !process.argv[2].split(',').includes(room)) return;
   const S = await session(room, entry);
   let r;
   try { r = await fn(S); } catch (e) { r = { pass: false, detail: { error: String(e && e.stack || e) } }; }
@@ -184,10 +197,43 @@ await run('t1 tower face: gangway -> slot -> signs -> roof door (exit 2 -> t2)',
 await run('t2 tower stairs: four floors -> lift shaft -> machine room (exit 2 -> t3)', 't2', '1', async (S) => {
   await note(S, 'arrive');
   await S.react();
-  // F1 -> F2 by the west stair landings
-  await walkTo(S, 60); await S.react();
-  for (const [dir, x] of [['ArrowRight', 70], ['ArrowLeft', 110], ['ArrowRight', 150], ['ArrowLeft', 120]]) { await S.down(dir); await S.tap('Space', 14); await until(S, (q) => q.gr, 80); await S.up(dir); await S.fast(6); await note(S, 'stair'); }
-  return { pass: false, detail: { todo: 'route' } };
+  // a hop up to a stair landing: jump straight up holding toward its middle, land, settle
+  const hop = async (tx, label, from) => {
+    if (from !== undefined) { const q = await S.p(); const k = from > q.x ? 'ArrowRight' : 'ArrowLeft'; await S.down(k); await until(S, (z) => (k === 'ArrowRight' ? z.x >= from : z.x <= from), 120); await S.up(k); }
+    const p0 = await S.p(); const key = tx > p0.x ? 'ArrowRight' : 'ArrowLeft';
+    await S.down('Space'); await S.fast(2); await S.down(key); let held = true, n = 0;
+    await until(S, (q) => {
+      n++; if (VERBOSE > 1) console.log('      ', q.x, q.y, q.vx, q.vy, q.gr);
+      if (held && (key === 'ArrowRight' ? q.x >= tx : q.x <= tx)) { held = false; S.up(key); }
+      return n > 4 && q.gr && q.vy >= 0;
+    }, 120);
+    if (held) await S.up(key); await S.up('Space'); await S.fast(RHYTHM); return note(S, label);
+  };
+  // F1: the west stair is right at the door (landings at feet 592, 552, 512), then up onto F2
+  await walkTo(S, 40); await S.react();
+  let p = await hop(64, 'landing 1'); p = await hop(136, 'landing 2'); p = await hop(110, 'landing 3'); p = await hop(196, 'F2', 144);
+  if (p.y !== 488) return { pass: false, detail: { stuck: 'F1 stairs', at: [p.x, p.y] } };
+  // F2: east past the guard to the east stair (landings 448, 408, 376), then up left onto F3
+  await S.react(); p = await sneakPast(S, 700); await note(S, 'F2 east');
+  p = await hop(708, 'e-landing 1'); p = await hop(708, 'e-landing 2'); p = await hop(690, 'e-landing 3'); p = await hop(630, 'F3', 664);
+  if (p.y !== 344) return { pass: false, detail: { stuck: 'F2 east stair', at: [p.x, p.y] } };
+  // F3: west past the lookout to the west stair (landings 304, 264, 224), then up onto F4
+  await S.react(); p = await sneakPast(S, 60); await note(S, 'F3 west');
+  p = await hop(64, 'w-landing 1'); p = await hop(136, 'w-landing 2'); p = await hop(110, 'w-landing 3'); p = await hop(196, 'F4', 144);
+  if (p.y !== 200) return { pass: false, detail: { stuck: 'F3 stairs', at: [p.x, p.y] } };
+  // F4: east past the guard into the lift shaft; climb its east wall (Up held, Space for climb-jumps) to the
+  // opening at the top and step out east to the machine room door
+  await S.react(); p = await sneakPast(S, 700); await note(S, 'F4 east');
+  await S.down('ArrowRight'); await until(S, (q) => q.x >= 774, 120); await S.down('ArrowUp'); await S.tap('Space', 14);
+  p = await until(S, (q) => q.wall === 1 || q.gr, 60); await S.fast(4); p = await note(S, 'shaft wall');
+  for (let k = 0; k < 10 && p.y > 104 && p.room === 't2'; k++) {
+    await S.tap('Space', 10); p = await until(S, (q) => q.vy >= -30 || q.y <= 104 || !q.wall, 40); await S.fast(2);
+    if (VERBOSE) console.log('    climb', p.x, p.y, p.wall);
+  }
+  await S.up('ArrowUp');
+  p = await until(S, (q) => q.room !== 't2', 400); await S.up('ArrowRight');
+  p = await note(S, 'after exit');
+  return { pass: p.room === 't3' && p.state !== 'caught', detail: {} };
 });
 
 console.log(`\n${results.filter((r) => r.pass).length}/${results.length} passed`);
