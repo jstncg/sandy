@@ -101,6 +101,19 @@ export function bakeBlockout(text) {
       let ax = midX, ay = Math.max(y0, Math.min(y1 - 1, Math.floor((y0 + y1) / 2)));
       if (edge === 'left') ax = x0 + inset; else if (edge === 'right') ax = x1 - 1 - inset;
       else if (edge === 'bottom') ay = y0 - 4; else ay = y1 + 1;
+      if (edge === 'bottom') {
+        // coming UP a shaft: pop out on the nearest floor beside the top of the opening, never back over the hole
+        const air = (xx, yy) => { const k = at(xx, yy); return k !== '#' && k !== 'D' && k !== '=' && !/\d/.test(k); };
+        const solid = (xx, yy) => { const k = at(xx, yy); return k === '#' || k === '='; };
+        let best = null;
+        for (let yy = y0 - 1; yy > 0 && !best; yy--) {
+          if ([...Array(x1 - x0).keys()].every((k) => at(x0 + k, yy) === '#')) break; // shaft closed above
+          for (let k = 1; k <= 8 && !best; k++) for (const xx of [x0 - k, x1 - 1 + k]) {
+            if (!best && air(xx, yy) && air(xx, yy - 1) && solid(xx, yy + 1)) best = [xx, yy];
+          }
+        }
+        if (best) { room.entries[c] = { x: best[0] * TILE + TILE / 2, y: (best[1] + 1) * TILE, edge }; continue; }
+      }
       room.entries[c] = { x: ax * TILE + TILE / 2, y: edge === 'bottom' ? ay * TILE : feet(ax, ay), edge };
     }
   }
@@ -114,10 +127,16 @@ export function bakeBlockout(text) {
   return room;
 }
 
-// Open ability doors the player can now pass (called each frame; cheap).
-export function updateDoors(room, abilities, onOpen) {
+// Ability doors. Dash doors (grates, half-shut shutters) break when Kit DASHES into them; other doors open as soon as
+// Kit has the ability. Called each frame; cheap.
+export function updateDoors(room, p, onOpen) {
   for (const d of room.doors || []) {
-    if (d.open || !abilities[d.ability]) continue;
+    if (d.open || !p.abilities[d.ability]) continue;
+    if (d.ability === 'dash') {
+      if (!(p.dashT > 0)) continue;
+      const hit = d.cells.some(([x, y]) => p.x + p.w / 2 + 3 > x * TILE && p.x - p.w / 2 - 3 < (x + 1) * TILE && p.y + 3 > y * TILE && p.y - p.h - 3 < (y + 1) * TILE);
+      if (!hit) continue;
+    }
     d.open = true;
     for (const [x, y] of d.cells) room.tiles[y * room.tw + x] = 0;
     if (onOpen) onOpen(d);

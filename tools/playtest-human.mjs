@@ -182,6 +182,15 @@ await scenario('human: a click with no sign in reach does nothing (no phantom ro
   return { pass: !r.g, detail: r };
 });
 
+await scenario('human: a cracked grate stays shut until Kit jumps and dashes down into it', 'room=s1&entry=1', async (S) => {
+  await S.g(() => { __game.enemies.length = 0; __game.player.abilities.dash = true; });
+  await S.step(30);
+  const before = await S.g(() => ({ open: __game.room.doors.map((d) => d.open), prompts: __game.prompts.map((q) => q.id) }));
+  await S.down('Space'); await S.step(10); await S.down('ArrowDown'); await S.step(REACT / 3); await S.tap('ShiftLeft', 3); await S.up('ArrowDown'); await S.up('Space');
+  const r = await until(S, (p) => p.room !== 's1', 240);
+  return { pass: before.open.every((o) => !o) && before.prompts.includes('smash') && r.p.room === 'm3', detail: { before, after: r.p.room } };
+});
+
 console.log(`\n${results.filter((r) => r.pass).length}/${results.length} passed`);
 await browser.close(); server.close();
 process.exit(results.every((r) => r.pass) ? 0 : 1);

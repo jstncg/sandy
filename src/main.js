@@ -58,6 +58,7 @@ function loadRoom(room, entry) {
   const at = (entry && room.entries && room.entries[entry]) || room.start;
   game.player = createPlayer(at.x, at.y);
   game.player.abilities = keep || { ...START_ABILITIES };
+  game.arrivedVia = entry || null; game.arrivedAt = game.time;
   game.ended = false; game.particles = [];
   if (room.district && room.district !== game.district) { game.district = room.district; game.titleCard = { s: room.district, sub: room.name, t: 3.2 }; }
   else if (room.district) game.titleCard = { s: room.name, sub: '', t: 1.8, small: true };
@@ -158,7 +159,7 @@ function update(dt) {
   if (!p.caught && room.hazards && room.hazards.some((z) => p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - p.h < z.y + z.h))
     events.push({ type: 'die', why: 'ZAP!' });
   if (!p.caught && room.hazards && p.y > room.h + 24) events.push({ type: 'die', why: '' });
-  if (room.doors) updateDoors(room, p.abilities, () => { say('A SHUTTER ROLLS UP', 1.5); audio.pickup(); });
+  if (room.doors) updateDoors(room, p, (d) => { say(d.ability === 'dash' ? 'CRASH!' : 'A SHUTTER ROLLS UP', 1); audio.land(); game.flash = 0.25; });
   if (game.time > 1) hint('move', 'SPACE JUMPS. JUMP INTO A WALL, THEN JUMP AGAIN TO WALL JUMP.', 4);
   for (const e of game.enemies) {
     if (e.loot > 0 && e.state === 'patrol' && Math.abs(e.x - p.x) < 90 && Math.abs(e.y - p.y) < 30)
@@ -213,7 +214,9 @@ function update(dt) {
   // exit
   // exits: rectangles that lead to another room (room.exits), or the old single room.exit
   for (const ex of room.exits || []) {
-    if (p.x >= ex.x0 && p.x <= ex.x1 && p.y >= ex.y0 && p.y <= ex.y1) { goTo(ex.to, ex.entry); break; }
+    const inside = p.x >= ex.x0 && p.x <= ex.x1 && p.y >= ex.y0 && p.y <= ex.y1;
+    if (ex.digit && ex.digit === game.arrivedVia) { if (!inside && game.time - game.arrivedAt > 0.6) game.arrivedVia = null; continue; } // no bouncing straight back
+    if (inside) { goTo(ex.to, ex.entry); break; }
   }
   if (room.hooks && room.hooks.update) room.hooks.update(api, dt, events);
 
@@ -267,6 +270,17 @@ function computePrompts(p, room) {
     const lowGap = blockedTall && !overlapsSolid(room, ahead, p.y, p.w, T.SLIDE_H);
     if (lowGap && p.abilities.dash && teach('dash')) out.push({ id: 'slide', x: p.x, y: p.y - 24, keys: ['SHIFT'], text: 'DASH UNDER' });
     if (lowGap && !p.abilities.dash) out.push({ id: 'slide-locked', x: p.x, y: p.y - 24, keys: [], text: 'TOO LOW TO CRAWL' });
+  }
+  // breakable grates and shutters: say how to break them (and that you can't yet)
+  for (const d of room.doors || []) {
+    if (d.open) continue;
+    const near = d.cells.some(([x, y]) => Math.abs(x * 8 + 4 - p.x) < 28 && Math.abs(y * 8 + 4 - (p.y - 7)) < 28);
+    if (!near) continue;
+    const below = d.cells.some(([x, y]) => y * 8 >= p.y - 1);
+    if (d.ability === 'dash') out.push(p.abilities.dash
+      ? { id: 'smash', x: p.x, y: p.y - 24, keys: below ? ['SPACE', 'SHIFT+S'] : ['SHIFT'], text: below ? 'JUMP, DASH DOWN TO SMASH' : 'DASH INTO IT' }
+      : { id: 'smash-locked', x: p.x, y: p.y - 24, keys: [], text: 'CRACKED. NEEDS A HARD HIT' });
+    break;
   }
   if (p.hidden) out.push({ id: 'hidden', x: p.x, y: p.y - 22, keys: [], text: 'HIDDEN' });
   return out;
