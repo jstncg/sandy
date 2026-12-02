@@ -109,6 +109,7 @@ function wallAC(L, x, y, seed) {
 // Rooftop condenser: bigger box with a round fan on its face (the fan spins in drawDyn).
 function condenser(L, x, base) {
   const body = hex('#4a4a52'), y = base - 16;
+  stain(L, x, 20, base, true);
   L.rect(x + 1, base - 2, 2, 2, R.metalDark); L.rect(x + 17, base - 2, 2, 2, R.metalDark);
   L.noisy(x, y, 20, 14, body, 0.12, x);
   L.rect(x, y, 20, 1, shade(body, 1.4)); L.rect(x, y + 13, 20, 1, shade(body, 0.55)); L.rect(x + 19, y, 1, 14, shade(body, 0.7));
@@ -118,6 +119,38 @@ function condenser(L, x, base) {
   L.rect(x + 15, y - 3, 2, 3, R.pole); L.rect(x + 15, y - 3, 8, 1, R.pole); // pipe into the roof
   L.wet(x, y, 20, 1, 140);
   return { x: x + 7, y: y + 7 };
+}
+
+// A bank of condensers stacked on a steel stand (cols x rows); returns the fan centres for drawDyn.
+function condenserBank(L, x, base, cols, rows) {
+  const fans = [], cw = 21, ch = 17, standH = 3;
+  const H_ = rows * ch + standH;
+  // stand: two rails per tier, legs, cross brace
+  for (const lx of [x, x + cols * cw]) { L.rect(lx, base - H_, 2, H_, shade(R.pole, 1.3)); L.rect(lx, base - H_, 1, H_, shade(R.pole, 1.7)); }
+  for (let t = 0; t <= rows; t++) L.rect(x, base - standH - t * ch, cols * cw + 2, 2, shade(R.pole, t === rows ? 1.5 : 1.2));
+  L.line(x + 2, base - 1, x + cols * cw, base - standH, R.pole);
+  for (let t = 0; t < rows; t++) for (let c = 0; c < cols; c++) fans.push(condenser(L, x + 2 + c * cw, base - standH - t * ch - 1));
+  // refrigerant lines bundled down the side and across the roof
+  for (let k = 0; k < 3; k++) L.rect(x + cols * cw + 3 + k, base - H_ + 4, 1, H_ - 4, k === 1 ? R.metal : R.wire);
+  L.rect(x + cols * cw + 3, base - 2, 14, 2, R.wire);
+  stain(L, x - 1, cols * cw + 6, base);
+  return fans;
+}
+
+// A dark wet patch on the roof under a prop, and a rust run down the slab edge under the heavier ones.
+function stain(L, x, w, base, rust = false) {
+  for (let i = -1; i <= w; i++) {
+    const a = i < 0 || i === w ? 70 : 130;
+    L.px(x + i, base, shade(R.faceDark, 0.9), a); L.px(x + i, base + 1, shade(R.faceDark, 0.9), a * 0.6);
+  }
+  if (rust) for (let j = 0; j < 4 + (x % 4); j++) L.px(x + Math.floor(w / 2), base + 3 + j, R.rust, 150 - j * 20);
+}
+
+// Low pipe railing along the back of a roof: posts with caps, two thin rails, rain catching the top one.
+function railing(L, x0, x1, base) {
+  for (let x = x0; x <= x1; x += 14) { L.rect(x, base - 11, 1, 11, shade(R.pole, 1.35)); L.px(x, base - 12, shade(R.metal, 1.5)); stain(L, x, 1, base); }
+  L.rect(x0, base - 11, x1 - x0 + 1, 1, shade(R.pole, 1.25)); L.rect(x0, base - 6, x1 - x0 + 1, 1, R.pole);
+  L.wet(x0, base - 11, x1 - x0 + 1, 1, 150);
 }
 
 // Electric meters: a cluster of grey boxes with dials and a conduit up to the roof line.
@@ -148,6 +181,7 @@ function notice(L, x, y, w, h, seed) {
 }
 
 function pottedPlant(L, x, base, seed) {
+  stain(L, x, 10, base);
   const r = rng(seed), styro = r() < 0.5;
   const pw = styro ? 12 : 7, ph = styro ? 5 : 6;
   const pot = styro ? hex('#7a7672') : hex('#5a3428');
@@ -170,17 +204,20 @@ function pottedPlant(L, x, base, seed) {
 }
 
 function stool2(L, x, base, c) {
+  stain(L, x, 7, base);
   L.rect(x, base - 7, 7, 1, shade(c, 1.3)); L.rect(x, base - 6, 7, 1, c);
   L.rect(x + 1, base - 5, 1, 5, shade(c, 0.85)); L.rect(x + 5, base - 5, 1, 5, shade(c, 0.7));
   L.rect(x + 2, base - 3, 3, 1, shade(c, 0.6));
 }
 function bucket(L, x, base, c) {
+  stain(L, x, 7, base);
   for (let j = 0; j < 7; j++) L.rect(x + (j > 4 ? 1 : 0), base - 7 + j, 7 - (j > 4 ? 2 : 0), 1, shade(c, 0.75 + (j === 0 ? 0.4 : 0)));
   L.rect(x + 1, base - 6, 5, 1, shade(c, 0.4)); // dark water inside the rim
   L.wet(x + 1, base - 6, 5, 1, 200);
   L.line(x, base - 7, x + 3, base - 10, R.wire); L.line(x + 3, base - 10, x + 6, base - 7, R.wire);
 }
 function gasCan(L, x, base) {
+  stain(L, x, 7, base, true);
   const c = hex('#6a2a2c');
   for (let j = 0; j < 14; j++) for (let i = 0; i < 7; i++) {
     const rnd = j < 2 && (i === 0 || i === 6);
@@ -191,6 +228,7 @@ function gasCan(L, x, base) {
   L.rect(x + 1, base - 8, 5, 2, hex('#7a7468'));
 }
 function binBag(L, x, base, w) {
+  stain(L, x, w, base);
   const c = hex('#18171c');
   for (let i = 0; i < w; i++) {
     const hh = Math.round(Math.sin((i + 0.5) / w * Math.PI) * 8 + 1 + hash2(x + i, 3) * 1.5);
@@ -200,6 +238,7 @@ function binBag(L, x, base, w) {
   L.wet(x, base - 8, w, 2, 170);
 }
 function cardboard(L, x, base, w, h) {
+  stain(L, x, w, base);
   const c = hex('#5a4634');
   L.noisy(x, base - h, w, h, c, 0.1, x);
   L.rect(x, base - h, w, 1, shade(c, 1.3)); L.rect(x + Math.floor(w / 2), base - h, 1, h, shade(c, 0.7));
@@ -209,6 +248,7 @@ function cardboard(L, x, base, w, h) {
   for (let i = 0; i < w; i++) if (hash2(x + i, base) < 0.5) L.px(x + i, base - 1, shade(c, 0.55)); // soggy bottom
 }
 function bottles(L, x, base) {
+  stain(L, x, 11, base);
   const cols = [hex('#2a4a34'), hex('#4a3a24'), hex('#2a4a34'), hex('#5a5a62')];
   for (let k = 0; k < 4; k++) {
     const bx = x + k * 3, c = cols[k], hgt = 6 + (k % 2);
@@ -395,7 +435,7 @@ function shack(L, x, w, base, h, opts = {}) {
   // rust streaks
   for (let i = 2; i < w; i += 7) for (let y = top + 2; y < top + 4 + (i * 7) % 20; y++) L.px(x + i, y, R.rust, 120);
   // overhanging sloped roof
-  const over = 6;
+  const over = 10;
   for (let k = 0; k < 7; k++) {
     const y = top - 7 + k;
     for (let i = -over + Math.floor(k / 2); i < w + over - Math.floor(k / 2) * 0 + (k > 4 ? 0 : 0); i++) {
@@ -405,6 +445,12 @@ function shack(L, x, w, base, h, opts = {}) {
   }
   L.rect(x - over, top, w + over * 2, 1, R.faceDark);
   L.wet(x - over, top - 7, w + over * 2, 1, 120);
+  // eave front lip with rust, drips hanging off the corrugation ends
+  L.rect(x - over, top - 1, w + over * 2, 1, shade(hex('#3a3440'), 1.35));
+  for (let i = -over; i < w + over; i += 3) {
+    if (hash2(x + i, top) < 0.3) for (let j = 0; j < 3; j++) L.px(x + i, top - 3 + j, R.rust, 160);
+    if (hash2(i, x) < 0.22) { L.px(x + i, top + 1, hex('#8a90a8')); L.wet(x + i, top + 1, 1, 1, 255); if (hash2(i, top) < 0.5) L.px(x + i, top + 2, hex('#6a7088'), 160); }
+  }
   if (opts.door) {
     const dx = x + opts.door;
     L.rect(dx, base - 22, 11, 22, shade(R.wood, 0.8));
@@ -497,6 +543,7 @@ function waterTank(L, cx, base, tw, th, legH) {
   const ox = Math.round(x + tw / 2 - 6);
   L.rect(ox, ty + th, 2, legH, shade(R.metal, 1.1)); L.rect(ox, base - 2, 8, 2, shade(R.metal, 1.1));
   L.rect(ox - 2, ty + th + 5, 6, 1, shade(R.metal, 1.4)); L.rect(ox, ty + th + 3, 2, 5, shade(R.metal, 1.4)); L.px(ox + 1, ty + th + 5, hex('#6a2a2a'));
+  stain(L, Math.round(x), tw, base, true);
   // ladder
   for (let y = ty + 2; y < base; y += 3) L.rect(Math.round(x + tw - 7), y, 4, 1, shade(R.pole, 1.3));
   L.rect(Math.round(x + tw - 7), ty + 2, 1, base - ty - 2, R.pole); L.rect(Math.round(x + tw - 4), ty + 2, 1, base - ty - 2, R.pole);
@@ -514,15 +561,19 @@ function antenna(L, x, base, h) {
 }
 
 function scaffold(L, x, top, bottom, w) {
-  // lattice tower: two uprights, rungs, x bracing
-  L.rect(x, top, 1, bottom - top, shade(R.pole, 1.35));
-  L.rect(x + w, top, 1, bottom - top, shade(R.pole, 1.35));
+  // lattice tower: angle-iron uprights with a lit edge, rungs, x bracing, bolted gussets at every joint
+  L.rect(x - 1, top, 2, bottom - top, shade(R.pole, 1.3)); L.rect(x - 1, top, 1, bottom - top, shade(R.pole, 1.7));
+  L.rect(x + w, top, 2, bottom - top, shade(R.pole, 1.15));
   for (let y = top; y < bottom; y += 12) {
-    L.rect(x, y, w + 1, 1, shade(R.pole, 1.25));
+    L.rect(x, y, w + 1, 1, shade(R.pole, 1.4)); L.rect(x, y + 1, w + 1, 1, shade(R.pole, 0.8));
     for (let k = 0; k < 12 && y + k < bottom; k++) {
-      L.px(x + Math.round(k / 12 * w), y + k, R.pole);
+      L.px(x + Math.round(k / 12 * w), y + k, shade(R.pole, 1.15));
       L.px(x + w - Math.round(k / 12 * w), y + k, R.pole);
     }
+    L.rect(x - 1, y - 1, 3, 3, shade(R.pole, 1.5)); L.rect(x + w - 1, y - 1, 3, 3, shade(R.pole, 1.3));
+    L.px(x, y, shade(R.metal, 2)); L.px(x + w, y, shade(R.metal, 1.8));
+    L.rect(x + Math.floor(w / 2) - 1, y + 5, 3, 3, shade(R.pole, 1.3)); // where the braces cross
+    L.wet(x - 1, y, w + 3, 1, 110);
   }
 }
 
@@ -650,6 +701,7 @@ function sheets(F, x0, x1, top, base) {
 }
 
 function barrel(L, x, base) {
+  stain(L, x, 9, base, true);
   for (let y = base - 12; y < base; y++) for (let i = 0; i < 9; i++) {
     const c = (y - base + 12) % 5 === 1 ? R.tankBand : R.rust;
     L.px(x + i, y, shade(c, 0.7 + Math.min(i, 8 - i) * 0.07 + (hash2(x + i, y) < 0.15 ? 0.2 : 0)));
@@ -660,6 +712,7 @@ function barrel(L, x, base) {
 }
 
 function pipes(L, x, base, h) {
+  stain(L, x - 1, 11, base, true);
   L.rect(x, base - h, 3, h, shade(R.metal, 1.1));
   L.rect(x - 1, base - h - 2, 5, 2, shade(R.metal, 1.3));
   L.rect(x + 7, base - h + 6, 2, h - 6, R.metal);
@@ -690,13 +743,67 @@ function ventHatch(L) {
   L.wet(x0 - 3, top - 5, x1 - x0 + 6, 1, 140);
 }
 
+// A set-back tenement down in a drop between roofs: facades with windows, AC boxes and balconies that thin out into
+// the fog. Its top sits well below the jump line, with a dark parapet and no lit edge, so it never reads as a ledge.
+function gapFacade(L, gx0, gx1, top, seed) {
+  // Lit only by the haze around it: a faint self-glow that rises with depth, like the fog it sinks into.
+  const r = rng(seed), base = shade(R.face, 0.95), fogC = hex('#5a4e6c');
+  const vis = (x, y) => { const t = (y - top) / (RH - top); return bayer(x, y) + hash2(x, y) * 0.15 > t * 1.2 - 0.25; };
+  const P = (x, y, c, a = 255) => {
+    if (x < gx0 || x >= gx1 || y >= RH) return; if (!vis(x, y)) return;
+    const t = (y - top) / (RH - top);
+    L.px(x, y, mix(c, fogC, Math.min(1, 0.1 + t * 0.7)), a); L.aux(x, y, 0, Math.round(12 + t * 36));
+  };
+  // two or three buildings side by side, separated by dark seams, each its own height
+  let x = gx0 - r.int(0, 8);
+  while (x < gx1) {
+    const bw = r.int(36, 70), t0 = top + r.int(0, 12);
+    for (let y = t0; y < RH; y++) for (let i = 0; i < bw; i++) {
+      let k = 0.85 + hash2(x + i, y) * 0.2;
+      if (i < 1 || i === bw - 1) k *= 0.6;
+      if ((y - t0) % 22 === 21) k *= 0.7;
+      P(x + i, y, shade(base, k));
+    }
+    // parapet: dark posts and a rail, no highlight
+    for (let i = 0; i < bw; i += 3) { P(x + i, t0 - 1, R.faceDark); P(x + i, t0 - 2, R.faceDark); P(x + i, t0 - 3, R.faceDark); }
+    for (let i = 0; i < bw; i++) P(x + i, t0 - 4, R.faceDark);
+    // floors: windows (rarely lit), AC boxes, a balcony with laundry now and then
+    for (let fy = t0 + 6; fy < RH - 4; fy += 22) {
+      for (let wx = x + 4; wx < x + bw - 8; wx += 12) {
+        const isLit = r() < 0.08;
+        for (let j = 0; j < 8; j++) for (let i = 0; i < 6; i++) {
+          if (i === 3) { P(wx + i, fy + j, R.faceDark); continue; }
+          if (isLit) { P(wx + i, fy + j, shade(R.warm, 0.75 + hash2(wx + i, fy + j) * 0.2)); if (vis(wx + i, fy + j) && wx + i >= gx0 && wx + i < gx1) L.aux(wx + i, fy + j, 0, 150); }
+          else P(wx + i, fy + j, shade(C.windowDim, 0.45 + (j % 3 === 0 ? 0.15 : 0)));
+        }
+        if (r() < 0.25) for (let j = 0; j < 4; j++) for (let i = 0; i < 5; i++) P(wx + 7 + i, fy + 3 + j, shade(hex('#4c4b54'), j === 0 ? 1.1 : 0.8));
+      }
+      if (r() < 0.45) {
+        const bx = x + r.int(2, Math.max(3, bw - 26)), bwid = r.int(16, 24), by = fy + 9;
+        for (let i = 0; i < bwid; i++) { P(bx + i, by, shade(R.metal, 0.8)); P(bx + i, by + 5, shade(R.metal, 0.7)); if (i % 2 === 0) for (let j = 1; j < 5; j++) P(bx + i, by + j, shade(R.metal, 0.65)); }
+        for (let k = 0; k < 3; k++) if (r() < 0.7) { const cx = bx + 2 + k * 6, cc = r.pick(R.cloth); for (let j = 0; j < 5; j++) for (let i = 0; i < 4; i++) P(cx + i, by - 6 + j, shade(cc, 0.6)); }
+      }
+    }
+    x += bw + 1;
+  }
+}
+
 // An old painted signboard fixed to a tenement face: unlit, faded red characters on a stained cream board, brackets.
 function wallSign(L, x, y, n, seed) {
-  const board = hex('#5e564c'), r = rng(seed), h = n * 7 + 3;
+  // an old lightbox, still faintly on: cream face, bold dark-red characters, a dead tube band, rust down one edge
+  const board = hex('#a89880'), r = rng(seed), h = n * 7 + 3;
   L.rect(x - 1, y - 1, 9, h + 2, hex('#1c1a1e'));
-  for (let j = 0; j < h; j++) for (let i = 0; i < 7; i++) L.px(x + i, y + j, shade(board, 0.75 + hash2(x + i, y + j) * 0.18 - j / h * 0.15));
-  for (let c = 0; c < n; c++) glyph(L, GLYPHS5[r.int(0, GLYPHS5.length - 1)], x + 1, y + 2 + c * 7, hex('#6a2626'), -1, 220);
-  for (let j = 0; j < h; j += 2) if (hash2(x, j) < 0.5) L.px(x + 6, y + j, shade(board, 0.5)); // rust down one edge
+  for (let j = 0; j < h; j++) for (let i = 0; i < 7; i++) {
+    L.px(x + i, y + j, shade(board, 0.8 + hash2(x + i, y + j) * 0.15 - j / h * 0.25));
+    L.aux(x + i, y + j, 0, Math.round(60 - j / h * 30));
+  }
+  for (let c = 0; c < n; c++) {
+    const gl = GLYPHS5[(r.int(0, 99) + c * 5) % GLYPHS5.length];
+    glyph(L, gl, x + 1, y + 2 + c * 7, hex('#5a1414'), 0);
+    for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) if (gl[j][i] === '#' && i < 4 && gl[j][i + 1] !== '#') { L.px(x + 2 + i, y + 2 + c * 7 + j, hex('#7a3020')); L.aux(x + 2 + i, y + 2 + c * 7 + j, 0, 0); } // bolder strokes
+  }
+  L.rect(x, y + Math.floor(h * 0.6), 7, 1, shade(board, 0.55)); L.emit(x, y + Math.floor(h * 0.6), 7, 1, 0);
+  for (let j = 0; j < h; j += 2) if (hash2(x, j) < 0.5) { L.px(x + 6, y + j, shade(R.rust, 0.9)); L.aux(x + 6, y + j, 0, 0); }
   for (const by of [y + 2, y + h - 4]) { L.rect(x + 8, by, 4, 1, shade(R.metal, 1.2)); L.rect(x + 11, by - 1, 1, 3, shade(R.metal, 1.2)); }
   L.wet(x, y - 1, 7, 1, 120);
 }
@@ -726,6 +833,14 @@ function farLayer(w, h) {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const yq = Math.floor(y / 6) * 6 + (bayer(x, y) < (y % 6) / 6 ? 6 : 0);
     L.set(x, y, hazeAt(yq, h), 250);
+  }
+  // low rain clouds: long dithered wisps a touch lighter than the sky, thicker toward the horizon
+  for (let k = 0; k < 26; k++) {
+    const cy = r.int(4, 120), cx = r.int(-40, w), cw = r.int(60, 220), ch = r.int(2, 6);
+    for (let j = 0; j < ch; j++) for (let i = 0; i < cw; i++) {
+      const e = Math.sin((i / cw) * Math.PI) * (1 - Math.abs(j - ch / 2) / ch);
+      if (bayer(cx + i, cy + j) < e * 0.55) L.set(cx + i, cy + j, shade(hazeAt(cy + j, h), 1.18), 250);
+    }
   }
   // the farthest row: pale blocks barely darker than the haze, faint window grids, a red aviation light or two
   {
@@ -763,6 +878,45 @@ function farLayer(w, h) {
       if (r() < 0.01) { L.set(wx, wy, hex('#d09050'), 250); L.set(wx + 1, wy, hex('#d09050'), 250); L.set(wx, wy + 1, hex('#a07040'), 250); L.set(wx + 1, wy + 1, hex('#a07040'), 250); }
     if (r() < 0.25) { for (let j = 0; j < 10; j++) L.set(x + Math.floor(bw / 2), top - 16 + j, c, 250); L.set(x + Math.floor(bw / 2), top - 17, hex('#ff3040'), 250); }
     x += bw + r.int(2, 14);
+  }
+  // the nearest far row: darker slabs with floor lines, water tanks on stilts, antennas, a few lit windows and red
+  // aviation lights, sinking into the fog lower down
+  {
+    let x = -6; const r3 = rng(37);
+    const lit = [hex('#d89a58'), hex('#c08850'), hex('#8aa0b0')];
+    while (x < w) {
+      const bw = r3.int(20, 46), top = r3.int(95, 175);
+      if (r3() < 0.3) { x += r3.int(14, 40); continue; }
+      const c = shade(HAZE.tower, 0.72 + r3() * 0.1);
+      const at = (xx, y, k) => {
+        const f = Math.min(1, Math.max(0, (y - 150) / (h - 150)) * 1.2 + (bayer(xx, y) - 0.5) * 0.25);
+        L.set(xx, y, mix(shade(c, k), hazeAt(y, h), Math.max(0, f)), 250);
+      };
+      for (let y = top; y < h; y++) for (let i = 0; i < bw; i++) {
+        let k = i > bw * 0.68 ? 0.86 : 1;
+        if ((y - top) % 8 === 0) k *= 1.1;
+        else if ((y - top) % 8 > 2 && i % 5 > 1 && i % 5 < 4 && i > 1 && i < bw - 2) k *= 0.9;
+        if (i === 0) k *= 1.15;
+        at(x + i, y, k);
+      }
+      for (let wy = top + 3; wy < Math.min(h - 50, top + 90); wy += 8) for (let wx = x + 2; wx < x + bw - 3; wx += 5)
+        if (r3() < 0.022) { const lc = r3.pick(lit); L.set(wx, wy, lc, 250); L.set(wx + 1, wy, lc, 250); L.set(wx, wy + 1, shade(lc, 0.7), 250); L.set(wx + 1, wy + 1, shade(lc, 0.7), 250); }
+      const roll = r3();
+      if (roll < 0.4) { // water tank on stilts
+        const tx = x + r3.int(2, Math.max(3, bw - 12));
+        for (let j = 0; j < 8; j++) for (let i = 0; i < 10; i++) at(tx + i, top - 14 + j, 1.05);
+        for (let i = 0; i < 6; i++) at(tx + 2 + i, top - 15, 1.05);
+        for (let j = 0; j < 6; j++) { at(tx + 1, top - 6 + j, 1); at(tx + 8, top - 6 + j, 1); at(tx + 1 + j, top - 6 + j, 0.95); }
+      } else if (roll < 0.7) { // antenna mast with a red light
+        const ax = x + r3.int(3, bw - 4);
+        for (let j = 0; j < 18; j++) at(ax, top - 18 + j, 1.05);
+        for (let j = 0; j < 3; j++) for (let i = -3 + j; i <= 3 - j; i++) at(ax + i, top - 14 + j * 4, 1.05);
+        L.set(ax, top - 19, hex('#ff3040'), 250);
+      }
+      // a parapet rail
+      if (r3() < 0.6) for (let i = 0; i < bw; i++) { at(x + i, top - 3, 1.05); if (i % 3 === 0) { at(x + i, top - 2, 1); at(x + i, top - 1, 1); } }
+      x += bw + r3.int(1, 12);
+    }
   }
   return L;
 }
@@ -855,6 +1009,12 @@ export function buildRoofs() {
   const far = farLayer(Math.ceil(W + (RW - W) * farP) + 2, Math.ceil(H + (RH - H) * farP) + 4);
   const mid = midLayer(Math.ceil(W + (RW - W) * midP) + 2, Math.ceil(H + (RH - H) * midP) + 4);
 
+  // set-back tenements down in the drops (behind the scaffolds and cables)
+  for (let i = 0; i + 1 < ROOFS.length; i++) {
+    const g0 = px(ROOFS[i].x1 + 1), g1 = px(ROOFS[i + 1].x0);
+    gapFacade(play, g0, g1, Math.max(px(ROOFS[i].top), px(ROOFS[i + 1].top)) + 36, 90 + i);
+  }
+
   // cables strung across the gaps (behind everything on the play layer)
   play.cable(300, 96, 470, 120, 22, R.wire);
   play.cable(330, 170, 520, 150, 28, R.wire);
@@ -879,7 +1039,8 @@ export function buildRoofs() {
   gasCan(play, 292, b1); binBag(play, 302, b1, 9); binBag(play, 309, b1, 7);
   // B2
   pottedPlant(play, 460, b2, 3);
-  fans.push(condenser(play, 482, b2));
+  fans.push(...condenserBank(play, 480, b2, 1, 2));
+  railing(play, 730, 742, b2);
   cardboard(play, 534, b2, 11, 8); stool2(play, 584, b2, C.stoolBlue); bucket(play, 640, b2, hex('#6a3a2a'));
   folding(play, 652, b2); bottles(play, 690, b2); pottedPlant(play, 726, b2, 4);
   // B3
@@ -887,8 +1048,9 @@ export function buildRoofs() {
   dish(play, 1032, px(PERCH[2].row) - 14, 1);
   broom(play, 1044, b3); bucket(play, 1108, b3, hex('#3a5a7a')); pottedPlant(play, 1116, b3, 6);
   // B4
-  pottedPlant(play, 1236, b4, 7); fans.push(condenser(play, 1322, b4));
-  stool2(play, 1346, b4, C.stoolRed); stool2(play, 1355, b4, C.stoolRed); cardboard(play, 1396, b4, 9, 7);
+  pottedPlant(play, 1236, b4, 7); fans.push(...condenserBank(play, 1322, b4, 2, 2));
+  stool2(play, 1372, b4, C.stoolRed); stool2(play, 1381, b4, C.stoolRed); cardboard(play, 1396, b4, 9, 7);
+  railing(play, 1262, 1278, b4);
   // B5
   pottedPlant(play, 1612, b5, 8); binBag(play, 1676, b5, 10); cardboard(play, 1688, b5, 10, 9); bottles(play, 1700, b5);
   // B1: chain-link fence, big shack with a lit window and door, water tank on the shack, antenna
@@ -902,7 +1064,7 @@ export function buildRoofs() {
   play.rect(476, b2 - 40, 2, 40, R.pole); play.rect(676, b2 - 40, 2, 40, R.pole);
   laundry(play, 477, b2 - 40, 677, b2 - 38, 6, 21);
   pipes(play, 520, b2, 14);
-  waterTank(play, 712, b2, 26, 22, 18);
+  waterTank(play, 706, b2, 34, 30, 26);
   barrel(play, 448, b2);
   // B3: shack with a dark window, antenna, low fence, AC
   shack(play, 960, 80, b3, b3 - px(PERCH[2].row) - 7, { window: 54, lit: false, door: 14 });
@@ -914,7 +1076,7 @@ export function buildRoofs() {
   fans.push(condenser(play, 1064, b3));
   barrel(play, 912, b3);
   // B4: water tank, pipes
-  waterTank(play, 1300, b4, 30, 26, 24);
+  waterTank(play, 1294, b4, 40, 36, 30);
   pipes(play, 1250, b4, 18);
   antenna(play, 1380, b4, 40);
   // B5: small shack, the vent
@@ -987,10 +1149,10 @@ export function buildRoofs() {
     ],
     pickups: [{ kind: 'hook', x: 150, y: b1 }],
     exits: [{ x0: px(VENT.x0), x1: px(VENT.x1 + 1), y0: b5 + 14, y1: b5 + VENT.depth * TILE, to: 'backroom', entry: 'vent' }],
-    splashLines: ROOFS.map((r) => [px(r.x0), px(r.x1 + 1), px(r.top)]).concat([[34, 158, b1 - 63], [690, 726, b2 - 47], [954, 1046, px(PERCH[2].row)]]),
+    splashLines: ROOFS.map((r) => [px(r.x0), px(r.x1 + 1), px(r.top)]).concat([[34, 158, b1 - 63], [689, 723, b2 - 63], [954, 1046, px(PERCH[2].row)]]),
     drips: [[px(41) - 2, px(41), b1 + 8, RH], [px(54), px(54) + 2, b2 + 8, RH], [px(93) - 2, px(93), b2 + 8, RH],
       [px(107), px(107) + 2, b3 + 8, RH], [px(141) - 2, px(141), b3 + 8, RH], [px(176) - 2, px(176), b4 + 8, RH],
-      [34, 158, b1 - 49, b1]],
+      [30, 162, b1 - 49, b1]],
     hooks: {
       drawDyn(api, dyn, cam) {
         const t = api.game.time;
