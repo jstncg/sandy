@@ -25,8 +25,10 @@ export function hash2(x, y) {
 }
 
 // Fixed 60 Hz simulation, render every animation frame.
-export function startLoop(update, render) {
+export function startLoop(update, render, manual = false) {
   const STEP = 1 / 60;
+  // Test mode: no real-time loop; tests advance exact frames with window.__step(n) (deterministic playthroughs).
+  if (manual) { window.__step = (n = 1) => { for (let i = 0; i < n; i++) update(STEP); render(0); }; render(0); return; }
   let acc = 0, last = performance.now();
   const frameTimes = [];
   function frame(now) {

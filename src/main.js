@@ -26,7 +26,7 @@ const R = rng(99);
 const game = {
   state: params.has('play') ? 'play' : 'title', time: 0, room: null, player: null, enemies: [], pickups: [],
   coins: 0, checkpoint: null, coinsAtCheckpoint: 0, cam: { x: 0, y: 0 }, fade: 1, flash: 0, caughtT: 0,
-  particles: [], popups: [], lights: [], stepT: 0, msg: null, msgT: 0, ended: false,
+  particles: [], popups: [], lights: [], stepT: 0, msg: null, msgT: 0, ended: false, hints: {},
 };
 window.__game = game;
 
@@ -93,6 +93,8 @@ function setCheckpoint(cp) {
 }
 
 function say(s, t = 2) { game.msg = s; game.msgT = t; }
+// One-time teaching lines, shown the first time a situation comes up.
+function hint(id, s, t = 4) { if (game.hints[id] || game.msgT > 0.5) return; game.hints[id] = true; say(s, t); }
 
 function allLights() {
   const out = [];
@@ -138,6 +140,10 @@ function update(dt) {
   if (game.fade < 1) game.fade = Math.min(1, game.fade + dt * 2.5);
 
   updatePlayer(p, input, room, dt, events, game.cam);
+  if (game.time > 1) hint('sneak', 'SHIFT TO SNEAK. STAY OUT OF THE LIGHT.', 4);
+  for (const e of game.enemies) {
+    if (e.loot > 0 && e.state === 'patrol' && Math.abs(e.x - p.x) < 90 && Math.abs(e.y - p.y) < 30) hint('steal', 'GET BEHIND A GUARD AND HOLD E TO STEAL', 5);
+  }
   p.visibility = lightLevel(room, game.lights.filter((l) => !l.flash), p.x, p.y - 7);
   p.hidden = room.hides.some((h) => p.x > h.x0 + 2 && p.x < h.x1 - 2) && Math.abs(p.vx) < T.RUN * 0.6 && p.grounded;
 
@@ -275,6 +281,12 @@ function drawHud() {
   for (const e of game.enemies) {
     const sx = Math.round(e.x - game.cam.x), sy = Math.round(e.y - e.h - (e.kind === 'enforcer' ? 18 : 8) - game.cam.y);
     if (sx < -10 || sx > W + 10) continue;
+    // loot glint on the back pocket: shows who can be robbed (only when Kit is close and the guard isn't hunting)
+    if (e.loot > 0 && e.state !== 'chase' && Math.hypot(e.x - p.x, e.y - p.y) < 110) {
+      const gx = Math.round(e.x - e.facing * 6 - game.cam.x), gy = Math.round(e.y - e.h * 0.45 - game.cam.y);
+      const on = Math.floor(game.time * 2.5) % 3 !== 0;
+      if (on) { hud.px(gx, gy, YEL); hud.px(gx - 1, gy, [180, 140, 50]); hud.px(gx, gy - 1, [180, 140, 50]); }
+    }
     if (e.state === 'chase') drawText(hud, '!', sx - 1, sy, RED);
     else if (e.state === 'suspicious' || e.sus > 0.15) {
       drawText(hud, '?', sx - 1, sy, YEL);
@@ -347,4 +359,4 @@ if (params.has('x')) {
 }
 if (params.has('cam')) { const [cx, cy] = params.get('cam').split(',').map(Number); game.cam.x = cx; game.cam.y = cy || 0; game.freezeCam = true; }
 
-startLoop(update, render);
+startLoop(update, render, params.has('test'));
