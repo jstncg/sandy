@@ -92,7 +92,8 @@ export function bakeBlockout(text) {
       const edge = x0 === 0 ? 'left' : x1 === tw ? 'right' : y0 === 0 ? 'top' : 'bottom';
       // exit trigger: a thin strip on the room edge
       const ex = { x0: x0 * TILE, x1: x1 * TILE, y0: y0 * TILE, y1: y1 * TILE };
-      if (edge === 'left') ex.x1 = ex.x0 + 3; else if (edge === 'right') ex.x0 = ex.x1 - 3;
+      // 4 px wide: the room edge stops Kit's centre at 3 px in (plus a fraction), so a 3 px strip could be missed
+      if (edge === 'left') ex.x1 = ex.x0 + 4; else if (edge === 'right') ex.x0 = ex.x1 - 4;
       else if (edge === 'top') ex.y1 = ex.y0 + 6; else ex.y0 = ex.y1 - 2;
       const dest = exitTo[c] || { to: null, entry: null };
       if (dest.to) room.exits.push({ ...ex, to: dest.to, entry: dest.entry, digit: c, edge });
