@@ -151,6 +151,7 @@ function update(dt) {
     return;
   }
   if (game.fade < 1) game.fade = Math.min(1, game.fade + dt * 2.5);
+  game.flash = Math.max(0, game.flash - dt * 2.5); // a pickup or door flash fades in about 0.2 s
 
   updatePlayer(p, input, room, dt, events, game.cam);
   // parkour deaths are quick: a zap or a fall puts Kit back at the checkpoint in half a second
@@ -332,7 +333,6 @@ function updateParticles(dt) {
 const WHITE = [235, 230, 225], DIM = [140, 135, 150], YEL = [255, 210, 90], RED = [255, 70, 80], MAG = [255, 110, 210];
 
 function drawHud() {
-  hud.clear();
   const p = game.player;
   if (game.state === 'title') {
     const t = 'SMALL CHANGE';
@@ -514,16 +514,18 @@ function drawAnchors(cam) {
         if (dashed && a % 3 === 2) continue;
         const x = cx + Math.round(Math.cos(a / 48 * 6.283) * rad), y = cy + Math.round(Math.sin(a / 48 * 6.283) * rad);
         dyn.px(x, y, col); if (em) dyn.aux(x, y, 0, em);
+        hud.px(x, y, col); // crisp copy on the HUD so bright neon and bloom never wash it out
       }
     };
-    // dark rims inside and outside keep the ring readable on a bright sign and on black
-    ring(r - 1, ink, 0); ring(r + 1, ink, 0);
+    // dark rims inside and outside (two pixels each, on the HUD) keep the ring readable on a bright sign and on black
+    const rim = (rad) => { for (let a = 0; a < 64; a++) hud.px(cx + Math.round(Math.cos(a / 64 * 6.283) * rad), cy + Math.round(Math.sin(a / 64 * 6.283) * rad), ink); };
+    rim(r - 1); rim(r - 2); rim(r + 1); rim(r + 2);
     ring(r, c, e, !near && !isT);
     for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) for (let k = r + 2; k <= r + 4; k++) {
-      dyn.px(cx + dx * k, cy + dy * k, c); dyn.aux(cx + dx * k, cy + dy * k, 0, e);
+      dyn.px(cx + dx * k, cy + dy * k, c); dyn.aux(cx + dx * k, cy + dy * k, 0, e); hud.px(cx + dx * k, cy + dy * k, c);
     }
     if (isT) {
-      ring(r - 3, HOOK, 150); ring(r - 4, ink, 0);
+      ring(r - 4, HOOK, 150); rim(r - 5);
       if (!p.grapple) { // preview line from Kit's hand
         const hx = p.x - cam.x, hy = p.y - 10 - cam.y, d = Math.hypot(cx - hx, cy - hy), n = Math.floor(d / 3);
         for (let i = 2; i < n - 2; i++) if ((i + Math.floor(t * 12)) % 3 === 0) {
@@ -558,7 +560,7 @@ function drawGuide(cam) {
 }
 function render() {
   if (!game.room) return;
-  dyn.clear();
+  dyn.clear(); hud.clear();
   const cam = { x: Math.round(game.cam.x), y: Math.round(game.cam.y) };
   for (const k of game.pickups) if (!k.taken) drawPickup(k);
   for (const e of game.enemies) drawEnemy(dyn, e, e.x - cam.x, e.y - cam.y, game.time);
@@ -575,7 +577,7 @@ function render() {
   drawCrosshair(game.state === 'title' ? null : game.player);
   renderer.render({
     cam, time: game.time, lights: game.lights.length ? game.lights : allLights(), dyn, hud,
-    fade: game.state === 'title' ? 1 : game.fade, flash: game.flash,
+    fade: game.state === 'title' ? 1 : game.fade, flash: game.flash, flashCol: game.state === 'caught' ? [0.5, 0.05, 0.1] : [0.55, 0.6, 0.6],
   });
 }
 
