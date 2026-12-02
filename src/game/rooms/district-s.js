@@ -456,7 +456,11 @@ function blockBox(L, x0, x1, y0, y1, seed) {
 function paintSolids(play, room, cfg, T, out) {
   const { tw, th } = room;
   const pieceAt = new Int16Array(tw * th).fill(-1);
-  (cfg.pieces || []).forEach((p, i) => { for (let y = p[1]; y <= p[3]; y++) for (let x = p[0]; x <= p[2]; x++) if (x >= 0 && y >= 0 && x < tw && y < th) pieceAt[y * tw + x] = i; });
+  (cfg.pieces || []).forEach((p, i) => {
+    let air = 0;
+    for (let y = p[1]; y <= p[3]; y++) for (let x = p[0]; x <= p[2]; x++) if (x >= 0 && y >= 0 && x < tw && y < th) { pieceAt[y * tw + x] = i; if (T(x, y) !== 1) air++; }
+    if (air) console.warn(`district-s ${room.id}: piece ${i} (${p[4]}) covers ${air} air tiles`);
+  });
   // plain concrete for everything not in a piece (room borders, the deep ground)
   for (let ty = 0; ty < th; ty++) for (let tx = 0; tx < tw; tx++) {
     if (T(tx, ty) !== 1 || pieceAt[ty * tw + tx] >= 0) continue;
@@ -606,7 +610,7 @@ const ROOMCFG = {
     roof: (x) => (x < 90 ? 150 : x < 300 ? 210 : x < 480 ? 120 : x < 690 ? 330 : x < 800 ? 90 : 180),
     pieces: [
       [0, 64, 119, 67, 'street'],
-      [0, 19, 9, 63, 'facade', { mat: 'brick', first: 14, litP: 0.04 }],
+      [0, 19, 9, 58, 'facade', { mat: 'brick', first: 14, litP: 0.04 }],
       [62, 8, 70, 50, 'facade', { mat: 'tile', first: 10, litP: 0.08 }],
       [76, 8, 84, 50, 'facade', { mat: 'plaster', first: 10, litP: 0.08 }],
       [100, 20, 119, 63, 'facade', { mat: 'brick', first: 14, litP: 0.05 }],
@@ -621,8 +625,8 @@ const ROOMCFG = {
     roof: (x) => (x < 110 ? 120 : x < 380 ? 560 + Math.sin(x * 0.05) * 80 : 40),
     pieces: [
       [0, 133, 79, 135, 'street'], [1, 132, 17, 132, 'street'], [30, 132, 78, 132, 'street'],
-      [51, 53, 79, 100, 'facade', { mat: 'tile', first: 14, litP: 0.07 }],
-      [52, 36, 79, 52, 'facade', { mat: 'tile', first: 10, litP: 0.06 }],
+      [51, 53, 79, 90, 'facade', { mat: 'tile', first: 14, litP: 0.07 }],
+      [53, 36, 79, 52, 'facade', { mat: 'tile', first: 10, litP: 0.06 }],
       [55, 19, 79, 35, 'facade', { mat: 'plaster', first: 10, litP: 0.06 }],
       [59, 4, 79, 18, 'facade', { mat: 'plaster', first: 10, litP: 0.05 }],
       [9, 72, 11, 100, 'pipes'],
@@ -673,9 +677,9 @@ function setPieces(id, room, play, front, T, out) {
     for (let k = 0; k < 4; k++) { const fx = 152 + k * 9, fy = GYs - 26 + (k % 2) * 8; play.rect(fx, fy, 4, 2, C.fish); play.px(fx + 4, fy, C.fish); play.aux(fx, fy, 0, 120); }
     play.rect(146, GYs - 36, 44, 2, SP.metalDark); play.rect(146, GYs - 4, 44, 4, shade(SP.steel, 0.8));
     styroBox(play, 140, GYs - 10, 10, 6, 3); styroBox(play, 192, GYs - 12, 12, 8, 4); bucket2(play, 205, GYs);
-    neon(play, 168, 382, 12, 30, 'teal', 7, { hang: 14 });
+    neon(play, 304, 404, 12, 30, 'teal', 7, { hang: 14 });
     hanziBoard(play, 244, 404, 40, 12, 21, hex('#1e2c34'), shade(hex('#b8a888'), 0.7));
-    add({ id: 'fish', x: 172, y: 400, radius: 150, r: 0.25, g: 1.15, b: 1.0, haze: 1.0 });
+    add({ id: 'fish', x: 310, y: 420, radius: 150, r: 0.25, g: 1.15, b: 1.0, haze: 1.0 });
     add({ id: 'tank', x: 168, y: GYs - 18, radius: 70, r: 0.2, g: 0.8, b: 0.75, haze: 0.4 });
     // street clutter
     wheelieBin(Q, 300); bicycle(Q, 330); stool(Q, 360, C.stoolRed); stool(Q, 369, C.stoolBlue); scooter(Q, 760); bottleCrate(play, 400, GYs - 7);
@@ -686,13 +690,15 @@ function setPieces(id, room, play, front, T, out) {
     // ladders between the fire-escape landings
     for (const [lx, y0, y1] of [[100, 160, 200], [150, 200, 240], [100, 240, 280], [150, 280, 320], [100, 320, 360], [150, 360, 400], [100, 400, 440], [150, 440, 480]]) ladder(play, lx + 30, y0, y1);
     // the canyon: a teal sign on the west tower face (washes both faces), a hot window high up
-    neon(play, 560, 230, 10, 26, 'magenta', 13, {});
-    add({ id: 'canyonSign', x: 580, y: 250, radius: 110, r: 1.3, g: 0.28, b: 0.95, haze: 0.9, shadow: false, flicker: 0.04 });
+    hanziBoard(play, 548, 236, 14, 30, 13, hex('#3a1a30'), shade(hex('#e0a0d0'), 0.8), true);
+    add({ id: 'canyonSign', x: 580, y: 250, radius: 110, r: 1.1, g: 0.3, b: 0.85, haze: 0.8, shadow: false, flicker: 0.04 });
     add({ id: 'canyonWin', x: 584, y: 110, radius: 90, r: 1.2, g: 0.75, b: 0.4, haze: 0.5, shadow: false });
     // the roof door (exit 4) on the west tower roof: a bulb over a steel door
     play.rect(2, 116, 12, 36, hex('#1b1c22')); play.rect(2, 116, 12, 1, SP.metal); play.rect(3, 118, 10, 34, hex('#2a2c34')); play.px(11, 136, SP.metal);
     play.rect(6, 110, 4, 2, hex('#ffd8a0')); play.emit(6, 110, 4, 2, 255);
     add({ id: 'roofdoor', x: 10, y: 114, radius: 70, r: 1.3, g: 0.85, b: 0.5, haze: 0.5 });
+    // the way on: a warm glow from the Laundry Canyon above exit 3
+    add({ id: 'exitGlow', x: 352, y: 4, radius: 90, r: 1.2, g: 0.8, b: 0.45, haze: 0.9 });
     // roofs at the top of the canyon: moonlight on the laundry line, a magenta sign on the east block
     add({ id: 'sky', x: 380, y: -30, radius: 200, r: 0.35, g: 0.42, b: 0.6, haze: 0.4, shadow: false });
     neon(play, 868, 210, 12, 34, 'amber', 29, {});
@@ -711,14 +717,14 @@ function setPieces(id, room, play, front, T, out) {
       play.px(492 + i, GYs - 30 + j, shade(c, 0.75 + hash2(i >> 2, j >> 1) * 0.35)); play.aux(492 + i, GYs - 30 + j, 0, 130);
     }
     for (let k = 0; k < 6; k++) { const fx = 498 + k * 10, fy = GYs - 22 + (k % 3) * 5; play.rect(fx, fy, 4, 2, C.fish); play.aux(fx, fy, 0, 120); }
-    hanziBoard(play, 494, 800 + 24, 56, 12, 31, hex('#1e3a30'), shade(hex('#c8e0d0'), 0.8), true);
+    hanziBoard(play, 494, 986, 56, 12, 31, hex('#1e3a30'), shade(hex('#c8e0d0'), 0.8), true);
     add({ id: 'shop', x: 524, y: 1020, radius: 140, r: 0.25, g: 1.05, b: 0.95, haze: 0.9 });
     streetlight(Q, 140, 150);
     add({ id: 'sodium', x: 126, y: GYs - 70, radius: 170, r: 1.55, g: 0.85, b: 0.4, haze: 0.9, cone: 0.3, dirX: 0, dirY: 1 });
     stool(Q, 300, C.stoolRed); wheelieBin(Q, 240); plasticCrate(play, 380, GYs - 8, 14, 8, hex('#6e2a2c')); slatCrate(play, 396, GYs - 10, 16, 10, 4);
     // the soffit under the head wall: a caged bulb
-    play.rect(600, 810, 6, 3, SP.metalDark); play.rect(601, 813, 4, 2, hex('#ffd0a0')); play.emit(601, 813, 4, 2, 255);
-    add({ id: 'soffit', x: 603, y: 818, radius: 80, r: 1.2, g: 0.8, b: 0.5, haze: 0.5, cone: 0.2, dirX: 0, dirY: 1 });
+    play.rect(600, 728, 6, 3, SP.metalDark); play.rect(601, 731, 4, 2, hex('#ffd0a0')); play.emit(601, 731, 4, 2, 255);
+    add({ id: 'soffit', x: 603, y: 736, radius: 80, r: 1.2, g: 0.8, b: 0.5, haze: 0.5, cone: 0.2, dirX: 0, dirY: 1 });
     // the boiler-court doorway (exit 2) glows orange on the balcony
     play.rect(0, 516, 14, 44, hex('#2a1408'));
     for (let j = 0; j < 40; j++) for (let i = 0; i < 10; i++) { play.px(i, 520 + j, mix(hex('#ff8a3a'), hex('#5a1e0a'), i / 10 + hash2(i, j) * 0.2)); play.aux(i, 520 + j, 0, 160 - i * 12); }
@@ -726,6 +732,9 @@ function setPieces(id, room, play, front, T, out) {
     // mid canyon: a warm lamp hanging from the head wall's step
     play.line(416, 288, 404, 300, SP.cable); play.rect(400, 300, 8, 3, SP.metalDark); play.rect(401, 303, 6, 2, hex('#ffd8a0')); play.emit(401, 303, 6, 2, 255);
     add({ id: 'midLamp', x: 404, y: 308, radius: 120, r: 1.3, g: 0.8, b: 0.45, haze: 0.6 });
+    // the way on: a lamp over exit 3 to the Crown
+    play.rect(536, 8, 16, 3, SP.metalDark); play.rect(538, 11, 12, 2, hex('#ffd8a0')); play.emit(538, 11, 12, 2, 255);
+    add({ id: 'exitLamp', x: 544, y: 16, radius: 100, r: 1.3, g: 0.85, b: 0.5, haze: 0.8, cone: 0.1, dirX: 0, dirY: 1 });
     // the grapple sign (36,26) over the laundry line, and the moon at the top
     add({ id: 'sky', x: 250, y: -40, radius: 240, r: 0.4, g: 0.48, b: 0.68, haze: 0.4, shadow: false });
     out.steam.push([120, 1020], [600, 830], [20, 500]); out.drips.push([90, 1000], [260, 980], [420, 820], [470, 830], [520, 830], [200, 570], [330, 570], [300, 300]);
@@ -768,7 +777,11 @@ function setPieces(id, room, play, front, T, out) {
     for (let k = 0; k < 4; k++) plant(play, 520 + k * 9, GYs, 30 + k, 0.8);
     bottleCrate(play, 556, GYs - 7); stool(Q, 420, C.stoolRed); wheelieBin(Q, 150);
     // a sign mast under each sky sign, guy wires to the roofs
-    out.signMasts = true;
+    // the way on: a lit stair-door at the west edge (exit 2 to the Tank Roofs)
+    play.rect(0, 400, 20, 48, hex('#1a1612'));
+    for (let j = 0; j < 40; j++) for (let i = 0; i < 12; i++) { play.px(i, 406 + j, mix(hex('#ffc880'), hex('#6a3a18'), i / 12 + j / 120)); play.aux(i, 406 + j, 0, 170 - i * 10); }
+    play.rect(0, 398, 24, 3, SP.slab);
+    add({ id: 'westDoor', x: 10, y: 424, radius: 110, r: 1.4, g: 0.9, b: 0.5, haze: 0.8 });
     add({ id: 'sky', x: 300, y: -40, radius: 260, r: 0.35, g: 0.4, b: 0.6, haze: 0.4, shadow: false });
     add({ id: 'triad', x: 380, y: -10, radius: 160, r: 0.9, g: 0.12, b: 0.12, haze: 0.6, shadow: false });
     out.steam.push([180, 440], [700, 440]); out.drips.push([232, 384], [330, 290], [220, 160]);

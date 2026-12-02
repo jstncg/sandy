@@ -72,6 +72,25 @@ async function session(room, entry) {
       await S.down(k); s = await S.until((q) => q.gr, 120); await S.up(k);
       S.log.push(['wallChain', topY, s.x, s.y]); return s;
     },
+    // Grip Gloves climb, the way a player does it: jump at the wall, hold up, and climb-jump in a rhythm (let go of
+    // up, jump, hold up again) until the feet clear the top; a ledge on the way refills the grip and starts again
+    async climbTo(topY, dir, max = 900) {
+      const k = dir > 0 ? 'ArrowRight' : 'ArrowLeft';
+      await S.down(k); await S.down('Space'); await S.step(14); await S.up('Space');
+      let s, t = 0;
+      for (let i = 0; i < max; i++) {
+        await S.step(1); s = await S.st(); t++;
+        if (s.state !== 'play') break;
+        if (s.y < topY) { await S.up('ArrowUp'); if (s.gr) break; continue; }
+        if (s.gr && t > 6) { await S.up('ArrowUp'); await S.wait(8); await S.down('Space'); await S.step(14); await S.up('Space'); t = 0; continue; }
+        if (s.wall === dir) {
+          await S.down('ArrowUp');
+          if (t >= 18) { await S.up('ArrowUp'); await S.down('Space'); await S.step(13); await S.up('Space'); t = 0; }
+        }
+      }
+      await S.up('ArrowUp'); await S.up(k);
+      S.log.push(['climbTo', topY, s.x, s.y]); return s;
+    },
     shot: (n) => page.screenshot({ path: path.join(shots, n + '.png') }),
   };
   await S.wait(30);
@@ -124,6 +143,85 @@ await scenario('s1 street, canyon wall-jumps, laundry line, up to Laundry Canyon
   await S.shot('s1-3-into-s2');
   return { pass: s.room === 's2' && s.state === 'play' && !s.caught && step === 432 && roof === 64 && line === 48,
     detail: { room: s.room, state: s.state, step, roof, line } };
+});
+
+// ---------------------------------------------------------------- s2 Laundry Canyon: bottom -> laundry lines -> chimney -> balcony -> head wall -> s4
+await scenario('s2 laundry lines, chimney, drying balcony, head wall climb, up to the Crown', 's2', '1', async (S) => {
+  let s = await S.st(); const start = s;
+  await S.shot('s2-0-arrive');
+  await S.runTo(312); await S.wait(8);
+  s = await S.jump(0); const l1 = s.y;                    // line row 127
+  await S.wait(); await S.runTo(330); await S.wait(6);
+  s = await S.jump(1, { upDashAt: 14 }); const l2 = s.y; // line row 122 (5 up: jump + up-dash)
+  await S.wait(); await S.runTo(406); await S.wait(6);
+  s = await S.jump(-1, { upDashAt: 16 }); const l3 = s.y; // line row 115 (7 up: jump + up-dash)
+  await S.wait(); await S.runTo(294); await S.wait(6);
+  s = await S.jump(-1, { upDashAt: 14 }); const l4 = s.y; // line row 110
+  await S.wait(); await S.runTo(166); await S.wait(6);
+  s = await S.jump(-1, { upDashAt: 16 }); const l5 = s.y; // line row 103
+  await S.wait(); await S.runTo(56); await S.wait(6);
+  await S.shot('s2-1-chimney-foot');
+  s = await S.wallChain(552, 1, -1); const balcony = s.y;  // chimney up to the drying balcony
+  await S.shot('s2-2-balcony');
+  await S.wait();
+  // the lookout walks the balcony: dash through him (a swipe) instead of waiting
+  await S.down('ArrowRight'); await S.until((q) => { return false; }, 1);
+  const lk = await S.page.evaluate(() => __game.enemies.filter((e) => e.kind === 'lookout').map((e) => Math.round(e.x)));
+  await S.until((q) => q.x > (lk[0] || 300) - 40, 300); await S.tap('ShiftLeft', 2);
+  await S.until((q) => q.x > 392, 300); await S.up('ArrowRight'); await S.wait();
+  s = await S.st(); const afterBalcony = s;
+  // head wall: four steps, climbed in one go with climb-jumps
+  s = await S.climbTo(30, 1); const top = s.y;
+  await S.shot('s2-3-head');
+  await S.wait(); await S.runTo(540); await S.wait(6);
+  s = await S.jump(0, { until: (q, i) => q.room !== 's2' || (i > 4 && q.gr && q.vy >= 0) });
+  s = await arrive(S, 's4');
+  await S.shot('s2-4-into-s4');
+  return { pass: s.room === 's4' && s.state === 'play' && !s.caught, detail: { start: [start.x, start.y], lines: [l1, l2, l3, l4, l5], balcony, after: [afterBalcony.x, afterBalcony.y, afterBalcony.state], top, room: s.room, state: s.state } };
+});
+
+// ---------------------------------------------------------------- s2 side door: the drying balcony's west door into Boiler Court
+await scenario('s2 balcony side door into Boiler Court', 's2', '2', async (S) => {
+  await S.runTo(80); await S.wait();
+  await S.down('ArrowLeft'); let s = await S.until((q) => q.room !== 's2', 400); await S.up('ArrowLeft');
+  s = await arrive(S, 's3');
+  return { pass: s.room === 's3' && s.state === 'play' && !s.caught, detail: { room: s.room, state: s.state } };
+});
+
+// ---------------------------------------------------------------- s3 Boiler Court: past the lookout, boiler-top hops over the scalding floor, and back out
+await scenario('s3 boiler-top hops over the scalding floor and back out', 's3', '1', async (S) => {
+  let s = await S.st(); const start = s;
+  await S.shot('s3-0-arrive');
+  // the lookout walks the shelf: dash through him on the way west
+  const lk = await S.page.evaluate(() => __game.enemies.filter((e) => e.kind === 'lookout').map((e) => Math.round(e.x)));
+  await S.down('ArrowLeft'); await S.until((q) => q.x < (lk[0] || 1080) + 40, 300); await S.tap('ShiftLeft', 2);
+  await S.until((q) => q.x < 1044, 300); await S.up('ArrowLeft');
+  s = await S.jump(-1); const b116 = s.y;               // shelf -> boiler 116 (down 1)
+  await S.wait(); await S.runTo(950); await S.wait(6);
+  s = await S.jump(-1, { dashAt: 18 }); const b100 = s.y; // boiler 116 -> 100 (up 4: jump + dash)
+  await S.shot('s3-1-boilers');
+  await S.wait(); await S.runTo(840); await S.wait(6);
+  s = await S.jump(1); const back116 = s.y;              // back down to 116
+  await S.wait(); await S.runTo(966); await S.wait(6);
+  s = await S.jump(1, { dashAt: 18 }); const shelf = s.y; // up onto the entry shelf
+  await S.wait();
+  await S.down('ArrowRight'); s = await S.until((q) => q.room !== 's3', 400); await S.up('ArrowRight');
+  s = await arrive(S, 's2');
+  return { pass: s.room === 's2' && s.state === 'play' && !s.caught && b116 === 416 && b100 === 384 && back116 === 416 && shelf === 408,
+    detail: { start: [start.x, start.y], b116, b100, back116, shelf, room: s.room, state: s.state } };
+});
+
+// ---------------------------------------------------------------- s4 Stacks Crown: up from the canyon, under the water tank, west to the Skyline
+await scenario('s4 past the enforcer, under the water tank, west to the Skyline', 's4', '1', async (S) => {
+  let s = await S.st(); const start = s;
+  await S.shot('s4-0-arrive');
+  const en = await S.page.evaluate(() => __game.enemies.filter((e) => e.kind === 'enforcer').map((e) => Math.round(e.x)));
+  await S.down('ArrowLeft'); await S.until((q) => q.x < (en[0] || 400) + 40, 400); await S.tap('ShiftLeft', 2);
+  s = await S.until((q) => q.room !== 's4' || q.x < 260, 400);
+  await S.shot('s4-1-under-tank');
+  s = await S.until((q) => q.room !== 's4', 400); await S.up('ArrowLeft');
+  s = await arrive(S, 'k1');
+  return { pass: s.room === 'k1' && s.state === 'play' && !s.caught, detail: { start: [start.x, start.y], room: s.room, state: s.state } };
 });
 
 console.log(`\n${results.filter((r) => r.pass).length}/${results.length} passed`);
