@@ -63,7 +63,7 @@ export function neonGlyphs(L, x, y, w, h, seed, tube, glow) {
   // dim glow fill
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
     const idx = ((y + j) * L.w + (x + i)) * 4;
-    if (L.aux[idx] === 0) { L.px(x + i, y + j, glow, 255); L.aux(x + i, y + j, 0, 70); }
+    if (L.auxBuf[idx] === 0) { L.px(x + i, y + j, glow, 255); L.aux(x + i, y + j, 0, 70); }
   }
 }
 

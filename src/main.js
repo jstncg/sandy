@@ -65,8 +65,8 @@ function loadRoom(room, entry) {
 // Room change: fade out, load the next room at its named entry, fade in. 'end' shows the ending.
 function goTo(to, entry) {
   if (game.state !== 'play') return;
-  if (!ROOMS[to]) { game.ended = true; say('TO BE CONTINUED', 999); return; }
   if (to === 'end') { game.ended = true; say('KIT GOT AWAY. LOOT: $' + game.coins, 999); return; }
+  if (!ROOMS[to]) { game.ended = true; say('TO BE CONTINUED', 999); return; }
   game.state = 'door'; game.doorT = 0.35; game.door = { to, entry };
 }
 
