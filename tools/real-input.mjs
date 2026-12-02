@@ -29,7 +29,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // 1. title shows controls and a cursor; click starts and focuses; Shift dashes; pink dot ready
 {
-  const { page, g } = await open('');
+  const { page, g } = await open('all');
   await page.mouse.move(520, 300); await wait(400);
   await page.screenshot({ path: path.join(out, '1-title.png') });
   await page.mouse.click(500, 280); await wait(1200);
