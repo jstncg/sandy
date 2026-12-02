@@ -32,6 +32,8 @@ const GR = {
   REEL: 170,       // px/s the hook reels in right after it bites (lifts Kit off a roof)
   REEL_TO: 0.65,    // reel down to this share of the first rope length
   MIN_LEN: 30,
+  MIN_REEL: 12,    // a sign at head height still lifts Kit to hang under it
+  LIFT: 20,        // every hook reels in at least this much, so a hook from the ground always lifts
   PUMP: 240,       // px/s^2 along the swing when holding a direction below the anchor
   MAX_FALL: 420,
   RELEASE_VX: 1.1, RELEASE_VY: 55, JUMP_VY: 140, // let-go boost (jump to let go gives more lift)
@@ -75,7 +77,7 @@ export function keyTarget(p, room) {
 
 function attachGrapple(p, g, src, events) {
   const len = Math.hypot(p.x - g.x, p.y - GR.HAND - g.y);
-  p.grapple = { x: g.x, y: g.y, point: g, len, reelTo: Math.max(GR.MIN_LEN, len * GR.REEL_TO), t: 0, src };
+  p.grapple = { x: g.x, y: g.y, point: g, len, reelTo: Math.max(GR.MIN_REEL, Math.min(len * GR.REEL_TO, len - GR.LIFT)), t: 0, src };
   p.sliding = 0; p.h = T.HIT_H; p.jumping = false; p.fling = 0; p.dashT = 0; p.dashes = 1;
   events.push({ type: 'grapple', x: g.x, y: g.y });
 }
@@ -101,7 +103,9 @@ function updateGrapple(p, input, room, dt, events, dir) {
   g.t += dt;
   if (input.jumpPressed()) { releaseGrapple(p, true, events); return false; }
   if (letGo(p, input)) { releaseGrapple(p, false, events); return false; }
-  if (p.grounded && g.t > 0.3 && g.len <= g.reelTo + 0.5) { p.grapple = null; return false; } // landed while holding on
+  // landed while holding on: the rope only lets go if Kit stands on a slack rope and runs off (never in the first 0.6 s)
+  if (p.grounded && g.t > 0.6 && g.len <= g.reelTo + 0.5 && input.left() !== input.right()
+    && Math.hypot(p.x - g.x, p.y - GR.HAND - g.y) < g.len - 2) { p.grapple = null; return false; }
 
   p.vy = Math.min(p.vy + T.GRAVITY * dt, GR.MAX_FALL);
   let dx = p.x - g.x, dy = p.y - GR.HAND - g.y, d = Math.hypot(dx, dy) || 1;
@@ -277,7 +281,7 @@ export function updatePlayer(p, input, room, dt, events, cam) {
   if (p.wallDir && p.vy > T.WALL_SLIDE_MAX && dir === p.wallDir) p.vy = T.WALL_SLIDE_MAX;
   // Grip Gloves: hold up against a wall to climb it (stamina refills on the ground)
   if (p.abilities.climb && p.wallDir && dir === p.wallDir && input.up() && p.stamina > 0) {
-    p.vy = -T.CLIMB; p.stamina -= dt; p.climbing = true;
+    if (p.vy > -T.CLIMB) p.vy = -T.CLIMB; p.stamina -= dt; p.climbing = true; // never slows a climb-jump already rising faster
   } else p.climbing = false;
 
   // move
