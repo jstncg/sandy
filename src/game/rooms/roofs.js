@@ -1231,7 +1231,7 @@ export function buildRoofs() {
         }
         // teaching lines
         if (!hinted && p.abilities.grapple && p.x > 250 && p.x < px(41) && g.msgT < 0.5) {
-          hinted = true; api.say('CLICK NEAR A SIGN TO HOOK IT. SPACE LETS GO AND FLINGS YOU.', 5);
+          hinted = true; api.say('HOOK THE CYAN RINGS: CLICK NEAR ONE. SPACE LETS GO AND FLINGS YOU.', 5);
         }
         if (!perchHint && p.grounded && p.x > 860 && p.x < 925 && p.y > roofY(2) - 2 && g.msgT < 0.5) {
           perchHint = true; api.say('HIS LIGHT NEVER LOOKS UP. CLIMB THE CRATES.', 4);
