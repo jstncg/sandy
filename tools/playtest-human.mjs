@@ -183,7 +183,7 @@ await scenario('human: a click with no sign in reach does nothing (no phantom ro
 });
 
 await scenario('human: a click with nothing in reach says so (red X + message)', 'room=market&x=300', async (S) => {
-  await S.g(clear);
+  await S.g(clear); await S.step(30); // past the quiet moment after a room loads
   await S.click(420, 120);
   const r = await S.g(() => ({ miss: !!__game.miss, msg: __game.msg, g: !!__game.player.grapple }));
   return { pass: r.miss && /NO HOOK POINT/.test(r.msg) && !r.g, detail: r };

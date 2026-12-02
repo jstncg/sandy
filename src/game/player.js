@@ -284,6 +284,19 @@ export function updatePlayer(p, input, room, dt, events, cam) {
     if (p.vy > -T.CLIMB) p.vy = -T.CLIMB; p.stamina -= dt; p.climbing = true; // never slows a climb-jump already rising faster
   } else p.climbing = false;
 
+  // mantle: pushing into a wall whose top is level with Kit's body pops Kit up onto the ledge (no stalling under a lip)
+  if (!p.grounded && dir && p.vy > -140 && overlapsSolid(room, p.x + dir * 1.5, p.y - 1, p.w, 2)) {
+    const lx = p.x + dir * (p.w + 1);
+    for (let up = 1; up <= p.h - 1; up++) {
+      const ny = Math.floor(p.y) - up;
+      if (overlapsSolid(room, lx, ny, p.w, p.h) || !overlapsSolid(room, lx, ny + 1, p.w, 1)) continue;
+      if (overlapsSolid(room, p.x, ny, p.w, p.h)) break;
+      p.x = lx; p.y = ny; p.vy = 0; p.vx = dir * 30; p.climbing = false; p.jumping = false;
+      events.push({ type: 'land', x: p.x, y: p.y, v: 0 });
+      break;
+    }
+  }
+
   // move
   p.lastVy = p.vy;
   if (moveX(room, p, p.vx * dt)) {
@@ -316,14 +329,21 @@ export function drawPlayer(D, p, sx, sy, time) {
   // dash afterimages: magenta-to-teal silhouettes that glow and fade
   for (const t of p.trail) {
     const gx = Math.round(sx + t.x - p.x), gy = Math.round(sy + t.y - p.y), a = t.t / 0.18;
-    const c = a > 0.5 ? [255, 80, 200] : [80, 230, 220];
+    const c = a > 0.5 ? [255, 80, 200] : [200, 70, 190];
+    // a solid Kit-shaped smear (head narrower than the body), thinning as it fades
     for (let y = -p.h + 1; y <= 0; y++) for (let x = -2; x <= 2; x++) {
-      if ((x + y) & 1 || (y < -10 && Math.abs(x) > 1)) continue;
+      if ((y < -10 && Math.abs(x) > 1) || (a < 0.5 && (y & 1))) continue;
       if (D.getA && D.getA(gx + x, gy + y) > 0) continue;
       D.px(gx + x, gy + y, c); D.aux(gx + x, gy + y, 0, Math.round(140 * a));
     }
   }
   drawKit(D, p, sx, sy, time);
+  // stamina: a thin bar beside Kit while it is draining (climbing) or not yet refilled
+  if (p.abilities.climb && p.stamina < T.STAMINA - 0.01 && !p.grounded) {
+    const n = Math.round(clamp(p.stamina / T.STAMINA, 0, 1) * 12), bx = sx - p.facing * 6;
+    const c = p.stamina < 0.4 ? [255, 70, 80] : [255, 210, 90];
+    for (let i = 0; i < 12; i++) { D.px(bx, sy - 1 - i, i < n ? c : [40, 36, 48]); if (i < n) D.aux(bx, sy - 1 - i, 0, 160); }
+  }
   // dash-ready pip over Kit's head: lit magenta when a dash is available
   if (p.abilities.dash && !p.caught) {
     const c = p.dashes > 0 ? [255, 110, 215] : [70, 60, 80];
