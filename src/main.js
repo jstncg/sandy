@@ -269,7 +269,7 @@ function computePrompts(p, room) {
     const ahead = p.x + p.facing * 5;
     const blockedTall = overlapsSolid(room, ahead, p.y, p.w, T.HIT_H);
     const lowGap = blockedTall && !overlapsSolid(room, ahead, p.y, p.w, T.SLIDE_H);
-    if (lowGap && p.abilities.dash && teach('dash')) out.push({ id: 'slide', x: p.x, y: p.y - 24, keys: ['SHIFT'], text: 'DASH UNDER' });
+    if (lowGap && p.abilities.dash) out.push({ id: 'slide', x: p.x, y: p.y - 24, keys: ['SHIFT'], text: 'DASH UNDER' });
     if (lowGap && !p.abilities.dash) out.push({ id: 'slide-locked', x: p.x, y: p.y - 24, keys: [], text: 'TOO LOW TO CRAWL' });
   }
   // breakable grates and shutters: say how to break them (and that you can't yet)
@@ -546,11 +546,21 @@ function drawGuide(cam) {
   const room = game.room, p = game.player;
   const ex = (room.exits || []).find((e) => e.digit && e.digit === room.next) || (!room.next && (room.exits || []).length === 1 ? room.exits[0] : null);
   if (!ex || p.caught) return;
-  const tx = (ex.x0 + ex.x1) / 2 - cam.x, ty = (ex.y0 + ex.y1) / 2 - cam.y;
-  if (tx > 0 && tx < W && ty > 0 && ty < H) return;
-  const cx = W / 2, cy = H / 2, dx = tx - cx, dy = ty - cy;
-  const k = Math.min((W / 2 - 14) / Math.abs(dx || 1e-6), (H / 2 - 14) / Math.abs(dy || 1e-6));
-  const ax = Math.round(cx + dx * k), ay = Math.round(cy + dy * k), ang = Math.atan2(dy, dx);
+  // aim at the part of the exit nearest Kit (a tall side exit points along Kit's own height)
+  const tx = clamp(p.x, ex.x0, ex.x1) - cam.x, ty = clamp(p.y - 7, ex.y0, ex.y1) - cam.y;
+  let ax, ay, ang;
+  if (tx > 0 && tx < W && ty > 0 && ty < H) {
+    // the exit is on screen: a bobbing chevron just short of it, pointing in, so a wall or gate in the way still says "through here"
+    const kx = p.x - cam.x, ky = p.y - 7 - cam.y, d = Math.hypot(tx - kx, ty - ky);
+    if (d < 20) return;
+    ang = Math.atan2(ty - ky, tx - kx);
+    const back = 16 + Math.sin(game.time * 5) * 3;
+    ax = Math.round(tx - Math.cos(ang) * back); ay = Math.round(ty - Math.sin(ang) * back);
+  } else {
+    const cx = W / 2, cy = H / 2, dx = tx - cx, dy = ty - cy;
+    const k = Math.min((W / 2 - 14) / Math.abs(dx || 1e-6), (H / 2 - 14) / Math.abs(dy || 1e-6));
+    ax = Math.round(cx + dx * k); ay = Math.round(cy + dy * k); ang = Math.atan2(dy, dx);
+  }
   const a = 0.55 + 0.45 * Math.sin(game.time * 3), col = [Math.round(235 * a), Math.round(230 * a), Math.round(225 * a)];
   for (let i = 0; i < 6; i++) for (const s of [-1, 1]) {
     const bx = -i, by = s * i; // a ">" pointing along +x, rotated
