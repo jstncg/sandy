@@ -285,7 +285,7 @@ export function updatePlayer(p, input, room, dt, events, cam) {
   } else p.climbing = false;
 
   // mantle: pushing into a wall whose top is level with Kit's body pops Kit up onto the ledge (no stalling under a lip)
-  if (!p.grounded && dir && p.vy > -140 && overlapsSolid(room, p.x + dir * 1.5, p.y - 1, p.w, 2)) {
+  if (!p.grounded && dir && p.vy > -140 && p.vy < 20 && !input.down() && overlapsSolid(room, p.x + dir * 1.5, p.y - 1, p.w, 2)) {
     const lx = p.x + dir * (p.w + 1);
     for (let up = 1; up <= p.h - 1; up++) {
       const ny = Math.floor(p.y) - up;
