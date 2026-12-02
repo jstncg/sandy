@@ -20,8 +20,11 @@ that deploys to Cloudflare Pages.
 - Setting: Kowseo, an invented night city that blends Hong Kong and Seoul. Places are invented but inspired by real
   ones: wet markets and dai pai dong stalls, pojangmacha tents, stacked tower blocks, rolling shutters, tangled
   cables, AC units dripping, rooftop water tanks, hanging laundry, signs in Chinese characters and Hangul (invented
-  words, never real brands). It is always night and always raining. The look is the point: neon glow, wet reflections,
-  rain, haze.
+  words, never real brands). It is always night and always raining. The look is the point, and it is low-key and moody, not
+  bright: each screen has only one to three light sources (a neon sign, a streetlight, a fish tank, a flashlight),
+  everything outside their reach falls off to near-black, the world is desaturated grey-violet or grey-teal with color
+  only where light lands, rain haze makes light glow and fade, and wet ground reflects a light only directly under it.
+  See `docs/look-research.md`.
 - Player: Kit, a tiny cartoony kid thief in an oversized raincoat who pickpockets members of the Triad. No big motive
   is needed; small and cheeky is the tone.
 - Core verb: stealth and evasion. Kit cannot fight. Kit sneaks, hides, steals and runs.
@@ -75,9 +78,13 @@ the style anchor, at a low internal resolution scaled up by whole numbers. Nothi
 prop and room is drawn by code as pixel elements. Build tools that make this easier and flexible, for example tools
 that rebuild an asset or room to match its reference image exactly and give it physics, motion, animation, color and
 light. Build a high quality, fast lighting and shadow system so the reference lighting is rendered (rasterized and
-computed every frame), not painted in. The rain look needs, at minimum: layered rain streaks at several depths,
-splashes on surfaces, wet surfaces that reflect the neon above them, puddles with ripples, neon bloom and flicker,
-haze that light scatters through, drips and steam. The same goes for physics, animation (cloth for the raincoat and
+computed every frame), not painted in. The rain look needs, at minimum: layered rain streaks at several depths
+(lit only inside light cones), splashes on surfaces, wet surfaces with a fresnel sheen that reflect a light only
+directly under it, puddles with ripples, neon bloom and flicker, haze and light shafts that light scatters through,
+caustics for fish tanks, drips and steam. Render at the internal resolution, upscale 2x, and use dithered shading in
+gradients and fog. Light is the stealth mechanic too: what the light reaches is what enforcers can see, so the
+lighting system and the vision rules share one light map. Keep characters readable in the dark with a thin rim light
+from the nearest source. The same goes for physics, animation (cloth for the raincoat and
 laundry, ropes for the grapple line and cables) and whatever else a game like this needs. Sound is procedural Web
 Audio: rain bed, neon hum, footsteps and splashes, coin pickups, the alert sting and a chase loop.
 
