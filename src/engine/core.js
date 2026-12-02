@@ -1,0 +1,86 @@
+// Core helpers: fixed-step loop, input, seeded random, math.
+
+export const W = 480; // internal resolution
+export const H = 270;
+export const TILE = 8;
+
+export function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+export function lerp(a, b, t) { return a + (b - a) * t; }
+export function approach(v, target, step) { return v < target ? Math.min(v + step, target) : Math.max(v - step, target); }
+export function sign(v) { return v > 0 ? 1 : v < 0 ? -1 : 0; }
+
+export function rng(seed = 1) {
+  let s = seed >>> 0 || 1;
+  const r = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
+  r.int = (a, b) => a + Math.floor(r() * (b - a + 1));
+  r.pick = (arr) => arr[Math.floor(r() * arr.length)];
+  return r;
+}
+
+// Hash noise for deterministic per-pixel detail.
+export function hash2(x, y) {
+  let h = (x * 374761393 + y * 668265263) | 0;
+  h = (h ^ (h >>> 13)) * 1274126177 | 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+// Fixed 60 Hz simulation, render every animation frame.
+export function startLoop(update, render) {
+  const STEP = 1 / 60;
+  let acc = 0, last = performance.now();
+  const frameTimes = [];
+  function frame(now) {
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    acc += dt;
+    let n = 0;
+    while (acc >= STEP && n < 5) { update(STEP); acc -= STEP; n++; }
+    if (n === 5) acc = 0;
+    const t0 = performance.now();
+    render(acc / STEP);
+    frameTimes.push(dt * 1000);
+    if (frameTimes.length > 240) frameTimes.shift();
+    window.__perf = { frameTimes, renderMs: performance.now() - t0 };
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+// Keyboard + mouse. Keys are tracked as held / pressed this step.
+export function createInput(canvas) {
+  const held = new Set(), pressed = new Set(), released = new Set();
+  const mouse = { x: 0, y: 0, down: false, clicked: false };
+  const map = (e) => e.code;
+  addEventListener('keydown', (e) => {
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
+    if (!held.has(map(e))) pressed.add(map(e));
+    held.add(map(e));
+  });
+  addEventListener('keyup', (e) => { held.delete(map(e)); released.add(map(e)); });
+  addEventListener('blur', () => held.clear());
+  const toInternal = (e) => {
+    const r = canvas.getBoundingClientRect();
+    mouse.x = (e.clientX - r.left) / r.width * W;
+    mouse.y = (e.clientY - r.top) / r.height * H;
+  };
+  canvas.addEventListener('mousemove', toInternal);
+  canvas.addEventListener('mousedown', (e) => { toInternal(e); if (e.button === 0) { mouse.down = true; mouse.clicked = true; } });
+  addEventListener('mouseup', (e) => { if (e.button === 0) mouse.down = false; });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  const any = (...codes) => codes.some((c) => held.has(c));
+  const anyPressed = (...codes) => codes.some((c) => pressed.has(c));
+  return {
+    held, pressed, mouse,
+    left: () => any('KeyA', 'ArrowLeft'),
+    right: () => any('KeyD', 'ArrowRight'),
+    up: () => any('KeyW', 'ArrowUp'),
+    down: () => any('KeyS', 'ArrowDown'),
+    jumpHeld: () => any('Space', 'KeyW', 'ArrowUp'),
+    jumpPressed: () => anyPressed('Space', 'KeyW', 'ArrowUp'),
+    sneak: () => any('ShiftLeft', 'ShiftRight'),
+    slidePressed: () => anyPressed('KeyS', 'ArrowDown', 'ControlLeft', 'ControlRight'),
+    interact: () => any('KeyE'),
+    interactPressed: () => anyPressed('KeyE'),
+    endStep() { pressed.clear(); released.clear(); mouse.clicked = false; },
+  };
+}

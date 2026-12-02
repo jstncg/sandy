@@ -1,0 +1,120 @@
+// CPU pixel painter. Everything in the game is drawn by code into these buffers, then lit on the GPU.
+// A layer has two RGBA buffers:
+//   albedo: surface color (alpha = coverage)
+//   aux:    R = emissive (0..255), G = wetness (0..255), B = distance in px up to the wet surface line
+//           (for mirror reflections), A = occluder (255 blocks light for shadows)
+import { hash2 } from './core.js';
+
+export function hex(c) {
+  const n = parseInt(c.replace('#', ''), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+export function mix(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+export function shade(c, k) { return [c[0] * k, c[1] * k, c[2] * k]; }
+
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
+export const bayer = (x, y) => BAYER[(y & 3) * 4 + (x & 3)];
+
+export function createLayer(w, h) {
+  const albedo = new Uint8ClampedArray(w * h * 4);
+  const aux = new Uint8ClampedArray(w * h * 4);
+  const L = { w, h, albedo, auxBuf: aux };
+
+  L.px = (x, y, c, a = 255) => {
+    x |= 0; y |= 0;
+    if (x < 0 || y < 0 || x >= w || y >= h) return;
+    const i = (y * w + x) * 4;
+    if (a >= 255) { albedo[i] = c[0]; albedo[i + 1] = c[1]; albedo[i + 2] = c[2]; albedo[i + 3] = 255; return; }
+    const t = a / 255, inv = 1 - t;
+    albedo[i] = albedo[i] * inv + c[0] * t; albedo[i + 1] = albedo[i + 1] * inv + c[1] * t;
+    albedo[i + 2] = albedo[i + 2] * inv + c[2] * t; albedo[i + 3] = Math.max(albedo[i + 3], a);
+  };
+  // Exact write (used to mark emissive pixels on unlit layers with alpha 250).
+  L.set = (x, y, c, a = 255) => {
+    x |= 0; y |= 0;
+    if (x < 0 || y < 0 || x >= w || y >= h) return;
+    const i = (y * w + x) * 4;
+    albedo[i] = c[0]; albedo[i + 1] = c[1]; albedo[i + 2] = c[2]; albedo[i + 3] = a;
+  };
+  L.aux = (x, y, ch, v) => {
+    x |= 0; y |= 0;
+    if (x < 0 || y < 0 || x >= w || y >= h) return;
+    aux[(y * w + x) * 4 + ch] = v;
+  };
+  L.getA = (x, y) => (x < 0 || y < 0 || x >= w || y >= h) ? 0 : albedo[((y | 0) * w + (x | 0)) * 4 + 3];
+
+  L.rect = (x, y, rw, rh, c, a = 255) => {
+    for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) L.px(x + i, y + j, c, a);
+  };
+  // Vertical gradient with ordered dither between two colors.
+  L.grad = (x, y, rw, rh, c0, c1) => {
+    for (let j = 0; j < rh; j++) {
+      const t = rh <= 1 ? 0 : j / (rh - 1);
+      for (let i = 0; i < rw; i++) {
+        const q = t * 4, lo = Math.floor(q), f = q - lo;
+        const tt = (lo + (f > bayer(x + i, y + j) ? 1 : 0)) / 4;
+        L.px(x + i, y + j, mix(c0, c1, tt));
+      }
+    }
+  };
+  // Rect with per-pixel noise for grime.
+  L.noisy = (x, y, rw, rh, c, amt = 0.12, seed = 0) => {
+    for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) {
+      const n = hash2(x + i + seed * 131, y + j) - 0.5;
+      L.px(x + i, y + j, shade(c, 1 + n * amt * 2));
+    }
+  };
+  L.line = (x0, y0, x1, y1, c, a = 255) => {
+    x0 |= 0; y0 |= 0; x1 |= 0; y1 |= 0;
+    const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+    let err = dx + dy;
+    for (;;) {
+      L.px(x0, y0, c, a);
+      if (x0 === x1 && y0 === y1) break;
+      const e2 = 2 * err;
+      if (e2 >= dy) { err += dy; x0 += sx; }
+      if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+  };
+  // Hanging cable between two points.
+  L.cable = (x0, y0, x1, y1, sag, c) => {
+    const n = Math.max(2, Math.abs(x1 - x0));
+    let px = x0, py = y0;
+    for (let k = 1; k <= n; k++) {
+      const t = k / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t + Math.sin(Math.PI * t) * sag;
+      L.line(px, py, x, y, c); px = x; py = y;
+    }
+  };
+  L.emit = (x, y, rw, rh, v) => { for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) L.aux(x + i, y + j, 0, v); };
+  L.wet = (x, y, rw, rh, v, surfaceY) => {
+    for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) {
+      L.aux(x + i, y + j, 1, v);
+      if (surfaceY !== undefined) L.aux(x + i, y + j, 2, Math.min(255, y + j - surfaceY));
+    }
+  };
+  L.occlude = (x, y, rw, rh) => { for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) L.aux(x + i, y + j, 3, 255); };
+  L.clear = () => { albedo.fill(0); aux.fill(0); };
+  return L;
+}
+
+// 3x5 pixel font for HUD and signs.
+const GLYPHS = {
+  A: '010101111101101', B: '110101110101110', C: '011100100100011', D: '110101101101110', E: '111100110100111',
+  F: '111100110100100', G: '011100101101011', H: '101101111101101', I: '111010010010111', J: '001001001101010',
+  K: '101101110101101', L: '100100100100111', M: '101111111101101', N: '110101101101101', O: '010101101101010',
+  P: '110101110100100', Q: '010101101110011', R: '110101110101101', S: '011100010001110', T: '111010010010010',
+  U: '101101101101111', V: '101101101101010', W: '101101111111101', X: '101101010101101', Y: '101101010010010',
+  Z: '111001010100111', 0: '111101101101111', 1: '010110010010111', 2: '110001010100111', 3: '110001010001110',
+  4: '101101111001001', 5: '111100110001110', 6: '011100111101111', 7: '111001010010010', 8: '111101111101111',
+  9: '111101111001110', ' ': '000000000000000', '.': '000000000000010', '!': '010010010000010', '?': '110001010000010',
+  ':': '000010000010000', '-': '000000111000000', '+': '000010111010000', '/': '001001010100100', "'": '010010000000000',
+  ',': '000000000010100', '$': '011110010011110', '<': '001010100010001', '>': '100010001010100',
+};
+export function textWidth(s) { return s.length * 4 - 1; }
+export function drawText(L, s, x, y, c, a = 255) {
+  s = s.toUpperCase();
+  for (let k = 0; k < s.length; k++) {
+    const g = GLYPHS[s[k]] || GLYPHS[' '];
+    for (let j = 0; j < 5; j++) for (let i = 0; i < 3; i++) if (g[j * 3 + i] === '1') L.px(x + k * 4 + i, y + j, c, a);
+  }
+}
