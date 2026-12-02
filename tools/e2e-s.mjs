@@ -197,13 +197,13 @@ await scenario('s3 boiler-top hops over the scalding floor and back out', 's3', 
   await S.down('ArrowLeft'); await S.until((q) => q.x < (lk[0] || 1080) + 40, 300); await S.tap('ShiftLeft', 2);
   await S.until((q) => q.x < 1044, 300); await S.up('ArrowLeft');
   s = await S.jump(-1); const b116 = s.y;               // shelf -> boiler 116 (down 1)
-  await S.wait(); await S.runTo(950); await S.wait(6);
+  await S.wait(); await S.runTo(934); await S.wait(6);
   s = await S.jump(-1, { dashAt: 18 }); const b100 = s.y; // boiler 116 -> 100 (up 4: jump + dash)
   await S.shot('s3-1-boilers');
-  await S.wait(); await S.runTo(840); await S.wait(6);
+  await S.wait(); await S.runTo(844); await S.wait(6);
   s = await S.jump(1); const back116 = s.y;              // back down to 116
-  await S.wait(); await S.runTo(966); await S.wait(6);
-  s = await S.jump(1, { dashAt: 18 }); const shelf = s.y; // up onto the entry shelf
+  await S.wait(); await S.runTo(972); await S.wait(6);
+  s = await S.jump(1, { dashAt: 16 }); const shelf = s.y; // up onto the entry shelf
   await S.wait();
   await S.down('ArrowRight'); s = await S.until((q) => q.room !== 's3', 400); await S.up('ArrowRight');
   s = await arrive(S, 's2');
