@@ -46,12 +46,14 @@ async function walkTo(S, x, max = 600) {
 }
 // Walk toward x past any guards on the way: a guard who isn't chasing gets dash-swiped once he is close ahead
 // (the player has watched him come for seconds, so this is a planned move, not a reaction).
-async function sneakPast(S, x, max = 900) {
+async function sneakPast(S, x, max = 900, autoHop = false) {
   const p0 = await S.p(); const d = x > p0.x ? 1 : -1; const key = d > 0 ? 'ArrowRight' : 'ArrowLeft';
-  await S.down(key); let p = p0;
+  await S.down(key); let p = p0, stall = 0;
   for (let i = 0; i < max; i += 2) {
     await S.fast(2); p = await S.p();
     if ((d > 0 ? p.x >= x : p.x <= x) || p.room !== p0.room) break;
+    stall = p.gr && Math.abs(p.vx) < 5 ? stall + 1 : 0;
+    if (autoHop && stall >= 2) { await S.tap('Space', 14); stall = 0; if (VERBOSE) console.log('    hop up at', p.x, p.y); continue; }
     const close = await S.page.evaluate(([px, py, dd]) => __game.enemies.some((e) => !(e.dazed > 0) && e.state !== 'chase' && Math.abs(e.y - py) < 12 && (e.x - px) * dd > 4 && (e.x - px) * dd < 34), [p.x, p.y, d]);
     if (close && p.gr && p.dashes > 0) { await S.tap('ShiftLeft', 3); if (VERBOSE) console.log('    swipe at', p.x, p.y); }
   }
@@ -234,6 +236,35 @@ await run('t2 tower stairs: four floors -> lift shaft -> machine room (exit 2 ->
   p = await until(S, (q) => q.room !== 't2', 400); await S.up('ArrowRight');
   p = await note(S, 'after exit');
   return { pass: p.room === 't3' && p.state !== 'caught', detail: {} };
+});
+
+// t3 Jade Hall: along the gaming floor over the mahjong tables past two enforcers, climb the safe cabinet, take
+// the red envelope (sets off the alarm), drop behind the cabinet and down the floor hatch (exit 2 -> t4).
+await run('t3 jade hall: tables -> cabinet climb -> envelope -> hatch (exit 2 -> t4)', 't3', '1', async (S) => {
+  await note(S, 'arrive'); await S.react();
+  let p = await sneakPast(S, 1028, 1800, true); await note(S, 'at cabinet'); const coins0 = p.coins;
+  if (p.x < 1000) return { pass: false, detail: { stuck: 'floor', at: [p.x, p.y] } };
+  // climb the cabinet's face: jump onto it, grip (Up held), climb-jumps to the top, over the lip
+  await S.react();
+  await S.down('ArrowRight'); await S.down('ArrowUp'); await S.tap('Space', 14);
+  p = await until(S, (q) => q.wall === 1 || q.gr, 40); await S.fast(4); await note(S, 'cabinet face');
+  for (let k = 0; k < 2; k++) {
+    await S.tap('Space', 10); p = await until(S, (q) => q.vy >= -50, 40); await S.fast(2);
+    if (VERBOSE) console.log('    climb', p.x, p.y, p.wall, p.gr);
+  }
+  // the grip gives out short of the top: kick off the face and dash up and right over the lip
+  await S.up('ArrowRight'); await S.down('ArrowLeft'); await S.tap('Space', 3); await S.up('ArrowLeft'); await S.down('Space');
+  p = await until(S, (q) => q.vy > -60, 40);
+  await S.down('ArrowRight'); await S.tap('ShiftLeft', 3); await S.up('Space');
+  await S.up('ArrowUp'); p = await until(S, (q) => q.gr, 60); await note(S, 'cabinet top');
+  if (p.y > 96) return { pass: false, detail: { stuck: 'cabinet', at: [p.x, p.y] } };
+  p = await until(S, (q) => q.x >= 1090, 120); await S.up('ArrowRight'); p = await note(S, 'envelope');
+  const took = p.coins > coins0;
+  await S.react();
+  // the alarm: off the back of the cabinet and down the hatch
+  p = await sneakPast(S, 1232, 400); await until(S, (q) => q.room !== 't3', 300);
+  p = await note(S, 'after exit');
+  return { pass: p.room === 't4' && took && p.state !== 'caught', detail: { envelope: took } };
 });
 
 console.log(`\n${results.filter((r) => r.pass).length}/${results.length} passed`);
