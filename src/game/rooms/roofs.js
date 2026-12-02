@@ -282,8 +282,11 @@ function broom(L, x, base) {
 // reflection), and an HK-style iron cage over either.
 function tenementWindow(L, wx, fy, isLit, seed) {
   const r = rng(seed * 7 + 3), WW = 12, WH = 14;
-  L.rect(wx - 2, fy - 2, WW + 4, WH + 4, shade(R.lip, 0.75)); // concrete surround, catching what light there is
-  L.rect(wx - 1, fy - 1, WW + 2, WH + 2, R.faceDark);
+  // concrete surround: lit top and left edge, shadowed bottom and right, then a deep recess
+  L.rect(wx - 2, fy - 2, WW + 4, WH + 4, shade(FACE, 0.9));
+  L.rect(wx - 2, fy - 2, WW + 4, 1, shade(FACE, 1.45)); L.rect(wx - 2, fy - 2, 1, WH + 4, shade(FACE, 1.25));
+  L.rect(wx + WW + 1, fy - 1, 1, WH + 3, shade(FACE, 0.6));
+  L.rect(wx - 1, fy - 1, WW + 2, WH + 2, shade(R.faceDark, 0.55));
   const curtain = r.pick([hex('#5a2e30'), hex('#2e4a4a'), hex('#4a4a2a'), hex('#4a3a52')]);
   const kind = isLit ? r.int(0, 3) : r.int(0, 3);
   const curtL = r.int(2, 4), curtR = r() < 0.5 ? r.int(2, 4) : 0;
@@ -330,6 +333,7 @@ function tenementWindow(L, wx, fy, isLit, seed) {
   }
 }
 
+const FACE = hex('#3d3739'); // tenement concrete: a neutral grey-brown, so the sign colors do the tinting
 function building(L, r, seed, lit) {
   const x0 = px(r.x0), x1 = px(r.x1 + 1), top = px(r.top), rnd = rng(seed);
   const w = x1 - x0;
@@ -339,11 +343,12 @@ function building(L, r, seed, lit) {
   for (let y = top; y < RH; y++) for (let x = x0; x < x1; x++) {
     const n = hash2(x, y), fy = (y - top) % 38;
     const blot = hash2(Math.floor((x + seed * 13) / 11), Math.floor(y / 9));
-    let k = (0.8 + n * 0.2) * (0.9 + blot * 0.16) * (1 - Math.max(0, (y - top - 60) / 400));
+    const panel = [0.86, 0.97, 1.07, 0.92][Math.floor(hash2(Math.floor((x - x0) / panelW), seed) * 4)];
+    let k = (0.8 + n * 0.2) * (0.82 + blot * 0.3) * panel * (1 - Math.max(0, (y - top - 60) / 400));
     if (tiled) { if ((x - x0) % 4 === 0 || (y - top) % 4 === 0) k *= 0.84; else if ((x - x0) % 4 === 1 && (y - top) % 4 === 1) k *= 1.08; }
     else if ((x - x0) % panelW === 0) k *= 0.78;
     else if ((x - x0) % panelW === 1) k *= 1.06;
-    let c = shade(R.face, k);
+    let c = shade(FACE, k);
     if (fy === 35) c = shade(R.slab, 1.4);          // floor ledge, lit top
     else if (fy === 36) c = shade(R.slab, 0.85);
     else if (fy === 37) c = shade(R.faceDark, 0.8); // its shadow
@@ -354,7 +359,7 @@ function building(L, r, seed, lit) {
   for (let k = 0; k < w / 70; k++) {
     const px0 = x0 + rnd.int(4, w - 30), py0 = top + rnd.int(12, RH - top - 20), pw = rnd.int(10, 26), ph = rnd.int(6, 16);
     const kk = rnd() < 0.5 ? 0.9 : 1.07;
-    for (let j = 0; j < ph; j++) for (let i = 0; i < pw; i++) if (hash2(px0 + i, py0 + j) < 0.93) L.px(px0 + i, py0 + j, shade(R.face, kk * (0.84 + hash2(px0 + i, py0 + j) * 0.15)));
+    for (let j = 0; j < ph; j++) for (let i = 0; i < pw; i++) if (hash2(px0 + i, py0 + j) < 0.93) L.px(px0 + i, py0 + j, shade(FACE, kk * (0.84 + hash2(px0 + i, py0 + j) * 0.15)));
   }
   // cracks: short dark random walks
   for (let k = 0; k < w / 45; k++) {
@@ -397,14 +402,21 @@ function building(L, r, seed, lit) {
   for (let y = top + 20; y < RH; y += 26) { L.rect(pxp - 1, y, 4, 2, shade(R.pole, 1.45)); L.px(pxp + 3, y + 1, R.metalDark); }
   // roof slab: wet top surface, lit lip, thick edge
   L.rect(x0, top, w, 2, R.roofTop);
-  L.rect(x0, top + 2, w, 1, R.lip);
+  L.rect(x0, top, w, 1, shade(R.roofTop, 1.3));   // rain catching the parapet edge
+  L.rect(x0, top + 2, w, 1, shade(R.lip, 1.3));
   L.noisy(x0, top + 3, w, 5, R.slab, 0.15, seed);
+  L.rect(x0, top + 3, w, 1, shade(R.slab, 0.7));    // shadow under the lip
   L.rect(x0, top + 8, w, 1, R.faceDark);
-  L.wet(x0, top, w, 8, 170, top);
+  L.wet(x0, top, w, 3, 235, top);
+  L.wet(x0, top + 3, w, 5, 150, top);
   // rooftop puddle glints
-  for (let k = 0; k < w / 40; k++) {
-    const sx = x0 + rnd.int(4, w - 30), pw = rnd.int(8, 24);
-    for (let i = 0; i < pw; i++) { L.px(sx + i, top, shade(R.roofTop, 0.55)); L.wet(sx + i, top, 1, 1, 255, top); }
+  for (let k = 0; k < w / 26; k++) {
+    const sx = x0 + rnd.int(4, w - 30), pw = rnd.int(10, 30);
+    for (let i = 0; i < pw; i++) {
+      const edge = i === 0 || i === pw - 1;
+      L.px(sx + i, top, shade(R.roofTop, edge ? 0.8 : 0.5)); L.wet(sx + i, top, 1, 1, 255, top);
+      if (!edge) { L.px(sx + i, top + 1, shade(R.roofTop, 0.6)); L.wet(sx + i, top + 1, 1, 1, 255, top); }
+    }
   }
   // slab face: expansion joints, chipped corners showing darker aggregate, moss in the joints
   for (let x = x0 + 10 + seed % 7; x < x1 - 4; x += 22 + (x % 5)) {
@@ -816,9 +828,9 @@ function wallSign(L, x, y, n, seed) {
 // the tonemap and divided by 0.3. Comments give the on-screen target, sampled from refs/locked/rooftops.
 const HAZE = {
   top: hex('#1a1924'),    // ~ (14,13,22) on screen
-  band: hex('#322c3c'),   // ~ (37,31,45): the lit rain haze behind the towers
-  fog: hex('#37323f'),    // ~ (42,38,50): the fog drop
-  tower: hex('#25232d'),  // ~ (23,22,31): distant towers, a step darker than the haze
+  band: hex('#50465c'),   // lighter rain haze behind the towers (ref ~ (48,37,56) around the horizon)
+  fog: hex('#46404e'),    // the fog drop
+  tower: hex('#27262d'),  // distant towers: greyer and a clear step darker than the haze, so they read as silhouettes
 };
 function hazeAt(y, h) {
   const t = y / h;
@@ -931,8 +943,9 @@ function midLayer(w, h) {
   const E = (x, y, c) => L.set(x, y, c, 250);
   let x = 0;
   while (x < w) {
-    const bw = r.int(60, 120), top = r.int(70, 170);
-    if (r() < 0.2) { x += r.int(20, 50); continue; }
+    // narrower blocks with real gaps between them, so the far rows and the lit haze show through as in the ref
+    const bw = r.int(40, 95), top = r.int(70, 170);
+    if (r() < 0.3) { x += r.int(30, 70); continue; }
     const c = shade(MIDC.body, 0.9 + r() * 0.25);
     const fogAt = (y) => Math.min(1, Math.max(0, (y - top - 30) / (h - top - 30)) * 1.25);
     const body = (xx, y, k = 1) => {
@@ -994,7 +1007,7 @@ function midLayer(w, h) {
     }
     // a parapet rail along most roofs
     if (r() < 0.6) for (let i = 0; i < bw; i++) { E(x + i, top - 5, shade(c, 1.2)); if (i % 4 === 0) for (let j = -4; j < 0; j++) E(x + i, top + j, shade(c, 1.1)); }
-    x += bw + r.int(0, 20);
+    x += bw + r.int(8, 46);
   }
   return L;
 }
@@ -1098,6 +1111,15 @@ export function buildRoofs() {
   // two foreground cables high across the frame, sparingly, nowhere near a sign or a path
   front.cable(150, 44, 330, 52, 12, R.wire); front.cable(150, 46, 330, 56, 14, R.wire);
   front.cable(1250, 40, 1420, 48, 10, R.wire);
+  const fgPipe = (x, y0) => {
+    for (let y = y0; y < RH; y++) {
+      front.px(x, y, hex('#0c0b0f')); front.px(x + 1, y, hex('#141218')); front.px(x + 2, y, hex('#18161c')); front.px(x + 3, y, hex('#0e0d11'));
+      if ((y - y0) % 18 === 0) { front.rect(x - 1, y, 6, 2, hex('#1c1a20')); }
+    }
+    front.rect(x - 1, y0 - 2, 6, 2, hex('#1c1a20')); front.wet(x + 1, y0, 1, RH - y0, 120);
+    front.line(x + 4, y0 + 6, x + 16, y0 + 2, hex('#0c0b0f')); front.line(x + 4, y0 + 7, x + 16, y0 + 3, hex('#121016'));
+  };
+  fgPipe(px(ROOFS[0].x1 + 1) + 6, 262); fgPipe(px(ROOFS[3].x1 + 1) + 90, 270);
   // The fog sits in the drops between roofs (faintly self-lit, like the ref's pale gap), not over the near walls.
   for (let i = 0; i + 1 < ROOFS.length; i++) {
     const gx0 = px(ROOFS[i].x1 + 1) - 4, gx1 = px(ROOFS[i + 1].x0) + 4;
