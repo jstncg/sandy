@@ -5,9 +5,9 @@ changed, who changed it, why, what the critics found, what was reverted.
 
 ## Now
 
-Round 1 in progress. Engine, Kit, stealth and the market street are playable and published (private Artifact link
-in the thread). Multi-room support landed. A workflow fans out builders for alley, rooftops + grapple, back room +
-finale, and sound, each followed by an independent critic. `tools/playtest.mjs` runs deterministic playthroughs.
+Full slice playable (market, alley, roofs, back room, ending). UX pass published. Detail pass (denser pixel art in
+all 4 rooms, same lighting) merged on this branch but NOT published: Justin is reviewing the before/after boards
+(`/mnt/project-files/another-game/shots/detail/*-board.png`). Publish only after his OK.
 
 ## Log
 
@@ -33,3 +33,11 @@ finale, and sound, each followed by an independent critic. `tools/playtest.mjs` 
   sound. All playthroughs pass on the merged head; full slice republished 21:35 UTC; draft PR #1.
 - Open: lookouts lack rim light in dark spots; alley climb is lenient; table enforcer in the back room is static;
   frame times on a real GPU unmeasured.
+- 2026-12-02 ~21:45-22:30 UTC: UX pass from Justin's questions (how to grapple, mouse or keys, double jump, losing
+  guards). Context prompts with keycaps (steal, wall jump, grapple, release, slide, hidden), hot crosshair on signs,
+  chase losing meter plus LOST YOU popup, H pause with a controls card, frame meter (backquote). 13 market
+  playthroughs incl. prompt and lose-them checks. Published.
+- 2026-12-02 ~22:30-00:30 UTC: detail pass (Justin: much more detailed pixel art, keep lighting). Market and alley
+  here via workflow; roofs and back room in two parallel threads (separate containers). Indoor rain fixed (uRain).
+  All suites pass on merged head 84eb2db; dist 379 KB. Slow: boards were sent late, after Justin asked. Lesson:
+  send each room's board the moment it is ready.
