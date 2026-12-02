@@ -90,6 +90,17 @@ async function wallClimb(S, yTop, opts = {}) {
   }
   return p;
 }
+// Pump a rope swing like a player does: hold the way Kit is already swinging, until cond(p) or max frames.
+async function pump(S, cond, max = 360) {
+  let held = null, p = await S.p();
+  for (let i = 0; i < max && !cond(p); i += 2) {
+    const want = p.vx >= 0 ? 'ArrowRight' : 'ArrowLeft';
+    if (want !== held) { if (held) await S.up(held); await S.down(want); held = want; }
+    await S.fast(2); p = await S.p();
+  }
+  if (held) await S.up(held);
+  return p;
+}
 async function hook(S, gx, gy, ox = 10, oy = -8) { await S.react(); await S.click(gx + ox, gy + oy); return S.p(); }
 
 const results = [];
@@ -118,34 +129,53 @@ await run('t1 tower face: gangway -> slot -> signs -> roof door (exit 2 -> t2)',
   await S.react();
   await walkTo(S, 444); await until(S, (q) => q.gr, 60); await note(S, 'slot bottom');
   await S.react();
-  const top = await wallClimb(S, 470, { climbBand: [560, 650], climbSide: -1, mid: 444 });
+  const top = await wallClimb(S, 436, { climbBand: [560, 650], climbSide: -1, mid: 444 });
   await note(S, 'slot top');
-  // from the tower side of the slot top, wall-jump out and hook the low red sign at the top of the jump
+  // get onto the tower wall near the top of the slot (under the billboard lookout's ledge)
   let p = await S.p();
-  for (let k = 0; k < 4 && !(p.wall === 1 && p.y < 450); k++) {
-    const toward = p.wall === 1 ? 'ArrowLeft' : 'ArrowRight';
-    await S.down(toward); await S.tap('Space', 6); await S.up(toward); await S.down(toward); p = await until(S, (q) => q.wall || q.gr, 60); await S.up(toward); await S.fast(3);
+  for (let k = 0; k < 4 && p.wall !== 1; k++) {
+    await S.down('ArrowRight'); if (p.wall) await S.tap('Space', 6); p = await until(S, (q) => q.wall === 1 || q.gr, 60); await S.up('ArrowRight'); await S.fast(3);
   }
   await note(S, 'tower side, top of slot');
   const gs = await S.page.evaluate(() => __game.room.grapplePoints.slice().sort((a, b) => b.y - a.y).map((g) => ({ x: g.x, y: g.y })));
-  await S.down('ArrowLeft'); await S.tap('Space', 10); await S.up('ArrowLeft');
-  await S.react();
+  // planned move: wall-jump out over the lookout and hook the low red sign near the top of the jump (~0.2 s)
+  await S.down('ArrowRight'); await S.down('ArrowUp'); await S.react(); await S.up('ArrowUp'); await S.up('ArrowRight'); // grip and climb a little while lining up
+  await S.down('ArrowLeft'); await S.tap('Space', 10); await S.up('ArrowLeft'); await S.fast(2);
   p = await S.p(); await S.click(gs[0].x + 12, gs[0].y + 10); await S.fast(2); p = await note(S, 'hook S3');
   if (!p.g) return { pass: false, detail: { missed: 'S3' } };
-  // swing: hold right, let go as Kit rises past the sign, then hook the jade sign above
-  for (const [i, ox, oy] of [[1, -9, 7], [2, 8, 9]]) {
-    await S.down('ArrowRight');
-    p = await until(S, (q) => q.vx > 60 && q.vy < -40 && q.x > gs[i - 1].x, 240);
-    await S.tap('Space', 3); await S.up('ArrowRight');
-    await S.fast(8); // ~0.13 s: the next sign is already in view, the player has been looking at it
-    await S.click(gs[i].x + ox, gs[i].y + oy); await S.fast(2);
-    p = await note(S, 'hook S' + (3 - i));
-    if (!p.g) return { pass: false, detail: { missed: 'S' + (3 - i) } };
+  // swing toward the jade sign; once its hook marker lights up (in range), jump off the rope and hook it
+  {
+    const nx = gs[1].x, ny = gs[1].y;
+    p = await pump(S, (q) => Math.hypot(nx - q.x, ny - (q.y - 10)) < 140 && q.vy < 0 && q.vx > 0);
+    await S.down('ArrowRight'); await S.tap('Space', 3); await S.up('ArrowRight');
+    await S.fast(4); // a practised player has been watching this sign; no fresh reaction needed
+    await S.click(nx - 9, ny + 7); await S.fast(2);
+    p = await note(S, 'hook S2');
+    if (!p.g) return { pass: false, detail: { missed: 'S2' } };
   }
-  // off the roof sign onto the roof, in at the stair hut door
-  await S.down('ArrowRight'); p = await until(S, (q) => q.x > gs[2].x + 6 && q.vx > 40, 240); await S.tap('Space', 3);
-  p = await until(S, (q) => q.gr || q.room !== 't1', 240); await note(S, 'landed on roof');
-  p = await until(S, (q) => q.room !== 't1', 300); await S.up('ArrowRight');
+  // the roof sign hides behind the tower's top corner from under the jade sign: swing right into the tower face,
+  // let go (second click), wall-jump back out and spend the dash the hook gave back straight up, then hook it
+  p = await pump(S, (q) => q.x >= 459 && q.vy < -110, 420); await note(S, 'swung into tower');
+  // jump off the rope up the tower face, kick off the face at the top of that, then the up-dash
+  await S.down('ArrowRight'); await S.tap('Space', 6); await note(S, 'let go');
+  p = await until(S, (q) => q.vy > -40, 40);
+  await S.up('ArrowRight'); await S.down('ArrowLeft'); await S.down('Space'); await S.fast(2); await S.up('ArrowLeft');
+  p = await until(S, (q) => q.vy > -40, 40); await note(S, 'kick apex');
+  await S.down('ArrowUp'); await S.tap('ShiftLeft', 3); await S.up('Space');
+  p = await until(S, (q) => q.vy > -50, 30); await S.up('ArrowUp'); await note(S, 'dash apex');
+  await S.click(gs[2].x + 8, gs[2].y + 9); await S.fast(2);
+  p = await note(S, 'hook S1');
+  if (!p.g || Math.abs((await S.page.evaluate(() => __game.player.grapple && __game.player.grapple.y)) - gs[2].y) > 2) return { pass: false, detail: { missed: 'S1', at: [p.x, p.y] } };
+  // ride the roof sign over onto the roof
+  await S.down('ArrowRight');
+  p = await until(S, (q) => q.gr || !q.g || (q.x >= 460 && Math.abs(q.vx) < 30 && q.y > 80), 240);
+  if (p.g && !p.gr) { // hanging just under the roof lip: let go with a jump and dash up over it (the hook gave the dash back)
+    await S.react(); await S.tap('Space', 4); await S.down('ArrowUp'); await S.tap('ShiftLeft', 3); await S.up('ArrowUp');
+    p = await until(S, (q) => q.gr, 120);
+  }
+  p = await note(S, 'roof');
+  // along the roof and in at the stair hut door (exit 2)
+  p = await until(S, (q) => q.room !== 't1', 400); await S.up('ArrowRight');
   p = await note(S, 'after exit');
   return { pass: p.room === 't2' && p.state !== 'caught', detail: { slotTopY: top.y } };
 });
