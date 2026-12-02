@@ -8,7 +8,7 @@ import { parseTiles } from '../world.js';
 const TW = 180, TH = 34, GROUND = 28;
 const RW = TW * TILE, RH = TH * TILE, GY = GROUND * TILE; // ground surface y = 224
 
-const C = {
+export const C = {
   brick: hex('#2f2a33'), brickDark: hex('#1d1a22'), concrete: hex('#3a3a42'), concreteDark: hex('#25252c'),
   shutter: hex('#4a4c54'), shutterDark: hex('#2e3038'), rust: hex('#5a3a2e'), asphalt: hex('#1b1b22'),
   curb: hex('#3c3c44'), puddle: hex('#101018'), awnRed: hex('#6e2a2e'), awnCream: hex('#7d7468'),
@@ -19,7 +19,7 @@ const C = {
   glass: hex('#1d3a44'), fish: hex('#e0803a'), steam: hex('#8a8a94'), cable: hex('#141418'),
 };
 
-function tileRows() {
+export function tileRows() {
   const g = [];
   for (let y = 0; y < TH; y++) g.push(new Array(TW).fill('.'));
   const rect = (ch, x0, y0, x1, y1) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) g[y][x] = ch; };
@@ -39,7 +39,7 @@ function tileRows() {
 }
 
 // Hangul-ish neon glyph strokes inside a box.
-function neonGlyphs(L, x, y, w, h, seed, tube, glow) {
+export function neonGlyphs(L, x, y, w, h, seed, tube, glow) {
   const r = rng(seed);
   const cells = Math.floor(h / 9);
   for (let c = 0; c < cells; c++) {
@@ -67,13 +67,13 @@ function neonGlyphs(L, x, y, w, h, seed, tube, glow) {
   }
 }
 
-function sign(L, x, y, w, h, seed, tube, glow) {
+export function sign(L, x, y, w, h, seed, tube, glow) {
   L.rect(x - 1, y - 1, w + 2, h + 2, hex('#15141a'));
   neonGlyphs(L, x, y, w, h, seed, tube, glow);
   L.line(x + Math.floor(w / 2), y - 6, x + Math.floor(w / 2), y - 2, C.pole); // bracket
 }
 
-function shutterFront(L, x, w, top, seed) {
+export function shutterFront(L, x, w, top, seed) {
   // roll shutter from top to ground
   L.rect(x, top - 3, w, 3, C.concreteDark);
   for (let y = top; y < GY; y++) {
@@ -96,7 +96,7 @@ function shutterFront(L, x, w, top, seed) {
   }
 }
 
-function awning(L, x0, x1, y, colA, colB) {
+export function awning(L, x0, x1, y, colA, colB) {
   // front view of a sloped canopy: vertical stripes, lit lip on top, scalloped valance, drips
   const AH = 9;
   for (let x = x0; x <= x1; x++) {
@@ -115,18 +115,18 @@ function awning(L, x0, x1, y, colA, colB) {
   L.rect(x1, y + AH + 3, 1, GY - y - AH - 3, C.pole);
 }
 
-function stool(L, x, c) { L.rect(x, GY - 6, 5, 1, shade(c, 1.2)); L.rect(x, GY - 5, 5, 1, c); L.rect(x, GY - 4, 1, 4, c); L.rect(x + 4, GY - 4, 1, 4, c); }
-function crate(L, x, y, w, h) {
+export function stool(L, x, c) { L.rect(x, GY - 6, 5, 1, shade(c, 1.2)); L.rect(x, GY - 5, 5, 1, c); L.rect(x, GY - 4, 1, 4, c); L.rect(x + 4, GY - 4, 1, 4, c); }
+export function crate(L, x, y, w, h) {
   L.noisy(x, y, w, h, C.crate, 0.2, x);
   L.rect(x, y, w, 1, shade(C.crate, 1.3)); L.rect(x, y + h - 1, w, 1, shade(C.crate, 0.6));
   for (let k = 3; k < w; k += 4) L.rect(x + k, y + 1, 1, h - 2, shade(C.crate, 0.75));
 }
-function acUnit(L, x, y) {
+export function acUnit(L, x, y) {
   L.rect(x, y, 14, 10, C.ac); L.rect(x, y, 14, 1, shade(C.ac, 1.3)); L.rect(x, y + 9, 14, 1, shade(C.ac, 0.6));
   for (let k = 0; k < 4; k++) { L.px(x + 4 + k, y + 3, shade(C.ac, 0.5)); L.px(x + 3, y + 4 + k, shade(C.ac, 0.5)); L.px(x + 8, y + 4 + k, shade(C.ac, 0.5)); L.px(x + 4 + k, y + 8, shade(C.ac, 0.5)); }
   L.rect(x + 10, y + 3, 3, 5, shade(C.ac, 0.7));
 }
-function window_(L, x, y, lit, seed) {
+export function window_(L, x, y, lit, seed) {
   L.rect(x - 1, y - 1, 12, 14, C.brickDark);
   const r = rng(seed);
   for (let j = 0; j < 12; j++) for (let i = 0; i < 10; i++) {
@@ -138,7 +138,7 @@ function window_(L, x, y, lit, seed) {
   L.rect(x - 2, y + 12, 14, 1, C.concrete); // sill
 }
 
-function facade(L) {
+export function facade(L) {
   // continuous wall of old buildings behind the street (y 0..GY)
   const r = rng(7);
   let x = 0;
@@ -165,7 +165,7 @@ function facade(L) {
   }
 }
 
-function ground(L) {
+export function ground(L) {
   for (let y = GY; y < RH; y++) for (let x = 0; x < RW; x++) {
     const n = hash2(x, y);
     const c = y < GY + 2 ? C.curb : shade(C.asphalt, 0.85 + n * 0.3);
@@ -174,14 +174,14 @@ function ground(L) {
   L.wet(0, GY, RW, RH - GY, 150, GY);
 }
 
-function puddle(L, x0, x1) {
+export function puddle(L, x0, x1) {
   for (let x = x0; x <= x1; x++) {
     const edge = Math.min(x - x0, x1 - x) < 3;
     for (let y = GY; y < GY + (edge ? 2 : 4); y++) { L.px(x, y, C.puddle); L.aux(x, y, 1, 255); L.aux(x, y, 2, y - GY); }
   }
 }
 
-function streetlight(L, x, top) {
+export function streetlight(L, x, top) {
   L.rect(x, top, 2, GY - top, C.pole);
   L.rect(x - 1, GY - 10, 4, 10, shade(C.pole, 1.2));
   for (let k = 0; k < 12; k++) L.px(x - k, top + Math.floor(k / 4), C.pole); // arm
@@ -191,7 +191,7 @@ function streetlight(L, x, top) {
   for (let y = GY - 30; y < GY - 12; y++) if (Math.floor(y / 3) % 2) L.rect(x, y, 2, 1, C.stripe);
 }
 
-function stall(L, x0, x1, opts) {
+export function stall(L, x0, x1, opts) {
   // table + goods under an awning
   L.rect(x0 + 2, GY - 12, x1 - x0 - 3, 2, C.table);
   L.rect(x0 + 3, GY - 10, 1, 10, C.table); L.rect(x1 - 3, GY - 10, 1, 10, C.table);
@@ -212,7 +212,7 @@ function stall(L, x0, x1, opts) {
   }
 }
 
-function tarp(F, x0, x1, top) {
+export function tarp(F, x0, x1, top) {
   // hanging tarp in the FRONT layer: Kit can hide behind it
   for (let x = x0; x <= x1; x++) {
     const sag = Math.round(Math.sin(((x - x0) / (x1 - x0)) * Math.PI) * 2);
@@ -223,7 +223,7 @@ function tarp(F, x0, x1, top) {
   }
 }
 
-function cables(L) {
+export function cables(L) {
   const r = rng(31);
   for (let k = 0; k < 14; k++) {
     const x0 = r.int(0, RW - 200), x1 = x0 + r.int(80, 220);
@@ -231,7 +231,7 @@ function cables(L) {
   }
 }
 
-function farLayer(w, h) {
+export function farLayer(w, h) {
   const L = createLayer(w, h);
   const r = rng(3);
   let x = 0;
@@ -247,7 +247,7 @@ function farLayer(w, h) {
   return L;
 }
 
-function midLayer(w, h) {
+export function midLayer(w, h) {
   const L = createLayer(w, h);
   const r = rng(5);
   let x = 0;
@@ -348,6 +348,8 @@ export function buildMarket() {
       { kind: 'enforcer', x: 1150, y: GY, patrol: null, face: -1, turnEvery: 4.5, loot: 60 },
     ],
     pickups: [{ kind: 'boots', x: 860, y: 152 }],
-    exit: { x: 1366, y: GY, w: 70 },
+    exits: [{ x0: 1366, x1: RW, y0: 0, y1: RH, to: 'alley', entry: 'bottom' }],
+    splashLines: [[0, RW, GY], [24, 111, 159], [480, 591, 151], [624, 735, 151], [768, 895, 151]],
+    drips: [[24, 111, 172, GY], [480, 591, 164, GY], [624, 735, 164, GY], [768, 895, 164, GY]],
   };
 }

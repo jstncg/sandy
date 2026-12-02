@@ -2,7 +2,7 @@
 import { W, H, startLoop, createInput, clamp, lerp, rng } from './engine/core.js';
 import { createRenderer } from './engine/renderer.js';
 import { createLayer, drawText, textWidth, hex } from './engine/painter.js';
-import { buildMarket } from './game/rooms/market.js';
+import { ROOMS } from './game/rooms/index.js';
 import { createPlayer, updatePlayer, drawPlayer } from './game/player.js';
 import { createEnemy, resetEnemy, updateEnemy, drawEnemy, enemyLights, hearNoise } from './game/enemies.js';
 import { lightLevel } from './game/world.js';
@@ -30,15 +30,43 @@ const game = {
 };
 window.__game = game;
 
-function loadRoom(room) {
+// Abilities each pickup kind grants, and the line shown when Kit picks it up.
+const PICKUPS = {
+  boots: { ability: 'slide', msg: 'SLICK BOOTS: PRESS S TO SLIDE' },
+  gloves: { ability: 'walljump', msg: 'GRIP GLOVES: JUMP OFF WALLS' },
+  hook: { ability: 'grapple', msg: 'KITE HOOK: CLICK A NEON SIGN TO SWING' },
+};
+
+// Room API handed to a room's optional hooks: { update(api, dt, events), drawDyn(api, dyn, cam), drawHud(api, hud), lights(api) }
+const api = {
+  get game() { return game; }, get player() { return game.player; }, get room() { return game.room; },
+  get input() { return input; }, audio, say: (s, t) => say(s, t), setCheckpoint: (cp) => setCheckpoint(cp),
+  splash: (x, y, n) => splash(x, y, n), goTo: (to, entry) => goTo(to, entry), drawText, textWidth, W, H,
+};
+
+function loadRoom(room, entry) {
+  const keep = game.player ? game.player.abilities : null;
   game.room = room;
   renderer.setRoom(room);
-  game.player = createPlayer(room.start.x, room.start.y);
+  const at = (entry && room.entries && room.entries[entry]) || room.start;
+  game.player = createPlayer(at.x, at.y);
+  if (keep) game.player.abilities = keep;
+  game.ended = false; game.particles = [];
+  if (room.hooks && room.hooks.init) room.hooks.init(api);
   game.enemies = room.enemies.map(createEnemy);
   game.pickups = room.pickups.map((p) => ({ ...p, taken: false }));
-  game.checkpoint = room.checkpoints[0];
+  game.checkpoint = (entry && room.entries && room.entries[entry]) || room.checkpoints[0];
   game.coinsAtCheckpoint = game.coins;
+  for (const e of game.enemies) e.lootAtCheckpoint = e.loot;
   snapCamera();
+}
+
+// Room change: fade out, load the next room at its named entry, fade in. 'end' shows the ending.
+function goTo(to, entry) {
+  if (game.state !== 'play') return;
+  if (!ROOMS[to]) { game.ended = true; say('TO BE CONTINUED', 999); return; }
+  if (to === 'end') { game.ended = true; say('KIT GOT AWAY. LOOT: $' + game.coins, 999); return; }
+  game.state = 'door'; game.doorT = 0.35; game.door = { to, entry };
 }
 
 function snapCamera() {
@@ -74,6 +102,7 @@ function allLights() {
     out.push({ ...l, r: l.r * k, g: l.g * k, b: l.b * k });
   }
   for (const e of game.enemies) out.push(...enemyLights(e, game.time));
+  if (game.room.hooks && game.room.hooks.lights) out.push(...game.room.hooks.lights(api));
   return out;
 }
 
@@ -91,6 +120,12 @@ function update(dt) {
   const events = [];
   game.lights = allLights();
 
+  if (game.state === 'door') {
+    game.doorT -= dt; game.fade = clamp(game.doorT / 0.35, 0, 1);
+    if (game.doorT <= 0) { loadRoom(ROOMS[game.door.to](), game.door.entry); game.state = 'play'; game.fade = 0; }
+    input.endStep();
+    return;
+  }
   if (game.state === 'caught') {
     game.caughtT -= dt;
     game.flash = Math.max(0, game.flash - dt * 1.5);
@@ -102,7 +137,7 @@ function update(dt) {
   }
   if (game.fade < 1) game.fade = Math.min(1, game.fade + dt * 2.5);
 
-  updatePlayer(p, input, room, dt, events);
+  updatePlayer(p, input, room, dt, events, game.cam);
   p.visibility = lightLevel(room, game.lights.filter((l) => !l.flash), p.x, p.y - 7);
   p.hidden = room.hides.some((h) => p.x > h.x0 + 2 && p.x < h.x1 - 2) && Math.abs(p.vx) < T.RUN * 0.6 && p.grounded;
 
@@ -136,12 +171,17 @@ function update(dt) {
   for (const k of game.pickups) {
     if (k.taken || Math.abs(p.x - k.x) > 8 || Math.abs(p.y - k.y) > 14) continue;
     k.taken = true; audio.pickup();
-    if (k.kind === 'boots') { p.abilities.slide = true; say('SLICK BOOTS: PRESS S TO SLIDE', 4); }
+    const def = PICKUPS[k.kind];
+    if (def) { p.abilities[def.ability] = true; say(def.msg, 4); }
   }
   // checkpoints
   for (const cp of room.checkpoints) if (Math.abs(p.x - cp.x) < 12 && Math.abs(p.y - cp.y) < 6) setCheckpoint(cp);
   // exit
-  if (!game.ended && p.x > room.exit.x) { game.ended = true; say('TO BE CONTINUED: THE ALLEYS ARE NEXT', 999); }
+  // exits: rectangles that lead to another room (room.exits), or the old single room.exit
+  for (const ex of room.exits || []) {
+    if (p.x >= ex.x0 && p.x <= ex.x1 && p.y >= ex.y0 && p.y <= ex.y1) { goTo(ex.to, ex.entry); break; }
+  }
+  if (room.hooks && room.hooks.update) room.hooks.update(api, dt, events);
 
   for (const ev of events) {
     if (ev.type === 'noise') for (const e of game.enemies) hearNoise(e, ev.x, ev.y, ev.r);
@@ -186,20 +226,20 @@ function splash(x, y, n) {
 
 function updateParticles(dt) {
   const room = game.room, cam = game.cam;
-  // rain splashes on the street and awnings, near the camera
-  for (let i = 0; i < 6; i++) {
-    const x = cam.x + R() * W;
-    game.particles.push({ x, y: 224 - 0.5, vx: (R() - 0.5) * 20, vy: -20 - R() * 30, t: 0.12 + R() * 0.1, c: [120, 130, 160] });
+  // rain splashes on surfaces open to the sky (room.splashLines: [x0, x1, y]) and drips off edges (room.drips: [x0, x1, y, yEnd])
+  const lines = (room.splashLines || []).filter((l) => l[1] > cam.x && l[0] < cam.x + W && l[2] > cam.y && l[2] < cam.y + H);
+  for (let i = 0; i < 6 && lines.length; i++) {
+    const l = lines[Math.floor(R() * lines.length)];
+    const x = Math.max(l[0], cam.x) + R() * (Math.min(l[1], cam.x + W) - Math.max(l[0], cam.x));
+    game.particles.push({ x, y: l[2] - 0.5, vx: (R() - 0.5) * 20, vy: -20 - R() * 30, t: 0.12 + R() * 0.1, c: [120, 130, 160] });
   }
-  // drips off awnings
-  if (R() < 0.35) {
-    const edges = [[24, 111, 166], [480, 591, 158], [624, 735, 158], [768, 895, 158]];
-    const e = edges[Math.floor(R() * edges.length)];
-    game.particles.push({ x: e[0] + R() * (e[1] - e[0]), y: e[2], vx: 0, vy: 30, t: 1.5, c: [140, 150, 180], drip: true });
+  if (room.drips && room.drips.length && R() < 0.35) {
+    const e = room.drips[Math.floor(R() * room.drips.length)];
+    game.particles.push({ x: e[0] + R() * (e[1] - e[0]), y: e[2], vx: 0, vy: 30, t: 1.5, c: [140, 150, 180], drip: true, yEnd: e[3] });
   }
   for (const q of game.particles) {
     q.t -= dt; q.vy += 500 * dt; q.x += q.vx * dt; q.y += q.vy * dt;
-    if (q.drip && q.y >= 224) { q.t = 0; }
+    if (q.drip && q.y >= q.yEnd) { q.t = 0; }
   }
   game.particles = game.particles.filter((q) => q.t > 0);
   for (const pp of game.popups) { pp.t -= dt; pp.y -= dt * 14; }
@@ -272,9 +312,13 @@ function bigText(L, s, x, y, k, c) {
 
 function drawPickup(k) {
   const sx = Math.round(k.x - game.cam.x), sy = Math.round(k.y - game.cam.y + Math.sin(game.time * 3) * 1.5);
-  // boots: two small boots, glowing faintly
-  for (const [dx, c] of [[-3, [200, 60, 70]], [1, [70, 110, 200]]]) {
-    dyn.rect(sx + dx, sy - 6, 2, 4, c); dyn.rect(sx + dx, sy - 2, 3, 1, c);
+  if (k.kind === 'boots') {
+    for (const [dx, c] of [[-3, [200, 60, 70]], [1, [70, 110, 200]]]) { dyn.rect(sx + dx, sy - 6, 2, 4, c); dyn.rect(sx + dx, sy - 2, 3, 1, c); }
+  } else if (k.kind === 'gloves') {
+    for (const dx of [-4, 1]) { dyn.rect(sx + dx, sy - 6, 3, 4, [210, 170, 60]); dyn.px(sx + dx + 3, sy - 5, [210, 170, 60]); dyn.rect(sx + dx, sy - 2, 3, 1, [120, 90, 40]); }
+  } else if (k.kind === 'hook') {
+    dyn.line(sx - 4, sy - 1, sx + 3, sy - 8, [150, 150, 165]);
+    dyn.px(sx + 3, sy - 8, [255, 120, 210]); dyn.px(sx + 4, sy - 7, [255, 120, 210]); dyn.px(sx + 2, sy - 9, [255, 120, 210]);
   }
   for (let i = -4; i <= 4; i++) { dyn.aux(sx + i, sy - 3, 0, 120); }
 }
@@ -287,14 +331,16 @@ function render() {
   for (const e of game.enemies) drawEnemy(dyn, e, e.x - cam.x, e.y - cam.y, game.time);
   if (game.state !== 'title') drawPlayer(dyn, game.player, game.player.x - cam.x, game.player.y - cam.y, game.time);
   for (const q of game.particles) dyn.px(q.x - cam.x, q.y - cam.y, q.c, 200);
+  if (game.room.hooks && game.room.hooks.drawDyn) game.room.hooks.drawDyn(api, dyn, cam);
   drawHud();
+  if (game.state !== 'title' && game.room.hooks && game.room.hooks.drawHud) game.room.hooks.drawHud(api, hud);
   renderer.render({
     cam, time: game.time, lights: game.lights.length ? game.lights : allLights(), dyn, hud,
     fade: game.state === 'title' ? 1 : game.fade, flash: game.flash,
   });
 }
 
-loadRoom(buildMarket());
+loadRoom(ROOMS[params.get('room') || 'market'](), params.get('entry'));
 if (params.has('x')) {
   game.player.x = +params.get('x'); game.player.y = +(params.get('y') || game.player.y);
   snapCamera();
