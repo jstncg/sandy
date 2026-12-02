@@ -5,7 +5,7 @@ import { createLayer, drawText, textWidth, hex } from './engine/painter.js';
 import { ROOMS } from './game/rooms/index.js';
 import { createPlayer, updatePlayer, drawPlayer } from './game/player.js';
 import { createEnemy, resetEnemy, updateEnemy, drawEnemy, enemyLights, hearNoise } from './game/enemies.js';
-import { lightLevel } from './game/world.js';
+import { lightLevel, overlapsSolid } from './game/world.js';
 import { createAudio } from './game/audio.js';
 import { T } from './game/tuning.js';
 
@@ -26,15 +26,15 @@ const R = rng(99);
 const game = {
   state: params.has('play') ? 'play' : 'title', time: 0, room: null, player: null, enemies: [], pickups: [],
   coins: 0, checkpoint: null, coinsAtCheckpoint: 0, cam: { x: 0, y: 0 }, fade: 1, flash: 0, caughtT: 0,
-  particles: [], popups: [], lights: [], stepT: 0, msg: null, msgT: 0, ended: false, hints: {},
+  particles: [], popups: [], lights: [], stepT: 0, msg: null, msgT: 0, ended: false, hints: {}, used: {}, prompts: [], paused: false, showPerf: false,
 };
 window.__game = game;
 
 // Abilities each pickup kind grants, and the line shown when Kit picks it up.
 const PICKUPS = {
   boots: { ability: 'slide', msg: 'SLICK BOOTS: PRESS S TO SLIDE' },
-  gloves: { ability: 'walljump', msg: 'GRIP GLOVES: JUMP OFF WALLS' },
-  hook: { ability: 'grapple', msg: 'KITE HOOK: CLICK A NEON SIGN TO SWING' },
+  gloves: { ability: 'walljump', msg: 'GRIP GLOVES: JUMP INTO A WALL, THEN JUMP AGAIN' },
+  hook: { ability: 'grapple', msg: 'KITE HOOK: CLICK A NEON SIGN (OR F) AND HOLD TO SWING' },
 };
 
 // Room API handed to a room's optional hooks: { update(api, dt, events), drawDyn(api, dyn, cam), drawHud(api, hud), lights(api) }
@@ -112,6 +112,10 @@ function allLights() {
 function inPuddle(x) { return game.room.puddles.some(([a, b]) => x >= a && x <= b); }
 
 function update(dt) {
+  // H or Esc: controls screen and pause. Backquote: frame meter.
+  if (input.pressed.has('KeyH') || input.pressed.has('Escape')) game.paused = !game.paused;
+  if (input.pressed.has('Backquote')) game.showPerf = !game.showPerf;
+  if (game.paused) { if (input.mouse.clicked || input.jumpPressed()) game.paused = false; input.endStep(); return; }
   game.time += dt;
   if (game.state === 'title') {
     if (input.mouse.clicked || input.jumpPressed() || input.interactPressed()) { game.state = 'play'; audio.start(); }
@@ -196,7 +200,9 @@ function update(dt) {
     if (ev.type === 'jump') audio.jump();
     if (ev.type === 'land') { audio.land(); if (inPuddle(ev.x)) { splash(ev.x, ev.y, 10); audio.splash(); for (const e of game.enemies) hearNoise(e, ev.x, ev.y, T.NOISE_RADIUS); } }
     if (ev.type === 'slide') audio.slide();
-    if (ev.type === 'alert') audio.alert();
+    if (ev.type === 'alert') { audio.alert(); hint('chase', 'SPOTTED! BREAK LINE OF SIGHT OR HIDE TO LOSE THEM', 4); }
+    if (ev.type === 'lost') { game.popups.push({ x: ev.e.x, y: ev.e.y - ev.e.h - 10, s: 'LOST YOU', t: 1.4, c: [140, 200, 190] }); hint('lost', 'THEY LOST YOU. THEY SEARCH, THEN GIVE UP.', 3.5); }
+    if (ev.type === 'walljump' || ev.type === 'grapple' || ev.type === 'slide') game.used[ev.type] = (game.used[ev.type] || 0) + 1;
     if (ev.type === 'caught' && game.state === 'play') {
       game.state = 'caught'; game.caughtT = 1.4; game.flash = 0.6; p.caught = true; audio.caught(); say('CAUGHT', 1.4);
     }
@@ -206,10 +212,36 @@ function update(dt) {
     e.wasSus = e.state === 'suspicious';
   }
 
+  game.prompts = computePrompts(p, room);
   updateParticles(dt);
   updateCamera(dt);
   if (game.msgT > 0) game.msgT -= dt;
   input.endStep();
+}
+
+// Contextual prompts: which move matters right now, with its key. Each teaching prompt retires after 3 uses.
+// Tests read game.prompts (ids) to check the right move is taught at the right moment.
+function computePrompts(p, room) {
+  const out = [];
+  if (game.state !== 'play' || p.caught) return out;
+  const teach = (id) => (game.used[id] || 0) < 3;
+  if (p.stealTarget) out.push({ id: 'steal', x: p.x, y: p.y - 24, keys: ['E'], text: 'HOLD' });
+  if (p.abilities.walljump && !p.grounded && (p.wallDir || p.wallCoyote > 0) && teach('walljump'))
+    out.push({ id: 'walljump', x: p.x, y: p.y - 24, keys: ['SPACE'], text: 'WALL JUMP' });
+  if (p.abilities.grapple && p.aimTarget && !p.grapple && teach('grapple')) {
+    const t = p.aimTarget;
+    out.push({ id: 'grapple', x: t.x + (t.w || 0) / 2, y: t.y - 16, keys: ['CLICK', 'F'], text: 'SWING' });
+  }
+  if (p.grapple && teach('grapple')) out.push({ id: 'release', x: p.x, y: p.y - 24, keys: ['SPACE'], text: 'LET GO' });
+  if (p.grounded && !p.sliding) {
+    const ahead = p.x + p.facing * 5;
+    const blockedTall = overlapsSolid(room, ahead, p.y, p.w, T.HIT_H);
+    const lowGap = blockedTall && !overlapsSolid(room, ahead, p.y, p.w, T.SLIDE_H);
+    if (lowGap && p.abilities.slide && teach('slide')) out.push({ id: 'slide', x: p.x, y: p.y - 24, keys: ['S'], text: 'SLIDE UNDER' });
+    if (lowGap && !p.abilities.slide) out.push({ id: 'slide-locked', x: p.x, y: p.y - 24, keys: [], text: 'TOO LOW TO CRAWL' });
+  }
+  if (p.hidden) out.push({ id: 'hidden', x: p.x, y: p.y - 22, keys: [], text: 'HIDDEN' });
+  return out;
 }
 
 function titleCam(dt) {
@@ -269,7 +301,7 @@ function drawHud() {
     drawText(hud, s, Math.floor((W - textWidth(s)) / 2), 96, DIM);
     const c = 'CLICK TO START';
     if (Math.floor(game.time * 1.6) % 2 === 0) drawText(hud, c, Math.floor((W - textWidth(c)) / 2), 200, WHITE);
-    const k = 'A/D MOVE  SPACE JUMP  SHIFT SNEAK  E STEAL';
+    const k = 'A/D MOVE  SPACE JUMP  SHIFT SNEAK  E STEAL  H CONTROLS';
     drawText(hud, k, Math.floor((W - textWidth(k)) / 2), 214, DIM);
     return;
   }
@@ -289,21 +321,27 @@ function drawHud() {
       const on = Math.floor(game.time * 2.5) % 3 !== 0;
       if (on) { hud.px(gx, gy, YEL); hud.px(gx - 1, gy, [180, 140, 50]); hud.px(gx, gy - 1, [180, 140, 50]); }
     }
-    if (e.state === 'chase') drawText(hud, '!', sx - 1, sy, RED);
+    if (e.state === 'chase') {
+      drawText(hud, '!', sx - 1, sy, RED);
+      // losing-you meter: drains while the guard can't see Kit; empty = he gives up the chase
+      if (e.lostT > 0.05) {
+        const w = Math.round((1 - clamp(e.lostT / T.LOSE_TIME, 0, 1)) * 9);
+        for (let i = 0; i < 9; i++) hud.px(sx - 4 + i, sy + 7, i < w ? RED : [60, 60, 70]);
+      }
+    }
     else if (e.state === 'suspicious' || e.sus > 0.15) {
       drawText(hud, '?', sx - 1, sy, YEL);
       const w = Math.round(clamp(e.sus, 0, 1) * 9);
       for (let i = 0; i < 9; i++) hud.px(sx - 4 + i, sy + 7, i < w ? YEL : [60, 60, 70]);
     } else if (e.state === 'search') drawText(hud, '?', sx - 1, sy, DIM);
   }
+  for (const q of game.prompts) drawPrompt(q);
   if (p.stealTarget) {
-    const sx = Math.round(p.x - game.cam.x), sy = Math.round(p.y - 26 - game.cam.y);
-    const s = 'HOLD E';
-    drawText(hud, s, sx - Math.floor(textWidth(s) / 2), sy, WHITE);
-    const w = Math.round(clamp(p.stealT / T.STEAL_TIME, 0, 1) * 15);
-    for (let i = 0; i < 15; i++) hud.px(sx - 7 + i, sy + 7, i < w ? YEL : [60, 60, 70]);
+    const sx = Math.round(p.x - game.cam.x), sy = Math.round(p.y - 24 - game.cam.y);
+    const w = Math.round(clamp(p.stealT / T.STEAL_TIME, 0, 1) * 19);
+    for (let i = 0; i < 19; i++) hud.px(sx - 9 + i, sy + 10, i < w ? YEL : [60, 60, 70]);
   }
-  for (const q of game.popups) drawText(hud, q.s, Math.round(q.x - game.cam.x - textWidth(q.s) / 2), Math.round(q.y - game.cam.y), YEL, Math.min(255, q.t * 400));
+  for (const q of game.popups) drawText(hud, q.s, Math.round(q.x - game.cam.x - textWidth(q.s) / 2), Math.round(q.y - game.cam.y), q.c || YEL, Math.min(255, q.t * 400));
   if (game.msgT > 0 && game.msg) {
     const big = game.msg === 'CAUGHT';
     if (big) bigText(hud, game.msg, Math.floor((W - textWidth(game.msg) * 3) / 2), 110, 3, RED);
@@ -313,6 +351,71 @@ function drawHud() {
     const s = 'LOOT: $' + game.coins;
     drawText(hud, s, Math.floor((W - textWidth(s)) / 2), 250, YEL);
   }
+}
+
+// A key cap: dark box, light border, label inside. Returns its width.
+function keycap(label, x, y) {
+  const w = textWidth(label) + 4;
+  hud.rect(x, y, w, 9, [20, 18, 26]);
+  for (let i = 0; i < w; i++) { hud.px(x + i, y, [170, 165, 180]); hud.px(x + i, y + 8, [90, 85, 100]); }
+  for (let j = 0; j < 9; j++) { hud.px(x, y + j, [170, 165, 180]); hud.px(x + w - 1, y + j, [90, 85, 100]); }
+  drawText(hud, label, x + 2, y + 2, WHITE);
+  return w;
+}
+function drawPrompt(q) {
+  const parts = [];
+  q.keys.forEach((k, i) => { if (i) parts.push({ t: '/' }); parts.push({ k }); });
+  if (q.text) parts.push({ t: q.text });
+  const widths = parts.map((pt) => (pt.k ? textWidth(pt.k) + 4 : textWidth(pt.t)) + 3);
+  const total = widths.reduce((a, b) => a + b, 0) - 3;
+  let x = Math.round(q.x - game.cam.x - total / 2);
+  const y = Math.round(q.y - game.cam.y) - 4;
+  parts.forEach((pt, i) => {
+    if (pt.k) keycap(pt.k, x, y);
+    else drawText(hud, pt.t, x, y + 2, q.id === 'slide-locked' ? DIM : WHITE);
+    x += widths[i];
+  });
+}
+// Crosshair at the mouse: pink and ringed when it is on a sign Kit can grapple.
+function drawCrosshair(p) {
+  const mx = Math.round(input.mouse.x), my = Math.round(input.mouse.y);
+  if (!input.mouse.seen) return;
+  const hot = p && p.abilities.grapple && p.aimTarget && p.mouseAimT > 0;
+  const c = hot ? MAG : [200, 195, 210];
+  for (const [dx, dy] of [[-4, 0], [-3, 0], [3, 0], [4, 0], [0, -4], [0, -3], [0, 3], [0, 4]]) hud.px(mx + dx, my + dy, c);
+  hud.px(mx, my, c);
+  if (hot) for (let a = 0; a < 16; a++) hud.px(mx + Math.round(Math.cos(a / 16 * 6.283) * 6), my + Math.round(Math.sin(a / 16 * 6.283) * 6), c);
+}
+const CONTROLS = [
+  [['A', 'D'], 'MOVE  (OR ARROWS)'],
+  [['SPACE'], 'JUMP  (TAP = SHORT HOP)'],
+  [['SHIFT'], 'SNEAK: QUIET, HARDER TO SEE'],
+  [['E'], 'HOLD BEHIND A GUARD TO STEAL'],
+  [['S'], 'SLIDE  (SLICK BOOTS)'],
+  [['SPACE'], 'ON A WALL: WALL JUMP  (GRIP GLOVES)'],
+  [['CLICK', 'F'], 'GRAPPLE A NEON SIGN  (KITE HOOK)'],
+  [['M'], 'MUTE'],
+  [['H', 'ESC'], 'THIS SCREEN'],
+];
+function drawControls(title) {
+  hud.rect(110, 44, 260, 172, [8, 7, 12], 225);
+  drawText(hud, title, Math.floor((W - textWidth(title)) / 2), 54, MAG);
+  CONTROLS.forEach(([keys, text], i) => {
+    let x = 126; const y = 72 + i * 14;
+    keys.forEach((k, j) => { if (j) { drawText(hud, '/', x, y + 2, DIM); x += 6; } x += keycap(k, x, y) + 2; });
+    drawText(hud, text, 196, y + 2, WHITE);
+  });
+  drawText(hud, 'LIGHT IS DANGER. BREAK LINE OF SIGHT TO LOSE THEM.', Math.floor((W - textWidth('LIGHT IS DANGER. BREAK LINE OF SIGHT TO LOSE THEM.')) / 2), 200, DIM);
+}
+function drawPerf() {
+  const ft = (window.__perf && window.__perf.frameTimes) || [];
+  const recent = ft.slice(-120);
+  const avg = recent.reduce((a, b) => a + b, 0) / Math.max(1, recent.length);
+  const worst = Math.max(0, ...recent);
+  const slow = recent.filter((t) => t > 17.5).length;
+  const s = `FRAME ${avg.toFixed(1)}MS  WORST ${worst.toFixed(1)}  SLOW ${slow}/120`;
+  hud.rect(W - textWidth(s) - 10, H - 14, textWidth(s) + 6, 9, [0, 0, 0], 200);
+  drawText(hud, s, W - textWidth(s) - 7, H - 12, slow ? YEL : [140, 220, 160]);
 }
 
 function bigText(L, s, x, y, k, c) {
@@ -348,6 +451,9 @@ function render() {
   if (game.room.hooks && game.room.hooks.drawDyn) game.room.hooks.drawDyn(api, dyn, cam);
   drawHud();
   if (game.state !== 'title' && game.room.hooks && game.room.hooks.drawHud) game.room.hooks.drawHud(api, hud);
+  if (game.paused) drawControls(game.state === 'title' ? 'CONTROLS' : 'PAUSED: CLICK OR H TO GO ON');
+  if (game.showPerf) drawPerf();
+  drawCrosshair(game.state === 'title' ? null : game.player);
   renderer.render({
     cam, time: game.time, lights: game.lights.length ? game.lights : allLights(), dyn, hud,
     fade: game.state === 'title' ? 1 : game.fade, flash: game.flash,

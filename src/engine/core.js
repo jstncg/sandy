@@ -51,10 +51,10 @@ export function startLoop(update, render, manual = false) {
 // Keyboard + mouse. Keys are tracked as held / pressed this step.
 export function createInput(canvas) {
   const held = new Set(), pressed = new Set(), released = new Set();
-  const mouse = { x: 0, y: 0, down: false, clicked: false };
+  const mouse = { x: 0, y: 0, down: false, clicked: false, seen: false };
   const map = (e) => e.code;
   addEventListener('keydown', (e) => {
-    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Backquote'].includes(e.code)) e.preventDefault();
     if (!held.has(map(e))) pressed.add(map(e));
     held.add(map(e));
   });
@@ -64,7 +64,9 @@ export function createInput(canvas) {
     const r = canvas.getBoundingClientRect();
     mouse.x = (e.clientX - r.left) / r.width * W;
     mouse.y = (e.clientY - r.top) / r.height * H;
+    mouse.seen = true;
   };
+  canvas.addEventListener('mouseleave', () => { mouse.seen = false; });
   canvas.addEventListener('mousemove', toInternal);
   canvas.addEventListener('mousedown', (e) => { toInternal(e); if (e.button === 0) { mouse.down = true; mouse.clicked = true; } });
   addEventListener('mouseup', (e) => { if (e.button === 0) mouse.down = false; });
