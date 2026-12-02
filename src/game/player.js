@@ -1,7 +1,7 @@
 // Kit: controller (game feel numbers in tuning.js) and a procedural pixel rig drawn every frame.
 import { T } from './tuning.js';
 import { approach, clamp, sign } from '../engine/core.js';
-import { moveX, moveY, onGround, overlapsSolid } from './world.js';
+import { moveX, moveY, onGround, overlapsSolid, lineOfSight } from './world.js';
 import { hex, shade } from '../engine/painter.js';
 
 const COL = {
@@ -19,19 +19,148 @@ export function createPlayer(x, y) {
     grapple: null, stealT: 0, stealTarget: null,
     anim: 0, landT: 0, hem: 0, caught: false, dropThrough: 0, noiseT: 0,
     hidden: false, visibility: 0,
+    fling: 0, aimTarget: null, mouseAimT: 0, lastMouse: null,
   };
 }
 
-export function updatePlayer(p, input, room, dt, events) {
-  if (p.caught) { p.vx = approach(p.vx, 0, 600 * dt); return; }
+// Grapple (Kite Hook). Range and max swing speed live in tuning.js; the rest of the rope feel is here.
+// The rope is a distance constraint: Kit falls and moves freely, and when the rope is taut the outward part of his
+// velocity is removed, so he swings like a pendulum and keeps his momentum when he lets go.
+const GR = {
+  HAND: 10,        // rope attaches this far above Kit's feet
+  REEL: 170,       // px/s the hook reels in right after it bites (lifts Kit off a roof)
+  REEL_TO: 0.65,    // reel down to this share of the first rope length
+  MIN_LEN: 30,
+  PUMP: 240,       // px/s^2 along the swing when holding a direction below the anchor
+  MAX_FALL: 420,
+  RELEASE_VX: 1.1, RELEASE_VY: 55, JUMP_VY: 140, // let-go boost (jump to let go gives more lift)
+  FLING_DRAG: 70,  // after letting go, air speed above a run fades this slowly (px/s^2)
+  AIM_COS: 0.45,   // mouse aim: sign must be within about 63 degrees of the cursor direction
+  KEYS: ['KeyF', 'KeyK'],
+};
+
+// Grapple points Kit can reach from where he is (in range, line of sight, ability unlocked).
+function reachable(p, room) {
+  const pts = room.grapplePoints;
+  if (!pts || !p.abilities.grapple) return [];
+  const hx = p.x, hy = p.y - GR.HAND;
+  return pts.filter((g) => Math.hypot(g.x - hx, g.y - hy) <= T.GRAPPLE_RANGE && lineOfSight(room, hx, hy, g.x, g.y));
+}
+
+// Mouse aim: of the reachable points in the cursor's direction, the one nearest the cursor.
+export function mouseTarget(p, room, mouse, cam) {
+  if (!mouse || !cam) return null;
+  const mx = mouse.x + cam.x, my = mouse.y + cam.y, hx = p.x, hy = p.y - GR.HAND;
+  const ax = mx - hx, ay = my - hy, al = Math.hypot(ax, ay) || 1;
+  let best = null, bd = Infinity;
+  for (const g of reachable(p, room)) {
+    const gx = g.x - hx, gy = g.y - hy, gl = Math.hypot(gx, gy) || 1;
+    if ((ax * gx + ay * gy) / (al * gl) < GR.AIM_COS) continue;
+    const d = Math.hypot(g.x - mx, g.y - my);
+    if (d < bd) { bd = d; best = g; }
+  }
+  return best;
+}
+
+// Keyboard aim: the nearest reachable point in the facing direction (or straight overhead).
+export function keyTarget(p, room) {
+  let best = null, bd = Infinity;
+  for (const g of reachable(p, room)) {
+    if ((g.x - p.x) * p.facing < -10) continue;
+    const d = Math.hypot(g.x - p.x, g.y - (p.y - GR.HAND));
+    if (d < bd) { bd = d; best = g; }
+  }
+  return best;
+}
+
+function attachGrapple(p, g, src, events) {
+  const len = Math.hypot(p.x - g.x, p.y - GR.HAND - g.y);
+  p.grapple = { x: g.x, y: g.y, point: g, len, reelTo: Math.max(GR.MIN_LEN, len * GR.REEL_TO), t: 0, src };
+  p.sliding = 0; p.h = T.HIT_H; p.jumping = false; p.fling = 0;
+  events.push({ type: 'grapple', x: g.x, y: g.y });
+}
+
+function releaseGrapple(p, jump, events) {
+  p.grapple = null;
+  p.vx *= GR.RELEASE_VX;
+  p.vy -= jump ? GR.JUMP_VY : GR.RELEASE_VY;
+  p.buffer = 0; p.coyote = 0; p.jumping = false;
+  p.fling = 1;
+  events.push({ type: 'grappleRelease', x: p.x, y: p.y });
+}
+
+function grappleHeld(p, input) {
+  return p.grapple.src === 'mouse' ? input.mouse.down : GR.KEYS.some((k) => input.held.has(k));
+}
+
+// One step on the rope. Returns false once Kit has let go (the normal controller runs this frame).
+function updateGrapple(p, input, room, dt, events, dir) {
+  const g = p.grapple;
+  g.t += dt;
+  if (input.jumpPressed()) { releaseGrapple(p, true, events); return false; }
+  if (!grappleHeld(p, input)) { releaseGrapple(p, false, events); return false; }
+  if (p.grounded && g.t > 0.3 && g.len <= g.reelTo + 0.5) { p.grapple = null; return false; } // landed while holding on
+
+  p.vy = Math.min(p.vy + T.GRAVITY * dt, GR.MAX_FALL);
+  let dx = p.x - g.x, dy = p.y - GR.HAND - g.y, d = Math.hypot(dx, dy) || 1;
+  if (dir && dy > 0) { // pump along the tangent
+    const tx = dy / d, ty = -dx / d;
+    p.vx += dir * tx * GR.PUMP * dt; p.vy += dir * ty * GR.PUMP * dt;
+  }
+  if (g.len > g.reelTo) g.len = Math.max(g.reelTo, g.len - GR.REEL * dt);
+  const sp = Math.hypot(p.vx, p.vy);
+  if (sp > T.GRAPPLE_SWING) { p.vx *= T.GRAPPLE_SWING / sp; p.vy *= T.GRAPPLE_SWING / sp; }
+
+  if (moveX(room, p, p.vx * dt)) p.vx = 0;
+  if (moveY(room, p, p.vy * dt)) p.vy = 0;
+  dx = p.x - g.x; dy = p.y - GR.HAND - g.y; d = Math.hypot(dx, dy) || 1;
+  g.taut = d >= g.len - 0.5;
+  if (d > g.len) {
+    const nx = dx / d, ny = dy / d;
+    moveX(room, p, g.x + nx * g.len - p.x);
+    moveY(room, p, g.y + ny * g.len + GR.HAND - p.y);
+    const vr = p.vx * nx + p.vy * ny;
+    if (vr > 0) { p.vx -= vr * nx; p.vy -= vr * ny; }
+  }
+  if (Math.abs(p.vx) > 15) p.facing = sign(p.vx);
+  return true;
+}
+
+export function updatePlayer(p, input, room, dt, events, cam) {
+  if (p.caught) { p.vx = approach(p.vx, 0, 600 * dt); p.grapple = null; return; }
   const wasGrounded = p.grounded;
   p.grounded = onGround(room, p);
-  if (p.grounded) { p.coyote = T.COYOTE; if (!wasGrounded && p.vy >= 0) { p.landT = 0.12; events.push({ type: 'land', x: p.x, y: p.y, v: p.lastVy || 0 }); } }
+  if (p.grounded) { p.coyote = T.COYOTE; p.fling = 0; if (!wasGrounded && p.vy >= 0) { p.landT = 0.12; events.push({ type: 'land', x: p.x, y: p.y, v: p.lastVy || 0 }); } }
   else p.coyote -= dt;
   p.buffer = input.jumpPressed() ? T.BUFFER : p.buffer - dt;
   p.dropThrough = Math.max(0, p.dropThrough - dt);
 
   const dir = (input.right() ? 1 : 0) - (input.left() ? 1 : 0);
+
+  // grapple: aim (mouse once it moves, otherwise facing), attach on click or F/K, swing while held
+  const mouse = input.mouse;
+  if (mouse) {
+    if (p.lastMouse && (mouse.x !== p.lastMouse.x || mouse.y !== p.lastMouse.y)) p.mouseAimT = 2.5;
+    p.lastMouse = { x: mouse.x, y: mouse.y };
+    if (mouse.clicked) p.mouseAimT = 2.5;
+  }
+  p.mouseAimT = Math.max(0, p.mouseAimT - dt);
+  const keyPressed = GR.KEYS.some((k) => input.pressed && input.pressed.has(k));
+  if (keyPressed) p.mouseAimT = 0;
+  p.aimTarget = null;
+  if (!p.grapple && p.abilities.grapple && room.grapplePoints) {
+    const mt = p.mouseAimT > 0 ? mouseTarget(p, room, mouse, cam) : null;
+    p.aimTarget = p.mouseAimT > 0 ? mt : keyTarget(p, room);
+    if (mouse && mouse.clicked && mt) attachGrapple(p, mt, 'mouse', events);
+    else if (keyPressed) { const kt = keyTarget(p, room); if (kt) attachGrapple(p, kt, 'key', events); }
+  }
+  if (p.grapple && updateGrapple(p, input, room, dt, events, dir)) {
+    p.anim += Math.abs(p.vx) * dt * 0.05;
+    p.landT = Math.max(0, p.landT - dt);
+    p.hem += (clamp(-p.vx * 0.04, -3, 3) - p.hem) * Math.min(1, dt * 10);
+    p.lastVy = p.vy;
+    return;
+  }
   p.sneaking = input.sneak() && p.grounded && !p.sliding;
 
   // slide
@@ -59,7 +188,10 @@ export function updatePlayer(p, input, room, dt, events) {
     const max = p.sneaking ? T.SNEAK : T.RUN;
     const air = p.grounded ? 1 : T.AIR_MULT;
     if (p.wallLock > 0) p.wallLock -= dt;
-    else if (dir !== 0) {
+    else if (p.fling && !p.grounded && (dir === 0 || dir === sign(p.vx)) && (dir === 0 || Math.abs(p.vx) > max)) {
+      // flung off the rope: keep the momentum, fade it slowly
+      p.vx = approach(p.vx, dir * max, GR.FLING_DRAG * dt);
+    } else if (dir !== 0) {
       const turning = sign(p.vx) !== dir && p.vx !== 0;
       p.vx = approach(p.vx, dir * max, (turning ? T.TURN : T.ACCEL) * air * dt);
       p.facing = dir;
@@ -116,12 +248,69 @@ export function updatePlayer(p, input, room, dt, events) {
   // animation state
   p.anim += Math.abs(p.vx) * dt * 0.12;
   p.landT = Math.max(0, p.landT - dt);
-  p.hem += (-p.vx * 0.04 - p.hem) * Math.min(1, dt * 10);
+  const hemTo = -p.vx * 0.04;
+  p.hem += ((p.fling ? clamp(hemTo, -3, 3) : hemTo) - p.hem) * Math.min(1, dt * 10);
 }
 
-// Draw Kit into the dynamic layer at screen coords (sx, sy = feet).
+const ROPE = hex('#8a8494'), ROPE_DARK = hex('#4a4652'), HOOK = hex('#c8c8d4'), AIM = hex('#f4eef8');
+
+// Draw Kit into the dynamic layer at screen coords (sx, sy = feet), plus the grapple rope and the aim marker.
 export function drawPlayer(D, p, sx, sy, time) {
   sx = Math.round(sx); sy = Math.round(sy);
+  if (p.aimTarget && !p.grapple && !p.caught) drawAim(D, p.aimTarget, sx - p.x, sy - p.y, time);
+  drawKit(D, p, sx, sy, time);
+  if (p.grapple && !p.caught) drawRope(D, p, sx, sy, time);
+}
+
+// Corner brackets around the sign Kit would grapple: pulsing, emissive so they read in the dark.
+function drawAim(D, g, ox, oy, time) {
+  const cx = Math.round(g.x + ox), cy = Math.round(g.y + oy);
+  const hw = Math.round((g.w || 12) / 2) + 4, hh = Math.round((g.h || 12) / 2) + 4;
+  const pulse = Math.floor(time * 4) % 2;
+  const k = hw + pulse, j = hh + pulse;
+  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    for (let i = 0; i < 3; i++) {
+      const a = [cx + sx * (k - i), cy + sy * j], b = [cx + sx * k, cy + sy * (j - i)];
+      for (const [x, y] of [a, b]) { D.px(x, y, AIM); D.aux(x, y, 0, 230); }
+    }
+  }
+}
+
+// Thin cable from Kit's raised hand to the hook on the sign; sags when slack, shoots out over the first frames.
+function drawRope(D, p, sx, sy, time) {
+  const g = p.grapple;
+  const f = p.facing;
+  const hx = sx + Math.round(Math.sign(g.x - p.x) || f), hy = sy - 13;
+  let ax = sx + (g.x - p.x), ay = sy + (g.y - p.y);
+  // the hook bites the edge of the sign box, not its middle
+  const pt = g.point || {};
+  if (pt.w && pt.h) {
+    const dx = hx - ax, dy = hy - ay;
+    const k = Math.min(Math.abs(dx) > 0 ? (pt.w / 2 + 1) / Math.abs(dx) : Infinity, Math.abs(dy) > 0 ? (pt.h / 2 + 1) / Math.abs(dy) : Infinity);
+    if (k < 1) { ax = Math.round(ax + dx * k); ay = Math.round(ay + dy * k); }
+  }
+  const shoot = Math.min(1, g.t / 0.07);
+  const d = Math.hypot(ax - hx, ay - hy);
+  const slack = Math.max(0, g.len - d);
+  const sag = Math.min(14, Math.sqrt(slack * Math.max(1, d)) * 0.35);
+  const n = Math.max(2, Math.ceil(d / 2));
+  let lx = hx, ly = hy;
+  for (let k = 1; k <= Math.round(n * shoot); k++) {
+    const t = k / n;
+    const x = hx + (ax - hx) * t, y = hy + (ay - hy) * t + Math.sin(Math.PI * t) * sag;
+    D.line(lx, ly, x, y, k % 3 === 0 ? ROPE_DARK : ROPE);
+    D.aux(Math.round(x), Math.round(y), 0, 45);
+    lx = x; ly = y;
+  }
+  if (shoot >= 1) { D.px(ax, ay, HOOK); D.px(ax - 1, ay - 1, HOOK); D.px(ax + 1, ay - 1, HOOK); D.aux(ax, ay, 0, 200); }
+  else { D.px(lx, ly, HOOK); D.aux(Math.round(lx), Math.round(ly), 0, 200); }
+  // raised arm (sleeve) toward the anchor
+  const ux = (ax - hx) / (d || 1), uy = (ay - hy) / (d || 1);
+  for (let k = 0; k < 4; k++) D.px(Math.round(sx + ux * k), Math.round(sy - 9 + uy * k), k < 2 ? COL.coat : COL.coatLight);
+  D.px(hx, hy, COL.skin);
+}
+
+function drawKit(D, p, sx, sy, time) {
   const f = p.facing;
   const px = (dx, dy, c) => D.px(sx + dx * f, sy + dy, c);
   const run = Math.abs(p.vx) > 8 && p.grounded;
