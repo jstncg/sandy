@@ -5,7 +5,7 @@
 import { TILE, W, H, rng, hash2 } from '../../engine/core.js';
 import { createLayer, hex, shade, mix } from '../../engine/painter.js';
 import { parseTiles } from '../world.js';
-import { crate, farLayer, midLayer } from './market.js';
+import { crate, farLayer, midLayer, acUnit } from './market.js';
 
 const TW = 110, TH = 34, GROUND = 28;
 const RW = TW * TILE, RH = TH * TILE, GY = GROUND * TILE; // floor surface y = 224
@@ -30,6 +30,7 @@ const DOOR = { x: 20, w: 24, top: GY - 56 };
 const LAMP = { x: 432, y: 112 };
 const SHRINE = { x: 750, w: 44 };
 const CRACK_TIME = 1.4, HUNT_TIME = 4, ENVELOPE = 200, ALARM_SEARCH = 6;
+const TV = { x: 546, y: 84 }, FAN = { x: 712, y: 60 };
 const BACK_DOOR_EXIT = { x0: 16, x1: 30, y0: GY - 24, y1: GY + 4, to: 'end' };
 
 export function tileRows() {
@@ -151,9 +152,6 @@ function stair(L) {
   L.rect(73, 116, 7, 14, shade(B.wood, 0.75)); L.rect(82, 116, 7, 14, shade(B.wood, 0.75));
   L.rect(88, 114, 2, 2, B.gold);
   for (let x = 70; x < 92; x++) { L.px(x, 135, hex('#ffc070')); L.aux(x, 135, 0, 220); }
-  // small jade plaque over the door
-  L.rect(74, 84, 14, 5, B.feltDark); L.rect(75, 85, 12, 3, B.felt);
-  for (const k of [0, 4, 8]) L.px(77 + k, 86, B.gold);
 }
 
 function contraband(L, F) {
@@ -386,6 +384,484 @@ function sideStuff(L, F) {
   F.rect(646, GY - 62, 11, 3, B.coat); F.rect(648, GY - 65, 7, 3, B.coat); // hat
 }
 
+// ---------- detail pass (Dec 2, round 2) ----------
+// Invented Hanzi-like characters, drawn as real strokes. 7x7 for signs and scrolls, 5x5 for labels and notices.
+const HZ7 = [
+  ['...#...', '.#.#.#.', '#######', '..#.#..', '.#####.', '..#.#..', '.#####.'],
+  ['#######', '#..#..#', '#######', '#..#..#', '#######', '...#...', '.##.##.'],
+  ['.#...#.', '#######', '.#...#.', '.#####.', '.#...#.', '.#####.', '#.....#'],
+  ['...#...', '#######', '...#...', '.#####.', '.#.#.#.', '.#####.', '...#...'],
+  ['.#.####', '##.#..#', '.#.####', '.#..#..', '##.####', '.#..#..', '.#.#.##'],
+  ['#######', '...#...', '.#####.', '...#...', '#######', '.#...#.', '#.....#'],
+  ['.##.##.', '#######', '..#.#..', '#######', '..#.#..', '.#..#..', '#...##.'],
+  ['...#...', '..#.#..', '.#...#.', '#######', '...#...', '.#.#.#.', '#..#..#'],
+];
+const HZ5 = [
+  ['#####', '#.#.#', '#####', '..#..', '#####'],
+  ['.#.#.', '#####', '.#.#.', '#.#.#', '.###.'],
+  ['#.###', '#.#.#', '#.###', '#..#.', '#.###'],
+  ['..#..', '#####', '.#.#.', '#...#', '#####'],
+  ['#####', '..#..', '#.#.#', '..#..', '.#.#.'],
+  ['.###.', '..#..', '#####', '.#.#.', '##.##'],
+];
+function glyph(L, set, i, x, y, c, emit = 0, a = 255, k = 1) {
+  const g = set[((i % set.length) + set.length) % set.length];
+  for (let j = 0; j < g.length; j++) for (let q = 0; q < g[j].length; q++) if (g[j][q] === '#') {
+    L.rect(x + q * k, y + j * k, k, k, c, a);
+    if (emit) L.emit(x + q * k, y + j * k, k, k, emit);
+  }
+}
+// rows of tiny "print" (one-pixel strokes with gaps) for notices, ledgers and labels
+function printLines(L, x, y, w, rows, c, seed, gap = 2) {
+  const r = rng(seed);
+  for (let j = 0; j < rows; j++) {
+    let i = 0;
+    const end = w - (j === rows - 1 ? r.int(2, Math.max(2, w >> 1)) : 0);
+    while (i < end) { const n = r.int(1, 3); for (let q = 0; q < n && i + q < end; q++) L.px(x + i + q, y + j * gap, c); i += n + 1; }
+  }
+}
+
+const D = {
+  plaster: hex('#3a3340'), brick: hex('#4e3632'), brickDark: hex('#33252a'), mortar: hex('#2a2428'),
+  stain: hex('#2a2422'), mold: hex('#25291f'), board: hex('#30262c'), boardDark: hex('#211a1f'),
+  paper: hex('#5c5648'), paperDark: hex('#3e3a30'), ink: hex('#1e1a18'), poster: hex('#4a2226'),
+  tapeY: hex('#6e6440'), plasticRed: hex('#7a2228'), plasticBlue: hex('#23406a'), bottle: hex('#24402c'),
+  bottleBrown: hex('#4a2c18'), sack: hex('#57503e'), leaf: hex('#2e4a2a'), leafLight: hex('#4a6e3a'), pot: hex('#5a3226'),
+  cream: hex('#8a8270'), screen: hex('#1a2a38'), lantern: hex('#8a1c20'), cash: hex('#4e6a48'),
+};
+
+function crack(L, x, y, n, seed, c) {
+  const r = rng(seed);
+  for (let k = 0; k < n; k++) {
+    L.px(x, y, c, 200);
+    if (r() < 0.18) L.px(x + 1, y, shade(B.wall, 1.18), 140); // lit lip on one side
+    y += 1; x += r() < 0.3 ? (r() < 0.5 ? -1 : 1) : 0;
+    if (r() < 0.06) crack(L, x, y, Math.floor(n / 3), seed + k, c);
+  }
+}
+
+// plaster peeled off to show brick: whole bricks come away, so the hole has a stepped edge along the courses;
+// the broken plaster lip catches light above the hole and throws a shadow line under it
+function brickPatch(L, x0, y0, w, h, seed) {
+  const cell = (x, y) => {
+    const row = Math.floor(y / 5), off = (row % 2) * 6, col = Math.floor((x + off) / 12);
+    const cx = col * 12 - off + 6, cy = row * 5 + 2;
+    const dx = (cx - x0 - w / 2) / (w / 2), dy = (cy - y0 - h / 2) / (h / 2);
+    return dx * dx + dy * dy + (hash2(col + seed, row) - 0.5) * 0.9 < 0.85;
+  };
+  for (let y = y0 - 6; y < y0 + h + 6; y++) for (let x = x0 - 12; x < x0 + w + 12; x++) {
+    if (cell(x, y)) {
+      const row = Math.floor(y / 5), off = (row % 2) * 6;
+      const mortar = y % 5 === 4 || (x + off) % 12 === 11;
+      const bk = hash2(Math.floor((x + off) / 12) + seed, row);
+      let c = mortar ? D.mortar : shade(bk < 0.15 ? D.brickDark : D.brick, 0.72 + bk * 0.28 + hash2(x, y) * 0.1);
+      if (!mortar && y % 5 === 0) c = shade(c, 1.12);
+      if (!mortar && bk > 0.88 && hash2(x, y + 9) < 0.5) c = D.mortar; // a broken brick
+      L.px(x, y, c);
+    } else if (cell(x, y + 1)) L.px(x, y, shade(D.plaster, 1.3)); // lip on top
+    else if (cell(x, y - 1)) L.px(x, y, shade(B.wallDark, 0.8)); // shadow under
+    else if (cell(x + 1, y) || cell(x - 1, y)) L.px(x, y, shade(D.plaster, 0.75));
+  }
+}
+
+function waterStain(L, x0, y0, w, h, seed) {
+  // tide-marked stain spreading down from a pipe, darker at the rim
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const x = x0 + i, y = y0 + j;
+    const t = j / h, half = (w / 2) * (0.35 + t * 0.65) * (0.85 + (hash2(x0 + seed, y >> 1) - 0.5) * 0.4);
+    const d = Math.abs(i - w / 2);
+    if (d > half) continue;
+    const rim = d > half - 1.5 || (j === h - 1);
+    L.px(x, y, rim ? hex('#2e2620') : D.stain, rim ? 110 : 50 + Math.floor((1 - t) * 30));
+  }
+  for (let k = 0; k < w / 3; k++) {
+    const sx = x0 + Math.floor(hash2(seed, k) * w), len = Math.floor(h + hash2(k, seed) * 40);
+    for (let j = 0; j < len; j++) if (hash2(sx, j + seed) < 0.8) L.px(sx, y0 + j, D.stain, 70 * (1 - j / len) + 20);
+  }
+}
+
+function backWallDetail(L) {
+  // wainscot: tongue-and-groove boards under the rail, a baseboard with scuffs, nail heads on the rail
+  for (let y = 175; y < GY; y++) for (let x = 0; x < RW; x++) {
+    const b = x % 6;
+    let c = shade(D.board, 0.82 + hash2(x, y) * 0.16 + hash2(Math.floor(x / 6), 3) * 0.16);
+    if (b === 0) c = D.boardDark; else if (b === 1) c = shade(c, 1.15);
+    if (y > GY - 6) c = shade(D.boardDark, y === GY - 5 ? 1.6 : 0.9 + hash2(x, y) * 0.2);
+    if (y > 200 && hash2(x >> 1, y >> 2) < 0.06) c = shade(c, 0.7); // kicks and scuffs
+    L.px(x, y, c);
+  }
+  for (let x = 4; x < RW; x += 24) L.px(x, 172, shade(B.rail, 1.6));
+  L.rect(0, 175, RW, 1, shade(B.rail, 0.5));
+  // plaster: soft mottling, panel seams, hairline cracks, stains from the ceiling pipes, mould at the top
+  const r = rng(77);
+  for (let y = CEIL + 22; y < 172; y++) for (let x = 0; x < RW; x++) {
+    const m = hash2(x >> 3, y >> 3) * 0.5 + hash2(x >> 1, y >> 1) * 0.5;
+    if (m > 0.86) L.px(x, y, shade(B.wall, 1.12), 120);
+    else if (m < 0.1) L.px(x, y, shade(B.wall, 0.8), 120);
+  }
+  for (let y = CEIL + 21; y < CEIL + 30; y++) for (let x = 0; x < RW; x++) if (hash2(x, y * 3) < 0.35 - (y - CEIL - 21) * 0.04) L.px(x, y, D.mold, 140);
+  for (const [x, y, w, h] of [[228, 37, 30, 70], [560, 37, 26, 50], [736, 37, 34, 88], [120, 37, 22, 44], [44, 37, 18, 60]]) waterStain(L, x, y, w, h, x);
+  for (const [x, y, w, h] of [[20, 50, 40, 22], [258, 136, 30, 18], [566, 128, 30, 18], [744, 96, 50, 24], [176, 56, 30, 26]]) brickPatch(L, x, y, w, h, x);
+  for (let k = 0; k < 16; k++) crack(L, r.int(20, RW - 20), r.int(40, 150), r.int(8, 26), 200 + k, shade(B.wallDark, 0.8));
+  // ceiling: joists, a conduit with brackets, a sagging cable bundle, sprinkler heads, an unlit tube fixture
+  for (let x = 12; x < RW; x += 44) { L.rect(x, CEIL - 6, 6, 6, shade(B.beam, 1.2)); L.rect(x, CEIL - 6, 6, 1, shade(B.beam, 1.6)); L.rect(x + 5, CEIL - 6, 1, 6, shade(B.beam, 0.6)); }
+  L.rect(0, CEIL + 18, RW, 1, shade(B.steelDark, 0.9)); L.rect(0, CEIL + 19, RW, 1, shade(B.steel, 0.8));
+  for (let x = 20; x < RW; x += 38) { L.rect(x, CEIL + 17, 2, 4, B.steelDark); L.px(x, CEIL + 16, B.steelLight); }
+  for (let x = 60; x < RW; x += 150) {
+    L.rect(x, CEIL + 16, 6, 6, B.steelDark); L.rect(x + 1, CEIL + 17, 4, 4, B.steel); L.px(x + 2, CEIL + 18, B.steelLight); // junction box
+  }
+  L.cable(30, CEIL + 22, 260, CEIL + 22, 7, hex('#0e0e12')); L.cable(30, CEIL + 23, 260, CEIL + 22, 9, hex('#16141a'));
+  L.cable(470, CEIL + 22, 700, CEIL + 21, 6, hex('#0e0e12')); L.cable(480, CEIL + 22, 690, CEIL + 22, 9, hex('#1a1418'));
+  for (const x of [100, 300, 520, 700]) { L.rect(x, CEIL + 5, 1, 4, B.steelLight); L.rect(x - 1, CEIL + 9, 3, 1, B.steel); }
+  for (const x of [230, 610]) {
+    L.rect(x, CEIL + 6, 1, 6, B.steelDark); L.rect(x + 40, CEIL + 6, 1, 6, B.steelDark);
+    L.rect(x - 2, CEIL + 12, 45, 3, B.steelDark); L.rect(x - 1, CEIL + 13, 43, 1, hex('#6a6c70')); // dead tube
+  }
+  // a drain pipe down the wall from the ceiling: joints, brackets, a rust bloom at the elbow
+  const px = 278;
+  L.rect(px, CEIL + 4, 4, GY - CEIL - 6, hex('#2a2a2e')); L.rect(px, CEIL + 4, 1, GY - CEIL - 6, hex('#45454c'));
+  L.rect(px + 3, CEIL + 4, 1, GY - CEIL - 6, hex('#18181c'));
+  for (let y = CEIL + 30; y < GY - 8; y += 34) { L.rect(px - 1, y, 6, 2, hex('#38383e')); L.rect(px - 2, y + 4, 8, 1, B.steelDark); L.px(px - 2, y + 3, B.steelLight); }
+  for (let y = GY - 30; y < GY - 4; y++) if (hash2(px, y) < 0.5) L.px(px + 1 + (y & 1), y, hex('#5a3a2e'), 150);
+  L.rect(px - 2, GY - 6, 8, 4, hex('#2a2a2e')); L.rect(px - 2, GY - 6, 8, 1, hex('#45454c'));
+}
+
+function poster(L, x, y, w, h, seed, kind) {
+  const r = rng(seed);
+  const base = kind === 'red' ? D.poster : kind === 'blue' ? hex('#26304a') : D.paper;
+  L.noisy(x, y, w, h, base, 0.12, seed);
+  if (kind === 'red') {
+    // a film poster: a big sun, a figure, a title column
+    for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) if (i * i + j * j <= 25) L.px(x + w / 2 + i, y + 10 + j, hex('#a8582a'));
+    for (let j = 0; j < 14; j++) L.rect(x + w / 2 - 2 + (j > 4 ? -1 : 0), y + 14 + j, j > 4 ? 6 : 4, 1, hex('#160c0e'));
+    for (let k = 0; k < 3; k++) glyph(L, HZ5, seed + k, x + 2, y + 4 + k * 7, hex('#d8c890'));
+    printLines(L, x + 3, y + h - 6, w - 6, 2, hex('#a08860'), seed);
+  } else if (kind === 'blue') {
+    // a lottery / mahjong tournament bill
+    L.rect(x + 2, y + 2, w - 4, 9, hex('#a83a30'));
+    glyph(L, HZ7, seed, x + 3, y + 3, hex('#e0d0a0')); glyph(L, HZ7, seed + 3, x + 11, y + 3, hex('#e0d0a0'));
+    for (let k = 0; k < 4; k++) L.rect(x + 3 + k * 5, y + 14, 4, 5, B.ivory), L.px(x + 4 + k * 5, y + 16, k % 2 ? B.tileRed : B.tileMark);
+    printLines(L, x + 3, y + 22, w - 6, Math.floor((h - 24) / 2), hex('#8890a8'), seed);
+  } else {
+    // a paper notice: header glyphs, rows of print, a red chop
+    glyph(L, HZ5, seed, x + 2, y + 2, D.ink); glyph(L, HZ5, seed + 1, x + 8, y + 2, D.ink);
+    if (w > 16) glyph(L, HZ5, seed + 2, x + 14, y + 2, D.ink);
+    printLines(L, x + 2, y + 9, w - 4, Math.floor((h - 12) / 2), shade(D.ink, 1.6), seed);
+    L.rect(x + w - 6, y + h - 6, 4, 4, hex('#8a2424'));
+  }
+  // age: a torn corner curling down, tape strips, damp tide at the bottom
+  if (r() < 0.7) { for (let k = 0; k < 4; k++) L.rect(x + w - 4 + k, y + h - 4 + k, 4 - k, 1, shade(base, 1.35)); L.rect(x + w - 4, y + h - 1, 4, 1, B.wallDark, 120); }
+  for (const tx of [x - 1, x + w - 3]) L.rect(tx, y - 1, 4, 2, D.tapeY, 200);
+  for (let i = 0; i < w; i++) if (hash2(x + i, seed) < 0.5) L.px(x + i, y + h - 2, shade(base, 0.7), 160);
+  L.rect(x + 1, y + h, w, 1, B.wallDark, 120);
+}
+
+function hangingScroll(L, x, y, seed) {
+  L.rect(x - 2, y, 18, 2, B.woodDark); L.px(x + 7, y - 3, B.steelLight); L.line(x - 1, y, x + 7, y - 3, hex('#4a3a2a')); L.line(x + 15, y, x + 7, y - 3, hex('#4a3a2a'));
+  L.noisy(x, y + 2, 14, 46, hex('#6a6050'), 0.1, seed);
+  L.rect(x, y + 2, 14, 2, hex('#3a5a48')); L.rect(x, y + 44, 14, 2, hex('#3a5a48'));
+  glyph(L, HZ7, seed, x + 1, y + 7, D.ink, 0, 255, 2) ; // one big brushed character
+  glyph(L, HZ5, seed + 2, x + 4, y + 25, D.ink); glyph(L, HZ5, seed + 4, x + 4, y + 32, D.ink);
+  L.rect(x + 10, y + 39, 2, 2, hex('#9a2a24'));
+  L.rect(x - 2, y + 46, 18, 2, B.woodDark); L.px(x - 3, y + 46, B.woodLight); L.px(x + 16, y + 46, B.woodLight);
+}
+
+function wallClock(L, cx, cy) {
+  for (let j = -6; j <= 6; j++) for (let i = -6; i <= 6; i++) {
+    const d = i * i + j * j;
+    if (d <= 36) L.px(cx + i, cy + j, d > 25 ? hex('#2a2224') : shade(hex('#8a8474'), 0.85 + hash2(i, j) * 0.1));
+  }
+  for (const [i, j] of [[0, -4], [4, 0], [0, 4], [-4, 0]]) L.px(cx + i, cy + j, D.ink);
+  L.line(cx, cy, cx, cy - 3, D.ink); L.line(cx, cy, cx + 3, cy + 1, D.ink); L.px(cx - 1, cy + 2, hex('#8a2424'));
+  L.rect(cx - 6, cy + 7, 13, 1, B.wallDark, 120);
+}
+
+function wallTV(L, x, y) {
+  // CRT on a steel bracket, tilted down toward the tables; the picture flickers in drawDyn
+  L.rect(x + 8, y - 8, 2, 8, B.steelDark); L.rect(x + 4, y - 10, 10, 2, B.steel);
+  L.rect(x - 1, y - 1, 24, 19, hex('#141317')); L.noisy(x, y, 22, 17, hex('#2a282e'), 0.1, 5);
+  L.rect(x, y, 22, 1, hex('#3c3a42'));
+  L.rect(x + 2, y + 2, 15, 11, D.screen); L.emit(x + 2, y + 2, 15, 11, 60);
+  for (let j = 0; j < 11; j += 2) L.rect(x + 2, y + 2 + j, 15, 1, shade(D.screen, 0.8));
+  for (let k = 0; k < 4; k++) L.px(x + 19, y + 3 + k * 2, hex('#55535a'));
+  L.px(x + 19, y + 13, hex('#ff4030')); L.aux(x + 19, y + 13, 0, 255);
+  L.line(x + 20, y + 18, x + 24, y + 60, hex('#101014')); // power lead down the wall
+}
+
+function exhaustFan(L, x, y) {
+  // a wall exhaust fan: square housing, a sky-lit duct behind spinning blades (drawDyn), a grille, grease runs
+  L.rect(x - 3, y - 3, 30, 30, hex('#18171c'));
+  L.noisy(x - 2, y - 2, 28, 28, hex('#3a3a40'), 0.12, 9);
+  L.rect(x - 2, y - 2, 28, 1, hex('#55555c'));
+  for (let j = 0; j < 24; j++) for (let i = 0; i < 24; i++) {
+    const d = (i - 11.5) ** 2 + (j - 11.5) ** 2;
+    if (d <= 121) { L.px(x + i, y + j, hash2(x + i, y + j) < 0.5 ? hex('#1c2448') : hex('#151a34')); L.aux(x + i, y + j, 0, 26); }
+  }
+  for (let k = 0; k < 24; k += 3) L.rect(x, y + k, 24, 1, hex('#2a2a30'), 200);
+  for (let k = 0; k < 18; k++) if (hash2(x, k) < 0.7) L.px(x + 3 + (k % 5) * 4, y + 26 + k, hex('#2a2418'), 120);
+}
+
+function meterBoard(L) {
+  // electric meter and breaker box by the panel, a fat cable bundle up to the ceiling, a few labels
+  L.rect(620, 92, 20, 30, hex('#2c2620')); L.rect(620, 92, 20, 1, hex('#4a4034'));
+  for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) if (i * i + j * j <= 25) L.px(630 + i, 102 + j, i * i + j * j > 16 ? hex('#4a4a50') : hex('#2a3434'));
+  L.rect(627, 100, 6, 2, hex('#8a8a7a')); L.px(631, 104, hex('#c04030')); // spinning disc window + reading
+  L.rect(623, 112, 14, 7, hex('#6a6654')); printLines(L, 624, 113, 12, 3, D.ink, 41);
+  for (let k = 0; k < 4; k++) L.line(624 + k * 3, 92, 622 + k * 2, CEIL + 20, hex('#121216'));
+  // breaker box under the panel with a label strip and cables
+  L.rect(598, 144, 22, 26, B.steelDark); L.rect(599, 145, 20, 24, hex('#33353a')); L.rect(599, 145, 20, 1, B.steelLight);
+  for (let k = 0; k < 6; k++) { L.rect(601 + k * 3, 150, 2, 5, hex('#1a1a1e')); L.px(601 + k * 3, 151, k === 4 ? hex('#8a2424') : hex('#7a7a80')); }
+  L.rect(601, 158, 16, 3, D.paper); printLines(L, 602, 159, 14, 1, D.ink, 9);
+  L.rect(616, 165, 2, 2, hex('#8a7a30'));
+  // a socket on the wainscot with a plug and a cable snaking to the side table
+  L.rect(596, 196, 6, 8, hex('#6a6658')); L.px(598, 199, D.ink); L.px(599, 199, D.ink); L.rect(597, 201, 4, 3, hex('#1a1a1e'));
+  L.cable(598, 204, 576, GY - 2, 6, hex('#101014'));
+}
+
+function plant(L, x, baseY, seed, big = false) {
+  // potted plant: a pot with a rim, leaves fanning from the stem (dark, lit edges on top)
+  const r = rng(seed);
+  const pw = big ? 10 : 7, ph = big ? 9 : 6;
+  L.rect(x - pw / 2, baseY - ph, pw, ph, D.pot); L.rect(x - pw / 2 - 1, baseY - ph, pw + 2, 2, shade(D.pot, 1.3)); L.rect(x - pw / 2 + pw - 1, baseY - ph + 2, 1, ph - 2, shade(D.pot, 0.65));
+  const n = big ? 11 : 6;
+  for (let k = 0; k < n; k++) {
+    const a = -Math.PI / 2 + (r() - 0.5) * 2.4, len = (big ? 10 : 6) + r.int(0, big ? 8 : 4);
+    let lx = x, ly = baseY - ph;
+    for (let s = 0; s < len; s++) {
+      lx += Math.cos(a) * 1.0; ly += Math.sin(a) * 1.0 + s * 0.06;
+      const c = s > len * 0.4 && r() < 0.5 ? D.leafLight : D.leaf;
+      L.px(lx, ly, c); if (s > 2 && s < len - 1) L.px(lx + (a < -Math.PI / 2 ? -1 : 1), ly, shade(D.leaf, 0.75));
+    }
+  }
+}
+
+function bottle(L, x, baseY, c, h = 9) {
+  L.rect(x, baseY - h + 3, 3, h - 3, c); L.rect(x + 1, baseY - h, 1, 3, c); L.px(x + 1, baseY - h - 1, hex('#8a8070'));
+  L.px(x, baseY - h + 4, shade(c, 1.8)); L.rect(x, baseY - 5, 3, 2, shade(D.paper, 1.1));
+}
+
+function windowDetail(L, x, y, w, h) {
+  // frame, latch, sticker, rain beads on the glass, things on the sill
+  const blindsTo = Math.floor(w * 0.56);
+  L.rect(x - 4, y - 4, w + 8, 1, shade(B.wall, 0.6));
+  for (const yy of [y - 2, y + h + 1]) L.rect(x - 2, yy, w + 4, 1, hex('#2a2630'));
+  L.rect(x + blindsTo + 2, y + 30, 2, 4, B.steelLight); // latch
+  // blinds: headrail, a bent slat, the cord tassel
+  L.rect(x - 1, y - 1, blindsTo + 2, 3, shade(B.blind, 1.3)); L.rect(x - 1, y + 1, blindsTo + 2, 1, shade(B.blind, 0.7));
+  for (let i = 30; i < 46; i++) L.px(x + i, y + 22 + Math.round(Math.sin((i - 30) / 15 * Math.PI) * 2), shade(B.blind, 1.35));
+  L.rect(x + 5, y + h - 6, 3, 4, shade(B.blind, 1.1));
+  // rain beads and runs on the glass (only the clear part)
+  for (let k = 0; k < 70; k++) {
+    const gx = x + blindsTo + 3 + Math.floor(hash2(k, 5) * (w - blindsTo - 4)), gy = y + Math.floor(hash2(5, k) * (h - 4));
+    if ((gx - x - blindsTo) % 38 === 0 || gy === y + 36) continue;
+    const run = hash2(k, 9) < 0.35 ? Math.floor(hash2(k, 11) * 10) + 2 : 1;
+    for (let j = 0; j < run && gy + j < y + h; j++) L.set(gx, gy + j, hex('#5a6a8a'), j === 0 ? 110 : 70);
+  }
+  // a faded sticker in the corner of the glass
+  L.rect(x + w - 12, y + h - 12, 8, 8, hex('#6a3a3a'), 160); glyph(L, HZ5, 3, x + w - 11, y + h - 11, hex('#c0a070'), 0, 160);
+  // sill: a potted plant, bottles, a beckoning-cat figurine, an ashtray
+  const sy = y + h + 4;
+  plant(L, x + 14, sy, 5, true);
+  bottle(L, x + 30, sy, D.bottle); bottle(L, x + 35, sy, D.bottleBrown, 8); bottle(L, x + 40, sy, D.bottle, 10);
+  const cx = x + w - 30; // figurine
+  L.rect(cx, sy - 7, 6, 7, D.cream); L.rect(cx + 1, sy - 10, 5, 4, D.cream); L.px(cx + 1, sy - 11, D.cream); L.px(cx + 5, sy - 11, D.cream);
+  L.px(cx + 2, sy - 8, D.ink); L.px(cx + 4, sy - 8, D.ink); L.rect(cx + 6, sy - 11, 1, 4, D.cream); L.rect(cx + 1, sy - 5, 4, 1, hex('#9a2a24')); L.px(cx + 3, sy - 4, B.gold);
+  L.rect(x + w - 16, sy - 2, 7, 2, B.steelDark); L.px(x + w - 14, sy - 3, hex('#8a8070')); L.px(x + w - 12, sy - 3, hex('#8a8070'));
+  // the radiator under the window
+  const ry = y + h + 14;
+  L.rect(x + 54, ry, 66, 22, hex('#18171c'));
+  for (let k = 0; k < 66; k += 4) { L.rect(x + 54 + k, ry + 1, 3, 20, hex('#232128')); L.px(x + 54 + k, ry + 1, hex('#34323a')); }
+  L.rect(x + 52, ry + 22, 70, 1, hex('#121116')); L.rect(x + 120, ry + 16, 6, 2, B.steelDark); L.rect(x + 125, ry + 14, 2, 6, B.steelDark); L.px(x + 125, ry + 14, B.steelLight);
+}
+
+function hallDoorDetail(L) {
+  // a lit sign over the hall door (jade tubes on a dim panel, one character blinks in drawDyn), a notice on the door,
+  // shoes and a mop bucket on the landing, a hanging bulb cord
+  L.rect(70, 74, 24, 11, hex('#0e1612')); L.rect(69, 73, 26, 1, B.steelDark);
+  for (let k = 0; k < 3; k++) glyph(L, HZ7, 10 + k, 71 + k * 8, 76, hex('#6af0a8'), 230);
+  for (let j = 0; j < 9; j++) for (let i = 0; i < 22; i++) if (L.auxBuf[((75 + j) * L.w + 71 + i) * 4] === 0) L.aux(71 + i, 75 + j, 0, 40);
+  L.line(82, 73, 82, CEIL + 18, hex('#101014'));
+  poster(L, 75, 100, 12, 14, 51, 'paper');
+  L.rect(98, 131, 6, 5, hex('#3a2c26')); L.rect(98, 131, 6, 1, hex('#5a4434')); L.rect(105, 131, 6, 5, hex('#2a2a32'));
+  L.rect(114, 128, 9, 8, D.plasticBlue); L.rect(113, 128, 11, 1, shade(D.plasticBlue, 1.4)); L.line(121, 128, 126, 112, hex('#6a5a40'));
+  for (let k = 0; k < 4; k++) L.px(125 + (k & 1), 112 - k, hex('#7a7468'));
+  L.rect(52, 124, 10, 12, D.sack); L.rect(52, 124, 10, 1, shade(D.sack, 1.3)); L.rect(55, 120, 5, 4, D.sack);
+}
+
+function underLanding(L) {
+  // under the landing: a squat fridge with magnets, a stack of red stools, a broom, a gas canister
+  const fx = 92;
+  L.rect(fx, GY - 34, 22, 34, hex('#6a6a64')); L.noisy(fx + 1, GY - 33, 20, 33, hex('#5a5a56'), 0.08, 3);
+  L.rect(fx, GY - 34, 22, 1, hex('#8a8a82')); L.rect(fx + 1, GY - 22, 20, 1, hex('#3a3a38')); L.rect(fx + 18, GY - 31, 1, 6, hex('#2a2a28')); L.rect(fx + 18, GY - 19, 1, 8, hex('#2a2a28'));
+  for (const [i, j, c] of [[4, 6, '#8a2a24'], [9, 8, '#2a5a8a'], [5, 14, '#c0a040'], [12, 16, '#5a8a4a']]) L.rect(fx + i, GY - 34 + j, 2, 2, hex(c));
+  poster(L, fx + 3, GY - 18, 10, 10, 61, 'paper');
+  for (let k = 0; k < 4; k++) { const sx = 64; L.rect(sx, GY - 8 - k * 3, 11, 2, shade(D.plasticRed, 1.2 - k * 0.05)); L.rect(sx + 1, GY - 6 - k * 3, 9, 1, shade(D.plasticRed, 0.7)); }
+  L.rect(65, GY - 4, 1, 4, D.plasticRed); L.rect(73, GY - 4, 1, 4, D.plasticRed);
+  L.line(84, GY - 40, 88, GY - 6, hex('#5a4630')); for (let k = 0; k < 6; k++) L.line(86 + k - 3, GY - 6, 88 + k - 3, GY - 1, hex('#6a5a38'));
+  L.rect(120, GY - 16, 9, 16, hex('#2a4a6a')); L.rect(121, GY - 19, 7, 3, hex('#2a4a6a')); L.rect(123, GY - 21, 3, 2, B.steelLight);
+  L.rect(120, GY - 12, 9, 2, hex('#8a7a30'));
+}
+
+function underStair(L) {
+  // in the dark under the stair: rice sacks, paint tins, folded cardboard
+  for (const [x, w, h] of [[150, 16, 12], [166, 14, 10], [155, 13, 9]]) {
+    const y = GY - h - (x === 155 ? 12 : 0);
+    L.rect(x, y, w, h, D.sack, 200); L.rect(x, y, w, 1, shade(D.sack, 1.25), 200);
+    L.rect(x + 2, y + 3, w - 4, 3, hex('#7a3a30'), 160); glyph(L, HZ5, x, x + w / 2 - 2, y + 2, hex('#2a1a14'), 0, 160);
+  }
+  for (const x of [184, 192]) { L.rect(x, GY - 8, 7, 8, hex('#4a4a52'), 220); L.rect(x, GY - 8, 7, 1, hex('#6a6a72'), 220); L.rect(x + 1, GY - 5, 5, 2, hex('#2a4a6a'), 220); }
+  L.rect(198, GY - 22, 2, 22, hex('#5a4a38'), 220); L.rect(196, GY - 22, 12, 20, hex('#4a3e30'), 140);
+}
+
+function underLoft(L) {
+  // under the loft: water dispenser, beer crates with bottle necks, stacked stools, a gas cylinder, a hand truck
+  const wx = 672;
+  L.rect(wx, GY - 30, 14, 30, hex('#5a5a5e')); L.rect(wx, GY - 30, 14, 1, hex('#7a7a80'));
+  L.rect(wx + 3, GY - 22, 2, 3, hex('#8a2424')); L.rect(wx + 9, GY - 22, 2, 3, hex('#2a4a8a')); L.rect(wx + 2, GY - 14, 10, 1, hex('#2a2a2e'));
+  for (let j = 0; j < 14; j++) { const hw = j < 3 ? 2 : 5; for (let i = -hw; i <= hw; i++) L.px(wx + 7 + i, GY - 31 - j, shade(hex('#2a5a8a'), 0.8 + (i < -hw + 2 ? 0.4 : 0)), 230); }
+  L.px(wx + 5, GY - 40, hex('#7ab0e0')); L.px(wx + 5, GY - 39, hex('#7ab0e0'));
+  for (const [x, y] of [[700, GY - 12], [700, GY - 24], [718, GY - 12]]) {
+    L.rect(x, y, 17, 12, hex('#2a5a3a')); L.rect(x, y, 17, 1, hex('#3e7a50'));
+    for (let k = 1; k < 17; k += 4) L.rect(x + k, y + 4, 2, 6, hex('#163222'));
+    for (let k = 2; k < 16; k += 4) { L.rect(x + k, y - 4, 2, 4, D.bottleBrown); L.px(x + k, y - 5, hex('#8a8070')); }
+    glyph(L, HZ5, x, x + 6, y + 5, hex('#e0d0a0'), 0, 200);
+  }
+  L.rect(737, GY - 26, 10, 26, hex('#2a3a5a')); L.rect(738, GY - 30, 8, 4, hex('#2a3a5a')); L.rect(740, GY - 33, 4, 3, B.steelLight);
+  L.rect(737, GY - 20, 10, 3, hex('#c0a040')); L.rect(737, GY - 26, 10, 1, hex('#3e5070'));
+}
+
+function tableDetail(L, x0, x1, busy) {
+  const top = GY - 22, mid = Math.floor((x0 + x1) / 2);
+  // felt trim, carved apron, discards and money on the felt
+  L.rect(x0 - 2, top + 1, x1 - x0 + 4, 1, B.feltDark);
+  for (let k = x0 + 2; k < x1 - 2; k += 6) L.px(k, top + 3, B.woodLight);
+  L.rect(x0, top + 5, x1 - x0, 1, shade(B.woodDark, 0.6));
+  for (const lx of [x0 + 3, x1 - 6]) { L.rect(lx, GY - 4, 3, 1, B.woodLight); L.rect(lx - 1, GY - 2, 5, 2, B.woodDark); }
+  L.rect(x0 + 4, GY - 9, x1 - x0 - 8, 1, shade(B.woodDark, 0.9)); // stretcher
+  if (!busy) return;
+  for (let k = 0; k < 8; k++) { const dx = x0 + 22 + k * 4 + (k > 3 ? 18 : 0); L.rect(dx, top - 1, 3, 1, k % 3 ? B.ivory : shade(B.ivory, 0.8)); }
+  L.rect(mid - 26, top - 2, 6, 2, D.cash); L.rect(mid - 25, top - 3, 6, 1, shade(D.cash, 1.3)); // folded notes
+  L.rect(mid + 28, top - 2, 2, 2, hex('#e0e0d8')); L.px(mid + 28, top - 2, hex('#8a2424')); // dice
+  L.rect(mid + 31, top - 2, 2, 2, hex('#e0e0d8'));
+  bottle(L, x1 - 6, top, D.bottle, 10);
+  for (const tx of [x0 + 15, x1 - 20]) { L.rect(tx, top - 3, 3, 1, shade(B.ivory, 1.05)); L.px(tx + 3, top - 2, shade(B.ivory, 0.8)); }
+}
+
+function chairDetail(L, x, facing) {
+  const c = B.chair;
+  const bx = facing > 0 ? x : x + 8;
+  for (let k = 0; k < 3; k++) L.rect(facing > 0 ? x + 1 : x + 5, GY - 25 + k * 4, 3, 1, shade(c, 0.85)); // ladder rungs
+  L.rect(x + 1, GY - 12, 7, 1, hex('#3a2a40')); // a seat cushion
+  L.rect(x + 1, GY - 4, 7, 1, shade(c, 0.6)); // stretcher
+  L.px(bx, GY - 29, shade(c, 1.4));
+}
+
+function shelvingDetail(L) {
+  // ledger spines with bands, labelled tins, a transistor radio, a cash box, a kettle
+  const shelfYs = [124, 146, 168, 190];
+  L.rect(296, shelfYs[0] - 8, 18, 8, hex('#3a3030')); L.rect(297, shelfYs[0] - 7, 9, 5, hex('#222024')); for (let k = 0; k < 4; k++) L.px(298 + k * 2, shelfYs[0] - 5, hex('#55535a'));
+  L.rect(308, shelfYs[0] - 6, 4, 3, hex('#7a7a70')); L.line(312, shelfYs[0] - 8, 316, shelfYs[0] - 16, hex('#6a6a70'));
+  for (let k = 0; k < 6; k++) {
+    const sx = 318 + k * 2, c = [hex('#3a2a4a'), hex('#4a2a24'), hex('#2a3a2e'), hex('#4a3a24'), hex('#2a2a3a'), hex('#5a2226')][k];
+    L.rect(sx, shelfYs[0] - 9, 2, 9, c); L.px(sx, shelfYs[0] - 7, hex('#a08850')); L.px(sx, shelfYs[0] - 3, hex('#a08850'));
+  }
+  for (let k = 0; k < 3; k++) { L.rect(300 + k * 8, shelfYs[2] - 7, 6, 7, hex('#4a4a50')); L.rect(300 + k * 8, shelfYs[2] - 5, 6, 3, [D.plasticRed, hex('#c0a040'), D.plasticBlue][k]); L.rect(300 + k * 8, shelfYs[2] - 7, 6, 1, hex('#6a6a72')); }
+}
+
+function contrabandDetail(L) {
+  // stencilled marks on the crates, straps, a hand truck leaning on the stack
+  glyph(L, HZ5, 7, 228, GY - 12, hex('#1a120c'), 0, 200); glyph(L, HZ5, 8, 234, GY - 12, hex('#1a120c'), 0, 200);
+  L.rect(220, GY - 9, 26, 1, hex('#2a2018')); L.rect(232, GY - 16, 1, 16, hex('#2a2018'));
+  glyph(L, HZ5, 9, 252, GY - 9, hex('#1a120c'), 0, 160);
+  L.rect(229, GY - 24, 5, 3, hex('#d8d0b8'), 200); printLines(L, 229, GY - 23, 5, 1, D.ink, 3);
+  L.line(272, GY - 1, 280, GY - 38, B.steelDark); L.line(276, GY - 1, 283, GY - 37, B.steelDark);
+  L.rect(270, GY - 3, 10, 2, B.steel); for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) L.px(275 + i, GY - 1 + j - 1, hex('#121214'));
+}
+
+function backDoorDetail(L) {
+  // a chain and padlock across the push bar, a "no entry" notice, an umbrella hooked by the frame
+  const { x, w, top } = DOOR;
+  for (let k = 0; k < w + 2; k += 2) { L.px(x - 1 + k, top + 27 + (k % 4 === 0 ? 0 : 1), hex('#6a6a70')); L.px(x + k, top + 28, hex('#3a3a40')); }
+  L.rect(x + w / 2 - 2, top + 30, 5, 5, hex('#8a7030')); L.rect(x + w / 2 - 1, top + 28, 3, 2, hex('#6a6a70')); L.px(x + w / 2, top + 32, D.ink);
+  poster(L, x + 6, top + 36, 12, 10, 71, 'paper');
+  L.line(x + w + 6, top + 18, x + w + 8, GY - 2, hex('#2a2a30')); for (let j = 0; j < 22; j++) { const hw = Math.floor(j / 6); L.rect(x + w + 5 - hw + Math.round(j / 10), top + 24 + j, 3 + hw * 2, 1, hex('#3a2430')); }
+  L.rect(x + w + 4, top + 16, 3, 2, hex('#2a2a30'));
+}
+
+function safeDetail(L) {
+  const { x, w, top } = SAFE;
+  // bolt heads, dial ticks, a maker's plate with lettering, worn paint on the edges
+  for (const [i, j] of [[2, 2], [w - 3, 2], [2, 27], [w - 3, 27]]) L.px(x + i, top + j, B.steelLight);
+  for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2; L.px(x + 17 + Math.round(Math.cos(a) * 5), top + 15 + Math.round(Math.sin(a) * 5), k % 3 ? B.steelDark : hex('#a0a098')); }
+  L.rect(x + 11, top + 27, 9, 3, hex('#7a6230')); for (const k of [12, 14, 16, 18]) L.px(x + k, top + 28, hex('#2a2010'));
+  for (let i = 0; i < w; i++) if (hash2(x + i, top) < 0.3) L.px(x + i, top + 1, hex('#6a6c74'));
+  // on the shelf above: a cash box and ledgers
+  L.rect(851, 162, 10, 6, hex('#3a4a3a')); L.rect(851, 162, 10, 1, hex('#5a6a5a')); L.px(856, 164, B.gold);
+}
+
+function loftDetail(L) {
+  // the loft: a rolled rug, labelled boxes, a birdcage on a hook, rope coils
+  L.rect(734, 136, 24, 7, hex('#5a2a2a')); for (let k = 0; k < 24; k += 3) L.px(734 + k, 138, hex('#8a6a40')); L.rect(734, 136, 24, 1, hex('#7a3a34'));
+  for (let j = 0; j < 7; j++) L.px(757, 136 + j, hex('#3a1a1a'));
+  for (const [bx, by, bw, bh] of [[762, 128, 14, 16], [778, 134, 12, 10]]) {
+    L.rect(bx, by, bw, bh, hex('#5a4a34')); L.rect(bx, by, bw, 1, hex('#7a6448')); L.rect(bx + bw / 2, by, 1, 4, D.tapeY);
+    glyph(L, HZ5, bx, bx + 2, by + bh - 7, hex('#2a1e14'), 0, 200);
+  }
+  for (let j = -3; j <= 3; j++) for (let i = -4; i <= 4; i++) if (Math.abs(i * i + j * j * 2 - 12) < 4) L.px(800 + i, 140 + j, hex('#6a5a3a'));
+  // birdcage hung from a ceiling hook
+  L.line(684, CEIL + 20, 684, 92, hex('#2a2a2e'));
+  for (let j = 0; j < 18; j++) { const hw = j < 4 ? j + 1 : 5; for (let i = -hw; i <= hw; i += 2) L.px(684 + i, 93 + j, hex('#7a6a40')); }
+  L.rect(679, 111, 11, 2, hex('#5a4a2a')); L.rect(682, 104, 3, 3, hex('#c0a040'));
+}
+
+function shrineDetail(L) {
+  const { x, w } = SHRINE;
+  // a pair of red lanterns over the shrine with gold bands and tassels, a stacked tangerine offering, paper money
+  for (const lx of [x - 6, x + w + 6]) {
+    L.line(lx, 150, lx, 154, hex('#1a1214'));
+    for (let j = 0; j < 12; j++) { const hw = Math.round(Math.sin((j + 0.5) / 12 * Math.PI) * 5); L.rect(lx - hw, 155 + j, hw * 2 + 1, 1, shade(D.lantern, 0.8 + (j % 3 === 0 ? 0.25 : 0))); }
+    L.rect(lx - 3, 154, 7, 1, B.gold); L.rect(lx - 3, 167, 7, 1, B.gold);
+    for (let j = 0; j < 5; j++) L.px(lx, 168 + j, hex('#b02028'));
+    L.emit(lx - 2, 158, 5, 6, 90);
+  }
+}
+
+function floorDetail(L) {
+  // big worn tiles in rows that widen toward us, scuffs, butts, a dropped tile, a sodden cardboard sheet,
+  // a darker wet patch under the vent leak (wetness only, no puddle: no noise)
+  const rows = [[GY + 1, 3], [GY + 4, 5], [GY + 9, 8], [GY + 17, 12], [GY + 29, 20]];
+  for (const [ry, rh] of rows) {
+    const tw = 12 + rh * 3, off = (ry * 7) % tw;
+    for (let x = 0; x < RW; x++) {
+      if ((x + off) % tw === 0) for (let j = 0; j < rh; j++) L.px(x, ry + j, B.floorSeam, 200);
+      L.px(x, ry, B.floorSeam, 170);
+    }
+  }
+  const r = rng(91);
+  for (let k = 0; k < 140; k++) {
+    const x = r.int(4, RW - 4), y = r.int(GY + 2, RH - 2), c = r() < 0.5 ? shade(B.floor, 1.3) : shade(B.floor, 0.65);
+    L.px(x, y, c); if (r() < 0.5) L.px(x + 1, y, c);
+  }
+  for (const [x, y] of [[396, GY + 3], [412, GY + 6], [470, GY + 2], [530, GY + 4], [598, GY + 3], [242, GY + 5]]) { L.rect(x, y, 3, 1, hex('#b0a890')); L.px(x + 3, y, hex('#7a4a2a')); }
+  L.rect(488, GY + 2, 3, 2, B.ivory); L.px(489, GY + 2, B.tileMark);
+  for (let j = 0; j < 4; j++) L.rect(300 + j, GY + 2 + j, 26, 1, shade(hex('#4a3a2c'), 0.9 - j * 0.08));
+  for (let j = 0; j < 22; j++) for (let i = -26; i <= 26; i++) if ((i * i) / 676 + (j * j) / 484 < 1 && hash2(816 + i, GY + j) < 0.9) L.aux(816 + i, GY + 1 + j, 1, 230);
+}
+
+function cityDetail(mid) {
+  // through the window: vertical neon signs, an amber shop sign and rooftop tanks on the building across
+  for (const [x, y, c, n] of [[300, 50, hex('#ff5ac8'), 4], [378, 46, hex('#50e0d0'), 5], [452, 58, hex('#ffb060'), 3]]) {
+    mid.rect(x - 2, y - 2, 13, n * 9 + 3, hex('#141218'));
+    for (let k = 0; k < n; k++) for (const [gy, row] of HZ7[(x + k) % HZ7.length].entries()) for (let q = 0; q < 7; q++) if (row[q] === '#') mid.set(x + q, y + k * 9 + gy, c, 250);
+    for (let j = y - 1; j < y + n * 9; j++) for (let i = x - 1; i < x + 9; i++) if (mid.albedo[(j * mid.w + i) * 4 + 3] !== 250) mid.set(i, j, shade(c, 0.22), 250);
+    mid.rect(x + 3, y - 10, 1, 8, hex('#1a1a20'));
+  }
+  for (const [x, y] of [[332, 98], [420, 86], [480, 104]]) acUnit(mid, x, y);
+  // laundry on a line between the signs
+  mid.cable(312, 74, 376, 72, 4, hex('#16141a'));
+  for (const [x, w, h, c] of [[322, 5, 8, '#4a3a5a'], [330, 6, 6, '#5a5a62'], [342, 4, 9, '#3a4a5a'], [352, 7, 5, '#6a4a3a'], [364, 5, 7, '#3a3a44']]) mid.rect(x, 76 + Math.round(Math.sin((x - 312) / 64 * Math.PI) * 4) - 1, w, h, hex(c));
+}
+
 // ---------- the room ----------
 export function buildBackroom() {
   const rows = tileRows();
@@ -395,23 +871,48 @@ export function buildBackroom() {
   const far = farLayer(Math.ceil(W + (RW - W) * farP) + 2, H + (RH - H) + 4);
   const mid = midLayer(Math.ceil(W + (RW - W) * midP) + 2, H + (RH - H) + 4);
 
+  cityDetail(mid);
   backWall(play);
+  backWallDetail(play);
+  poster(play, 222, 66, 18, 28, 11, 'red'); poster(play, 245, 74, 22, 32, 12, 'blue'); poster(play, 252, 116, 14, 16, 13, 'paper');
+  poster(play, 104, 58, 16, 24, 14, 'red'); poster(play, 150, 70, 14, 18, 15, 'paper'); poster(play, 600, 60, 14, 18, 16, 'paper');
+  hangingScroll(play, 305, 56, 21);
+  wallClock(play, 508, 70);
+  wallTV(play, TV.x, TV.y);
+  exhaustFan(play, FAN.x, FAN.y);
   windowBlinds(play, 348, 44, 172, 76);
+  windowDetail(play, 348, 44, 172, 76);
   backDoor(play);
+  backDoorDetail(play);
   stair(play);
+  hallDoorDetail(play);
+  underLanding(play);
+  underStair(play);
   contraband(play, front);
+  contrabandDetail(play);
   shelving(play, 290, 334, 118);
+  shelvingDetail(play);
   lamp(play);
   seatedPlayer(play, 442);
   mahjongTable(play, 392, 472, true);
+  tableDetail(play, 392, 472, true);
   chair(play, 378, 1); chair(play, 478, -1);
+  chairDetail(play, 378, 1); chairDetail(play, 478, -1);
   chairFront(front, 425);
   sideStuff(play, front);
+  tableDetail(play, 532, 584, false);
+  chairDetail(play, 520, 1); chairDetail(play, 588, -1);
+  meterBoard(play);
+  underLoft(play);
   shrine(play);
+  shrineDetail(play);
   loftAndCorner(play);
+  loftDetail(play);
   ceilingVent(play);
   safe(play);
+  safeDetail(play);
   floor(play);
+  floorDetail(play);
   // walls are thick and dark
   for (let ty = 0; ty < TH; ty++) for (let tx = 0; tx < TW; tx++) {
     if (tiles[ty * TW + tx] !== 1) continue;
@@ -553,6 +1054,29 @@ function makeHooks(room, safeCp) {
         const ph = (t * 0.03 + i * 0.618) % 1;
         const x = LAMP.x - 60 + ((i * 37) % 120) + Math.sin(t * 0.4 + i) * 6, y = LAMP.y + 8 + ph * 70;
         dyn.px(x - cam.x, y - cam.y, [140, 150, 140], 22);
+      }
+      // small life: the exhaust fan turning, the TV picture flickering, one letter of the hall sign stuttering
+      const rot = t * 2.2;
+      for (let j = 0; j < 24; j++) for (let i = 0; i < 24; i++) {
+        const dx = i - 11.5, dy = j - 11.5, d = dx * dx + dy * dy;
+        if (d > 110 || d < 3) continue;
+        const a = (((Math.atan2(dy, dx) - rot) % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2);
+        if (a < 0.6) dyn.px(FAN.x + i - cam.x, FAN.y + j - cam.y, a < 0.15 ? [58, 58, 64] : [26, 26, 31]);
+      }
+      dyn.rect(FAN.x + 10 - cam.x, FAN.y + 10 - cam.y, 4, 4, [46, 46, 52]);
+      const scene = Math.floor(t / 2.6), fl = 0.75 + 0.25 * hash2(Math.floor(t * 9), 7);
+      for (let j = 0; j < 11; j++) for (let i = 0; i < 15; i++) {
+        const h = hash2(i + scene * 31, j >> 1);
+        let c = j < 6 ? (scene % 3 === 0 ? [70, 110, 150] : [110, 80, 120]) : (h < 0.5 ? [60, 90, 70] : [40, 60, 50]);
+        if (j === 9) c = [190, 60, 50]; // a ticker along the bottom
+        if (j === 9 && (i + Math.floor(t * 6)) % 4 === 0) c = [230, 220, 200];
+        if (j % 2 === 1) c = [c[0] * 0.7, c[1] * 0.7, c[2] * 0.7];
+        const sx = TV.x + 2 + i - cam.x, sy = TV.y + 2 + j - cam.y;
+        dyn.px(sx, sy, [c[0] * fl, c[1] * fl, c[2] * fl]); dyn.aux(sx, sy, 0, Math.floor(150 * fl));
+      }
+      if (hash2(Math.floor(t * 5), 3) < 0.22) {
+        const g = HZ7[4];
+        for (let j = 0; j < 7; j++) for (let q = 0; q < 7; q++) if (g[j][q] === '#') { dyn.px(87 + q - cam.x, 76 + j - cam.y, [16, 40, 30]); dyn.aux(87 + q - cam.x, 76 + j - cam.y, 0, 0); }
       }
       // the safe: door swung open after it is cracked
       if (S.taken) {
