@@ -59,6 +59,8 @@ async function mouseSwing(S, idx, fromX, past, shotName) {
     if (p.g && p.x > sg.x + past) break;
   }
   await S.page.mouse.up();
+  // the rope stays on until Kit lets go on purpose: Space
+  await S.down('Space'); await S.step(1); await S.up('Space');
   return { attached, aimOk: !!aim && aim.x === sg.x };
 }
 async function untilGrounded(S, max = 240) {
@@ -118,7 +120,7 @@ await scenario('keyboard grapple (F) across gap B', 'room=roofs&entry=west&x=690
   let attached = false;
   for (let i = 0; i < 200; i++) { await S.step(1); const p = await S.g(P); attached = attached || p.g; if (p.g && p.x > 812) break; }
   await S.shot('t4-key-swing');
-  await S.up('f');
+  await S.up('f'); await S.down('Space'); await S.step(1); await S.up('Space');
   const p = await untilGrounded(S);
   await S.up('ArrowRight');
   return { pass: attached && p.x > 860 && p.x < 1128 && Math.abs(p.y - 216) < 1, detail: { attached, land: { x: p.x, y: p.y } } };
@@ -171,7 +173,7 @@ await scenario('vent exit changes room', 'room=roofs&entry=west&x=1650&y=216', a
 });
 
 await scenario('lookout beam spots Kit waiting at the edge of B2', 'room=roofs&entry=west&x=736&y=216', async (S) => {
-  await S.g(() => { const e = __game.enemies[1]; e.x = 872; e.facing = -1; e.timer = 0; e.turnT = 99; e.patrol = null; });
+  await S.g(() => { const e = __game.enemies[1]; e.x = 850; e.facing = -1; e.timer = 0; e.turnT = 99; e.patrol = null; });
   let states = [];
   for (let i = 0; i < 180; i++) { await S.step(1); const s = await S.g(() => __game.enemies[1].state); if (states[states.length - 1] !== s) states.push(s); }
   await S.shot('t8-lookout');
@@ -185,9 +187,10 @@ await scenario('aim marker shows when hovering a reachable sign', 'room=roofs&en
   await S.step(2);
   const t = await S.g(() => __game.player.aimTarget);
   await S.shot('t9-aim');
-  await S.aimAt(100, 120); await S.step(2);
+  // sloppy aim far from any sign still picks the nearest reachable one (forgiving by design)
+  await S.aimAt(sg.x + 40, sg.y + 50); await S.step(2);
   const t2 = await S.g(() => __game.player.aimTarget);
-  return { pass: !!t && t.x === sg.x && !t2, detail: { t, t2 } };
+  return { pass: !!t && t.x === sg.x && !!t2 && t2.x === sg.x, detail: { t, t2 } };
 });
 
 console.log(`\n${results.filter((r) => r.pass).length}/${results.length} passed`);
