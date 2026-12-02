@@ -454,7 +454,7 @@ function tankBody(L, x0, x1, top, bottom) {
 }
 
 // Live wires: tangles of cable along hazard runs, insulators, yellow danger plates. The sparks are in drawDyn.
-function wireRun(L, x0, x1, y, seed) {
+function wireRun(L, x0, x1, y, seed, open = () => true) {
   const r = rng(seed);
   for (let k = 0; k < 4; k++) {
     let ax = x0;
@@ -466,6 +466,14 @@ function wireRun(L, x0, x1, y, seed) {
   }
   for (let x = x0 + r.int(4, 20); x < x1 - 4; x += r.int(30, 60)) {
     L.rect(x, y - 2, 2, 6, hex('#5a5a48')); L.px(x, y - 3, hex('#8a8a70')); // insulator post
+  }
+  // the live core: a hot blue-white line with a glow halo, so the run reads as electric, not as wet ground
+  for (let x = x0; x < x1; x++) {
+    if (!open(x)) continue;
+    const hot = 0.75 + 0.25 * Math.sin(x * 0.37 + seed) * Math.sin(x * 0.11);
+    L.px(x, y + 2, shade(hex('#9ae4ff'), hot)); L.emit(x, y + 2, 1, 1, Math.round(200 * hot));
+    L.px(x, y + 1, shade(hex('#2a6a9a'), 0.9)); L.emit(x, y + 1, 1, 1, 90);
+    L.px(x, y + 3, shade(hex('#2a6a9a'), 0.9)); L.emit(x, y + 3, 1, 1, 90);
   }
 }
 function dangerPlate(L, x, y) {
@@ -851,7 +859,8 @@ function dressK1(room) {
 
   // drops between roofs: set-back tenements thinning into fog, then the wires
   const gaps = [[80, 90, 34], [93, 104, 30], [152, 166, 47], [180, 190, 47]];
-  gaps.forEach(([a, b, top], i) => gapFacade(play, px(a), px(b), px(top) + 40, bottom, 200 + i));
+  // dim and low: a cold player read the bright version as a roof to land on
+  gaps.forEach(([a, b, top], i) => gapFacade(play, px(a), px(b), px(top) + 72, bottom, 200 + i, 0.35));
   gapFacade(play, px(31), px(50), px(40) - 0, px(40), 207); // the drop behind the arcade passage is just the back wall
 
   // background cables high over the drops
@@ -991,7 +1000,8 @@ function dressK1(room) {
   play.rect(w - 8, px(46), 8, px(5), hex('#0a090c'));
 
   // live wires along the bottom of everything
-  for (const run of hazardRuns(room)) if (run.horiz) wireRun(play, run.x, run.x + run.len, run.y, run.x);
+  const openAbove = (y) => (x) => room.tiles[(Math.floor(y / TILE) - 1) * room.tw + Math.floor(x / TILE)] !== 1; // core only where it can be seen
+  for (const run of hazardRuns(room)) if (run.horiz) wireRun(play, run.x, run.x + run.len, run.y, run.x, openAbove(run.y));
   for (const [a, b] of gaps) dangerPlate(play, px(a) + 4, bottom - 22);
 
   // front: fog in the drops, foreground cables, a near pipe
