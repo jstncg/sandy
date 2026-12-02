@@ -8,6 +8,7 @@ import { createEnemy, resetEnemy, updateEnemy, drawEnemy, enemyLights, hearNoise
 import { lightLevel, overlapsSolid } from './game/world.js';
 import { createAudio } from './game/audio.js';
 import { T } from './game/tuning.js';
+import { updateDoors } from './game/blockout.js';
 
 const canvas = document.getElementById('game');
 function resize() {
@@ -52,6 +53,8 @@ function loadRoom(room, entry) {
   game.player = createPlayer(at.x, at.y);
   if (keep) game.player.abilities = keep;
   game.ended = false; game.particles = [];
+  if (room.district && room.district !== game.district) { game.district = room.district; game.titleCard = { s: room.district, sub: room.name, t: 3.2 }; }
+  else if (room.district) game.titleCard = { s: room.name, sub: '', t: 1.8, small: true };
   audio.setRoom(game.door ? game.door.to : params.get('room') || 'market', room);
   if (room.hooks && room.hooks.init) room.hooks.init(api);
   game.enemies = room.enemies.map(createEnemy);
@@ -145,6 +148,11 @@ function update(dt) {
   if (game.fade < 1) game.fade = Math.min(1, game.fade + dt * 2.5);
 
   updatePlayer(p, input, room, dt, events, game.cam);
+  // parkour deaths are quick: a zap or a fall puts Kit back at the checkpoint in half a second
+  if (!p.caught && room.hazards && room.hazards.some((z) => p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - p.h < z.y + z.h))
+    events.push({ type: 'die', why: 'ZAP!' });
+  if (!p.caught && room.hazards && p.y > room.h + 24) events.push({ type: 'die', why: '' });
+  if (room.doors) updateDoors(room, p.abilities, () => { say('A SHUTTER ROLLS UP', 1.5); audio.pickup(); });
   if (game.time > 1) hint('move', 'SPACE JUMPS. JUMP INTO A WALL, THEN JUMP AGAIN TO WALL JUMP.', 4);
   for (const e of game.enemies) {
     if (e.loot > 0 && e.state === 'patrol' && Math.abs(e.x - p.x) < 90 && Math.abs(e.y - p.y) < 30)
@@ -186,6 +194,7 @@ function update(dt) {
   for (const k of game.pickups) {
     if (k.taken || Math.abs(p.x - k.x) > 8 || Math.abs(p.y - k.y) > 14) continue;
     k.taken = true; audio.pickup();
+    if (k.kind === 'coins') { game.coins += k.amount || 25; game.popups.push({ x: k.x, y: k.y - 16, s: '+$' + (k.amount || 25), t: 1.2 }); audio.coin(); continue; }
     const def = PICKUPS[k.kind];
     if (def) { p.abilities[def.ability] = true; say(def.msg, 4); }
   }
@@ -206,6 +215,10 @@ function update(dt) {
     if (ev.type === 'alert') { audio.alert(); hint('chase', 'SPOTTED! BREAK LINE OF SIGHT OR HIDE TO LOSE THEM', 4); }
     if (ev.type === 'lost') { game.popups.push({ x: ev.e.x, y: ev.e.y - ev.e.h - 10, s: 'LOST YOU', t: 1.4, c: [140, 200, 190] }); hint('lost', 'THEY LOST YOU. THEY SEARCH, THEN GIVE UP.', 3.5); }
     if (ev.type === 'walljump' || ev.type === 'grapple' || ev.type === 'slide' || ev.type === 'dash') game.used[ev.type] = (game.used[ev.type] || 0) + 1;
+    if (ev.type === 'die' && game.state === 'play') {
+      game.state = 'caught'; game.caughtT = 0.5; game.flash = 0.35; p.caught = true; audio.land(); if (ev.why) say(ev.why, 0.6);
+      game.deaths = (game.deaths || 0) + 1;
+    }
     if (ev.type === 'caught' && game.state === 'play') {
       game.state = 'caught'; game.caughtT = 1.4; game.flash = 0.6; p.caught = true; audio.caught(); say('CAUGHT', 1.4);
     }
@@ -219,6 +232,7 @@ function update(dt) {
   updateParticles(dt);
   updateCamera(dt);
   if (game.msgT > 0) game.msgT -= dt;
+  if (game.titleCard) { game.titleCard.t -= dt; if (game.titleCard.t <= 0) game.titleCard = null; }
   input.endStep();
 }
 
@@ -300,13 +314,13 @@ function drawHud() {
     const t = 'SMALL CHANGE';
     // big title: 2x scaled text
     const tw = textWidth(t) * 3;
-    bigText(hud, t, Math.floor((W - tw) / 2), 70, 3, [255, 150, 225]);
+    bigText(hud, t, Math.floor((W - tw) / 2), 14, 3, [255, 150, 225]);
     const s = 'A RAINY NIGHT. A TINY THIEF. THE TRIAD\'S POCKETS.';
-    drawText(hud, s, Math.floor((W - textWidth(s)) / 2), 96, DIM);
+    drawText(hud, s, Math.floor((W - textWidth(s)) / 2), 40, DIM);
+    drawControls('CONTROLS', 56);
     const c = 'CLICK TO START';
-    if (Math.floor(game.time * 1.6) % 2 === 0) drawText(hud, c, Math.floor((W - textWidth(c)) / 2), 200, WHITE);
-    const k = 'A/D MOVE  SPACE JUMP  SHIFT DASH  CLICK HOOK  H CONTROLS';
-    drawText(hud, k, Math.floor((W - textWidth(k)) / 2), 214, DIM);
+    if (Math.floor(game.time * 1.6) % 2 === 0) drawText(hud, c, Math.floor((W - textWidth(c)) / 2), 240, WHITE);
+    drawCrosshair(null);
     return;
   }
   drawText(hud, '$' + game.coins, 8, 8, YEL);
@@ -342,6 +356,16 @@ function drawHud() {
     for (let i = 0; i < 19; i++) hud.px(sx - 9 + i, sy + 10, i < w ? YEL : [60, 60, 70]);
   }
   for (const q of game.popups) drawText(hud, q.s, Math.round(q.x - game.cam.x - textWidth(q.s) / 2), Math.round(q.y - game.cam.y), q.c || YEL, Math.min(255, q.t * 400));
+  if (game.titleCard) { // area title card: fades in and out near the top
+    const tc = game.titleCard, a = clamp(Math.min(tc.t, 3.2 - tc.t + (tc.small ? 1.4 : 0)) * 2, 0, 1);
+    const col = (c) => c.map((v) => Math.round(v * a));
+    if (tc.small) drawText(hud, tc.s, Math.floor((W - textWidth(tc.s)) / 2), 22, col(DIM));
+    else {
+      const tw = textWidth(tc.s) * 2;
+      bigText(hud, tc.s, Math.floor((W - tw) / 2), 30, 2, col([255, 150, 225]));
+      if (tc.sub) drawText(hud, tc.sub, Math.floor((W - textWidth(tc.sub)) / 2), 48, col(DIM));
+    }
+  }
   if (game.msgT > 0 && game.msg) {
     const big = game.msg === 'CAUGHT';
     if (big) bigText(hud, game.msg, Math.floor((W - textWidth(game.msg) * 3) / 2), 110, 3, RED);
@@ -380,34 +404,37 @@ function drawPrompt(q) {
 function drawCrosshair(p) {
   const mx = Math.round(input.mouse.x), my = Math.round(input.mouse.y);
   if (!input.mouse.seen) return;
-  if (p && !p.abilities.grapple) return; // the mouse does nothing until Kit has the Kite Hook
   const hot = p && p.abilities.grapple && p.aimTarget && p.mouseAimT > 0;
-  const c = hot ? MAG : [200, 195, 210];
-  for (const [dx, dy] of [[-4, 0], [-3, 0], [3, 0], [4, 0], [0, -4], [0, -3], [0, 3], [0, 4]]) hud.px(mx + dx, my + dy, c);
+  const c = hot ? MAG : [245, 240, 250], sh = [10, 8, 14];
+  // a bold plus with a dark outline so it reads on bright neon and on black
+  const arms = [];
+  for (let k = 2; k <= 6; k++) arms.push([-k, 0], [k, 0], [0, -k], [0, k]);
+  for (const [dx, dy] of arms) for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) hud.px(mx + dx + ox, my + dy + oy, sh);
+  for (const [dx, dy] of arms) hud.px(mx + dx, my + dy, c);
   hud.px(mx, my, c);
-  if (hot) for (let a = 0; a < 16; a++) hud.px(mx + Math.round(Math.cos(a / 16 * 6.283) * 6), my + Math.round(Math.sin(a / 16 * 6.283) * 6), c);
+  if (hot) for (let a = 0; a < 20; a++) hud.px(mx + Math.round(Math.cos(a / 20 * 6.283) * 8), my + Math.round(Math.sin(a / 20 * 6.283) * 8), c);
 }
 const CONTROLS = [
   [['A', 'D'], 'MOVE  (OR ARROWS)'],
   [['SPACE'], 'JUMP  (TAP = SHORT HOP)'],
   [['SPACE'], 'ON A WALL: WALL JUMP'],
-  [['SHIFT', 'X'], 'DASH + DIRECTION  (DASH BOOTS)'],
+  [['SHIFT', 'X'], 'DASH + DIRECTION (PINK DOT = READY)'],
   [['SHIFT'], 'DASH THROUGH A GUARD: SWIPE'],
-  [['W'], 'HOLD ON A WALL: CLIMB  (GRIP GLOVES)'],
-  [['CLICK', 'F'], 'HOOK A NEON SIGN, SPACE LETS GO  (KITE HOOK)'],
+  [['W'], 'HOLD ON A WALL: CLIMB'],
+  [['CLICK', 'F'], 'HOOK A NEON SIGN, SPACE LETS GO'],
   [['M'], 'MUTE'],
   [['H', 'ESC'], 'THIS SCREEN'],
 ];
-function drawControls(title) {
-  hud.rect(110, 44, 260, 172, [8, 7, 12], 225);
-  drawText(hud, title, Math.floor((W - textWidth(title)) / 2), 54, MAG);
+function drawControls(title, top = 44) {
+  hud.rect(110, top, 260, 172, [8, 7, 12], 225);
+  drawText(hud, title, Math.floor((W - textWidth(title)) / 2), top + 10, MAG);
   CONTROLS.forEach(([keys, text], i) => {
-    let x = 126; const y = 72 + i * 14;
+    let x = 126; const y = top + 28 + i * 14;
     keys.forEach((k, j) => { if (j) { drawText(hud, '/', x, y + 2, DIM); x += 6; } x += keycap(k, x, y) + 2; });
     drawText(hud, text, 196, y + 2, WHITE);
   });
   const tip = 'A ? MEANS A GUARD SAW YOU. GET OUT OF SIGHT BEFORE THE !';
-  drawText(hud, tip, Math.floor((W - textWidth(tip)) / 2), 200, DIM);
+  drawText(hud, tip, Math.floor((W - textWidth(tip)) / 2), top + 156, DIM);
 }
 function drawPerf() {
   const ft = (window.__perf && window.__perf.frameTimes) || [];

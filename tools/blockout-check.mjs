@@ -8,7 +8,8 @@
 //   first 5, then side 1 every other step) -> 5 up, 10 across on the flat. Tap jumps: a rise can be cut any step.
 //   Wall jump: 3 forced steps away + 1 more rising step + 1 apex step; cannot re-grab a wall on the side just left
 //   until grounded or on the other side -> chains between walls about 3..8 apart, no single-wall climbing.
-//   Dash (Dash Boots): once per air time (refills on ground, wall, hook). 7 sideways, 4 up, 7 down, 4x4 diag up,
+//   Dash (Dash Boots): once per air time. Refills on ground and hook only (a wall does NOT refill it here: with a
+//   wall refill, up-dash + re-grab climbs any wall, which would break every climb gate). 7 sideways, 4 up, 7 down, 4x4 diag up,
 //   5x5 diag down. A ground dash runs through 1-tile-high gaps. Jump out of any on-ground cell of a ground dash.
 //   Climb (Grip Gloves): up a wall 9 tiles per grab, mantle onto the top, climb-jump (5 up) off the wall.
 //   Grapple (Kite Hook): to any S within 20 tiles (head to sign) in clear line of sight; hang 2-3 tiles below,
@@ -18,7 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DIR = path.join(ROOT, 'docs', 'blockouts');
+const DIR = process.env.BLOCKOUT_DIR || path.join(ROOT, 'docs', 'blockouts');
 const LEGEND = new Set('#=.^SPCELBGH$~D0123456789'.split(''));
 const AB = { dash: 1, climb: 2, grapple: 4, hook: 4 };
 const ABNAME = (m) => ['dash', 'climb', 'grapple'].filter((n, i) => m & (1 << i)).join('+') || 'none';
@@ -96,11 +97,11 @@ function parseFile(file) {
 }
 
 // ---------- reachability ----------
-// modes: 0 ground | air: 1 + ((phase*2 + d)*3 + wj)  phases 0..16 | wall: 103 + side*10 + stam | 123 hang
+// modes: 0 ground | air: 1 + ((phase*2 + d)*3 + wj)  phases 0..16 | wall: 103 + (side*10 + stam)*2 + d | 143 hang
 const NPH = 17, R0 = 0, WJ0 = 5, F0 = 10, FD0 = 15, FD1 = 16;
 const AIR = (ph, d, wj) => 1 + (ph * 2 + d) * 3 + wj;
-const WALL = (side, st) => 103 + (side > 0 ? 1 : 0) * 10 + st;
-const HANG = 123, NM = 124;
+const WALL = (side, st, d) => 103 + ((side > 0 ? 1 : 0) * 10 + st) * 2 + d;
+const HANG = 143, NM = 144;
 
 function search(room, abil, starts) {
   const { w, h, grid } = room;
@@ -150,7 +151,7 @@ function search(room, abil, starts) {
   };
   const diagOk = (x, y, nx, ny) => clear(nx, ny) && (nx === x || ny === y || clear(nx, y) || clear(x, ny));
 
-  const dash = (x, y, fromGround) => {
+  const dash = (x, y, fromGround, wjIn = 0) => {
     if (!hasDash) return;
     const dirs = [[1, 0, 7], [-1, 0, 7], [0, -1, 4], [0, 1, 7], [1, -1, 4], [-1, -1, 4], [1, 1, 5], [-1, 1, 5]];
     for (const [dx, dy, n] of dirs) {
@@ -169,7 +170,7 @@ function search(room, abil, starts) {
         } else if (steps >= n) continue; // still in a low gap: carry up to 3 more
         if (steps >= n && clear(cx, cy)) { lastClear = [cx, cy]; break; }
       }
-      if (lastClear) push(lastClear[0], lastClear[1], AIR(F0, 0, 0));
+      if (lastClear) push(lastClear[0], lastClear[1], AIR(F0, 0, wjIn));
     }
   };
   const grapple = (x, y) => {
@@ -191,7 +192,7 @@ function search(room, abil, starts) {
     if (m === 0) { // ground
       for (const s of [-1, 1]) {
         if (clear(x + s, y)) push(x + s, y, support(x + s, y) ? 0 : AIR(F0, 1, 0));
-        if (hasClimb && contact(x, y, s)) push(x, y, WALL(s, 9));
+        if (hasClimb && contact(x, y, s)) push(x, y, WALL(s, 9, 1));
       }
       push(x, y, AIR(R0, 1, 0));
       if (K(x, y + 1) === 2 && clear(x, y + 1)) push(x, y + 1, AIR(F0, 1, 0));
@@ -201,9 +202,9 @@ function search(room, abil, starts) {
       const rising = ph < F0;
       if (!rising && support(x, y)) { push(x, y, 0); continue; }
       for (const s of [-1, 1]) {
-        if (contact(x, y, s) && !(wj === 1 && s < 0) && !(wj === 2 && s > 0) && free(x, y) && free(x, y - 1)) push(x, y, WALL(s, hasClimb ? 9 : 0));
+        if (contact(x, y, s) && !(wj === 1 && s < 0) && !(wj === 2 && s > 0) && free(x, y) && free(x, y - 1)) push(x, y, WALL(s, hasClimb ? 9 : 0, d));
       }
-      if (d) dash(x, y, false);
+      if (d) dash(x, y, false, wj);
       grapple(x, y);
       const away = wj === 1 ? 1 : wj === 2 ? -1 : 0;
       if (ph < 5) { // jump rise
@@ -229,18 +230,19 @@ function search(room, abil, starts) {
         for (const dx of dxs) if (diagOk(x, y, x + dx, y + 1)) push(x + dx, y + 1, AIR(next, d, wj));
       }
     } else if (m < HANG) { // wall
-      const b = m - 103, side = b >= 10 ? 1 : -1, st = b % 10;
-      if (!contact(x, y, side)) { push(x, y, AIR(F0, 1, 0)); continue; }
+      const b = (m - 103) >> 1, wd = (m - 103) & 1, side = b >= 10 ? 1 : -1, st = b % 10;
+      if (!contact(x, y, side)) { push(x, y, AIR(F0, wd, 0)); continue; }
       if (support(x, y)) push(x, y, 0);
-      push(x, y, AIR(WJ0, 1, side < 0 ? 1 : 2));
-      if (clear(x, y + 1)) push(x, y + 1, contact(x, y + 1, side) ? WALL(side, st) : AIR(F0, 1, 0));
+      push(x, y, AIR(WJ0, wd, side < 0 ? 1 : 2));
+      if (clear(x, y + 1)) push(x, y + 1, contact(x, y + 1, side) ? WALL(side, st, wd) : AIR(F0, wd, 0));
       if (hasClimb) {
-        if (st > 0 && clear(x, y - 1) && contact(x, y - 1, side)) push(x, y - 1, WALL(side, st - 1));
+        if (st > 0 && clear(x, y - 1) && contact(x, y - 1, side)) push(x, y - 1, WALL(side, st - 1, wd));
         if (solid(x + side, y) && clear(x + side, y - 1)) push(x + side, y - 1, 0); // mantle
         if (solid(x + side, y + 1) && !solid(x + side, y) && clear(x + side, y)) push(x + side, y, 0);
-        push(x, y, AIR(R0, 1, side < 0 ? 1 : 2)); // climb-jump straight up
+        push(x, y, AIR(R0, wd, side < 0 ? 1 : 2)); // climb-jump straight up
       }
-      dash(x, y, false); grapple(x, y);
+      if (wd) dash(x, y, false, side < 0 ? 1 : 2);
+      grapple(x, y);
     } else { // hang below a sign
       if (support(x, y)) push(x, y, 0);
       for (const dir of [-1, 1]) for (let o = 0; o <= 4; o++) {
@@ -301,6 +303,14 @@ function runWithPickups(room, abil, starts) {
   return { cover, abil };
 }
 
+function dump(r, cover) {
+  for (let y = 0; y < r.h; y++) {
+    let s = '';
+    for (let x = 0; x < r.w; x++) { const c = r.grid[y][x]; s += cover[y * r.w + x] && c === '.' ? '+' : c; }
+    console.log(String(y).padStart(3) + ' ' + s);
+  }
+}
+
 // ---------- main ----------
 const only = process.argv.slice(2);
 const files = fs.readdirSync(DIR).filter((f) => f.endsWith('.txt')).sort();
@@ -332,6 +342,7 @@ for (const r of Object.values(rooms)) {
     if (!st) errs.push(`arrive point ${r.arriveAt} not found`);
     else {
       const { cover, abil } = runWithPickups(r, r.arriveAb, st);
+      if (process.env.DUMP === r.id) dump(r, cover);
       const miss = tg.filter((t) => !(t.gate & ~abil) && t.ch !== '$' && !hit(cover, r, t)).map((t) => t.name);
       if (miss.length) errs.push(`arrive ${r.arriveAt} with ${ABNAME(r.arriveAb)}: cannot reach ${miss.join(', ')}`);
       const leak = tg.filter((t) => (t.gate & ~abil) && hit(cover, r, t)).map((t) => t.name);
@@ -345,6 +356,7 @@ for (const r of Object.values(rooms)) {
     for (const d of Object.keys(r.zones)) {
       if (r.exits[d].to === 'end') continue;
       const { cover } = runWithPickups(r, 7, spawnFor(r, d));
+      if (process.env.DUMP === r.id + ':' + d) dump(r, cover);
       const miss = tg.filter((t) => !hit(cover, r, t)).map((t) => t.name);
       if (miss.length) errs.push(`from exit ${d} with all abilities: cannot reach ${miss.join(', ')}`);
     }

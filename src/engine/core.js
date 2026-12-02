@@ -54,7 +54,7 @@ export function createInput(canvas) {
   const mouse = { x: 0, y: 0, down: false, clicked: false, seen: false };
   const map = (e) => e.code;
   addEventListener('keydown', (e) => {
-    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Backquote'].includes(e.code)) e.preventDefault();
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Backquote', 'ShiftLeft', 'ShiftRight', 'KeyX', 'KeyZ', 'KeyC', 'KeyF'].includes(e.code)) e.preventDefault();
     if (!held.has(map(e))) pressed.add(map(e));
     held.add(map(e));
   });
@@ -68,7 +68,8 @@ export function createInput(canvas) {
   };
   canvas.addEventListener('mouseleave', () => { mouse.seen = false; });
   canvas.addEventListener('mousemove', toInternal);
-  canvas.addEventListener('mousedown', (e) => { toInternal(e); if (e.button === 0) { mouse.down = true; mouse.clicked = true; } });
+  canvas.tabIndex = 0;
+  canvas.addEventListener('mousedown', (e) => { canvas.focus(); window.focus(); toInternal(e); if (e.button === 0) { mouse.down = true; mouse.clicked = true; } });
   addEventListener('mouseup', (e) => { if (e.button === 0) mouse.down = false; });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   const any = (...codes) => codes.some((c) => held.has(c));

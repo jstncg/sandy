@@ -71,7 +71,7 @@ const scenarios = {
     return { pass: st.hidden, detail: st };
   },
   async 'UX: low gate says too low without boots, dash under with boots'(S) {
-    await S.set(() => { __game.player.x = 1310; __game.player.y = 224; });
+    await S.set(() => { __game.player.x = 1310; __game.player.y = 224; __game.player.abilities.dash = false; });
     await S.down('ArrowRight'); await S.secs(0.6);
     const before = await S.g(() => __game.prompts.map((q) => q.id));
     await S.set(() => { __game.player.abilities.dash = true; }); await S.step(2);

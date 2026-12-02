@@ -174,12 +174,12 @@ for (const [ox, oy] of SLOP) {
   });
 }
 
-await scenario('human: no crosshair or grapple before the hook', 'room=market&x=300', async (S) => {
+await scenario('human: a click with no sign in reach does nothing (no phantom rope)', 'room=market&x=300', async (S) => {
   await S.g(clear);
   await S.page.mouse.move(400, 200); await S.step(2);
   await S.page.mouse.down(); await S.step(4); await S.page.mouse.up(); await S.step(2);
   const r = await S.g(() => ({ g: !!__game.player.grapple, hasHook: __game.player.abilities.grapple }));
-  return { pass: !r.g && !r.hasHook, detail: r };
+  return { pass: !r.g, detail: r };
 });
 
 console.log(`\n${results.filter((r) => r.pass).length}/${results.length} passed`);

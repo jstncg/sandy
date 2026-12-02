@@ -80,6 +80,7 @@ async function scenario(name, query, fn) {
 }
 
 await scenario('hook pickup sets abilities.grapple', 'room=roofs&entry=west', async (S) => {
+  await S.g(() => { __game.player.abilities.grapple = false; });
   const before = (await S.g(P)).ab.grapple;
   await S.down('ArrowRight');
   for (let i = 0; i < 160; i++) await S.step(1);

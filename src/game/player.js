@@ -15,7 +15,7 @@ export function createPlayer(x, y) {
     grounded: false, coyote: 0, buffer: 0, jumping: false,
     wallDir: 0, wallCoyote: 0, wallLock: 0,
     sliding: 0, slideCooldown: 0, sneaking: false,
-    abilities: { dash: false, walljump: true, climb: false, grapple: false },
+    abilities: { dash: true, walljump: true, climb: true, grapple: true }, // all unlocked from the start (movement test build)
     dashes: 1, dashT: 0, freeze: 0, trail: [], stamina: T.STAMINA,
     grapple: null, stealT: 0, stealTarget: null,
     anim: 0, landT: 0, hem: 0, caught: false, dropThrough: 0, noiseT: 0,
@@ -317,6 +317,11 @@ export function drawPlayer(D, p, sx, sy, time) {
     }
   }
   drawKit(D, p, sx, sy, time);
+  // dash-ready pip over Kit's head: lit magenta when a dash is available
+  if (p.abilities.dash && !p.caught) {
+    const c = p.dashes > 0 ? [255, 110, 215] : [70, 60, 80];
+    for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { D.px(sx + dx, sy - p.h - 6 + dy, c); if (p.dashes > 0) D.aux(sx + dx, sy - p.h - 6 + dy, 0, 220); }
+  }
   if (p.grapple && !p.caught) drawRope(D, p, sx, sy, time);
 }
 
