@@ -12,7 +12,7 @@ const RW = TW * TILE, RH = TH * TILE, GY = GROUND * TILE; // floor surface y = 2
 const CEIL = 16; // ceiling underside
 
 const B = {
-  wall: hex('#2b2731'), wallDark: hex('#1b1920'), panel: hex('#261f25'), rail: hex('#3a2e30'),
+  wall: hex('#342e3a'), wallDark: hex('#1b1920'), panel: hex('#2e252c'), rail: hex('#3a2e30'),
   ceil: hex('#141218'), beam: hex('#1d1a20'), pipe: hex('#2c2a30'), floor: hex('#1e1c23'), floorSeam: hex('#141218'),
   wood: hex('#3c2a24'), woodDark: hex('#251a17'), woodLight: hex('#5a4030'),
   felt: hex('#1f5c3e'), feltDark: hex('#16402c'), ivory: hex('#d8cfb4'), tileMark: hex('#2e6a48'), tileRed: hex('#a03030'),
@@ -29,7 +29,7 @@ const SAFE_ZONE = [812, 830];
 const DOOR = { x: 20, w: 24, top: GY - 56 };
 const LAMP = { x: 432, y: 112 };
 const SHRINE = { x: 750, w: 44 };
-const CRACK_TIME = 1.4, HUNT_TIME = 4, ENVELOPE = 200;
+const CRACK_TIME = 1.4, HUNT_TIME = 4, ENVELOPE = 200, ALARM_SEARCH = 6;
 const BACK_DOOR_EXIT = { x0: 16, x1: 30, y0: GY - 24, y1: GY + 4, to: 'end' };
 
 export function tileRows() {
@@ -44,11 +44,14 @@ export function tileRows() {
   rect('=', 23, 25, 25, 25);
   rect('=', 20, 22, 22, 22);
   rect('=', 17, 19, 19, 19);
-  rect('=', 6, 17, 16, 17);                   // landing
+  rect('#', 6, 17, 16, 17);                   // landing (solid boards: the lookout can't see Kit through them)
   // right corner: crate step, shelf, loft under the vent
   rect('#', 104, 24, 107, 27);                // the safe, in the corner (too tall for enforcers to hop)
   rect('=', 105, 21, 107, 21);                // wall shelf over the safe
-  rect('=', 83, 18, 107, 18);                 // loft under the vent
+  // loft under the vent: real floorboards (solid, so nobody sees Kit through them from below), with an open hatch
+  // over the safe (one-way) so she can climb up from the shelf
+  rect('#', 83, 18, 103, 18);
+  rect('=', 104, 18, 107, 18);
   return g.map((r) => r.join(''));
 }
 
@@ -110,6 +113,15 @@ function backDoor(L) {
   L.rect(x - 2, top + 20, w + 4, 2, B.redDark);
   L.rect(x + w - 4, top + 18, 3, 6, B.steelLight);
   L.occlude(x - 3, top - 3, w + 6, GY - top + 3);
+  // a tired green exit box over the door (the only way out, so it has to read in the dark)
+  const sx = x + 2, sy = top - 14;
+  L.rect(sx - 1, sy - 1, 22, 10, B.steelDark);
+  L.rect(sx, sy, 20, 8, hex('#0c2a18'));
+  const glyph = ['.##..#...#.###.###', '.#....#.#...#...#.', '.##....#....#...#.', '.#....#.#...#...#.', '.##..#...#.###..#.'];
+  for (let j = 0; j < glyph.length; j++) for (let i = 0; i < glyph[j].length; i++) if (glyph[j][i] === '#') {
+    L.px(sx + 1 + i, sy + 1 + j, hex('#5ae08a')); L.aux(sx + 1 + i, sy + 1 + j, 0, 200);
+  }
+  L.rect(sx + 9, sy + 8, 2, 6, B.steelDark); // conduit up to it
 }
 
 function stair(L) {
@@ -414,13 +426,14 @@ export function buildBackroom() {
     id: 'backroom', name: 'Jade Tile, back room', indoor: true,
     tw: TW, th: TH, tiles, w: RW, h: RH,
     far, mid, play, front, farP, midP,
-    ambient: [0.12, 0.108, 0.16], sky: [0.02, 0.018, 0.034],
+    ambient: [0.17, 0.152, 0.22], sky: [0.02, 0.018, 0.034],
     lights: [
       { id: 'lamp', x: LAMP.x, y: LAMP.y + 1, radius: 175, r: 1.6, g: 1.62, b: 0.8, haze: 0.62, cone: 0.58, dirX: 0, dirY: 1 },
       { id: 'window', x: 470, y: 70, radius: 120, r: 0.22, g: 0.22, b: 0.5, haze: 0.15, shadow: false }, // city glow through the glass
       { id: 'lampShade', x: LAMP.x, y: LAMP.y - 4, radius: 34, r: 0.35, g: 0.6, b: 0.4, haze: 0.3, shadow: false },
-      { id: 'shrine', x: SHRINE.x + 22, y: GY - 44, radius: 104, r: 1.1, g: 0.2, b: 0.3, haze: 0.75, flicker: 0.05 },
+      { id: 'shrine', x: SHRINE.x + 22, y: GY - 46, radius: 112, r: 0.85, g: 0.16, b: 0.26, haze: 0.6, flicker: 0.05 },
       { id: 'hallDoor', x: 81, y: 134, radius: 135, r: 0.8, g: 0.5, b: 0.25, haze: 0.3, cone: 0.1, dirX: 0.6, dirY: 0.8 },
+      { id: 'exitSign', x: DOOR.x + 12, y: DOOR.top - 8, radius: 40, r: 0.05, g: 0.24, b: 0.13, haze: 0.45, shadow: false },
       { id: 'vent', x: 816, y: 18, radius: 56, r: 0.08, g: 0.1, b: 0.28, haze: 0.5, cone: 0.3, dirX: 0, dirY: 1 },
     ],
     hides: [{ x0: 236, x1: 266 }, { x0: 641, x1: 661 }],
@@ -444,27 +457,27 @@ export function buildBackroom() {
 
 // ---------- the safe, the alarm, the ending ----------
 function makeHooks(room, safeCp) {
-  const S = { progress: 0, taken: false, alarm: false, alarmT: 0, pendingReset: false, lockT: 0, endT: 0, seenAtSafe: false };
+  const S = { progress: 0, taken: false, alarm: false, alarmT: 0, lost: false, pendingReset: false, lockT: 0, endT: 0, seenAtSafe: false };
   const inZone = (p) => p.x >= SAFE_ZONE[0] && p.x <= SAFE_ZONE[1] && p.y > GY - 6 && p.grounded;
 
   function reset() {
-    S.progress = 0; S.taken = false; S.alarm = false; S.alarmT = 0;
+    S.progress = 0; S.taken = false; S.alarm = false; S.alarmT = 0; S.lost = false;
     room.exits = [];
   }
 
   function crack(api) {
     const g = api.game, p = api.player;
     api.setCheckpoint(safeCp); // if Kit is caught now, the envelope goes back and so does the $200
-    S.taken = true; S.alarm = true; S.alarmT = 0; S.progress = 0;
+    S.taken = true; S.alarm = true; S.alarmT = 0; S.lost = false; S.progress = 0;
     g.coins += ENVELOPE;
     g.popups.push({ x: SAFE.x + SAFE.w / 2, y: SAFE.top - 8, s: '+$' + ENVELOPE, t: 1.8 });
     api.audio.coin();
     api.audio.alert();
     for (const e of g.enemies) {
-      e.state = 'chase'; e.sus = 1; e.lostT = 0; e.timer = 0; e.lastSeen = { x: p.x, y: p.y };
+      e.state = 'chase'; e.sus = 1; e.lostT = 0; e.timer = 0; e.lastSeen = { x: p.x, y: p.y }; e.alarmSearch = false;
     }
     room.exits = [BACK_DOOR_EXIT];
-    api.say('ALARM!', 2.5);
+    api.say('ALARM! GET UP HIGH', 3);
   }
 
   return {
@@ -489,7 +502,11 @@ function makeHooks(room, safeCp) {
         S.alarmT += dt;
         // the alarm tells everyone where Kit is for a few seconds; after that they have to see her
         if (S.alarmT < HUNT_TIME) for (const e of g.enemies) if (e.state === 'chase') { e.lastSeen = { x: p.x, y: p.y }; e.lostT = 0; }
-        if (S.alarmT > 2.6 && S.alarmT - dt <= 2.6) api.say('OUT THE BACK DOOR!', 2.5);
+        // once they lose her they comb the safe corner for a while before going home: that is the window to run
+        for (const e of g.enemies) if (e.state === 'search' && !e.alarmSearch) { e.alarmSearch = true; e.timer = ALARM_SEARCH; }
+        if (!S.lost && S.alarmT > HUNT_TIME && !g.enemies.some((e) => e.state === 'chase')) {
+          S.lost = true; api.say('THEY LOST YOU. OUT THE BACK DOOR!', 3);
+        }
       }
 
       // the safe
@@ -569,7 +586,7 @@ function makeHooks(room, safeCp) {
         const s = 'ALARM';
         drawText(hud, s, Math.floor((W - textWidth(s)) / 2), 8, [255, 70, 80]);
       }
-      if (S.alarm && S.alarmT > 2.6) {
+      if (S.alarm && S.lost) {
         // which way out: an arrow on the left edge
         const s = '< BACK DOOR';
         if (DOOR.x - cam.x < 0) drawText(hud, s, 8, 128, [255, 120, 120], 200);
