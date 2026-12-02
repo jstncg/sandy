@@ -8,21 +8,27 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const out = path.resolve(process.argv[2] || 'test-results/k-shots'); fs.mkdirSync(out, { recursive: true });
 const only = process.argv[3] || '';
 export const SPOTS = [
-  // name, room, kit x, kit y (feet), cam x, cam y
-  ['k1-a-arrive', 'k1', 1690, 408, 1280, 178],
-  ['k1-b-tank', 'k1', 1180, 408, 1000, 178],
-  ['k1-c-mast', 'k1', 620, 328, 460, 150],
-  ['k1-d-chimney', 'k1', 110, 40, 0, 0],
-  ['k2-a-arrive', 'k2', 1400, 736, 1120, 498],
-  ['k2-b-wires', 'k2', 820, 584, 560, 498],
-  ['k2-c-hook', 'k2', 260, 736, 80, 498],
-  ['k2-d-swing', 'k2', 900, 470, 760, 290],
-  ['k2-e-exit', 'k2', 1540, 440, 1120, 240],
-  ['k3-a-arrive', 'k3', 80, 248, 0, 120],
-  ['k3-b-jibA', 'k3', 520, 160, 360, 40],
-  ['k3-c-jibB', 'k3', 1100, 240, 900, 110],
-  ['k3-d-yard', 'k3', 1560, 504, 1360, 274],
-  ['k3-e-gangway', 'k3', 1840, 256, 1440, 120],
+  // name, room, Kit x, Kit y (feet); the camera follows Kit as in play
+  ['k1-a-arrive', 'k1', 1640, 408],
+  ['k1-b-tank', 'k1', 1376, 288],
+  ['k1-c-enforcer', 'k1', 1150, 340],
+  ['k1-d-mast', 'k1', 728, 160],
+  ['k1-e-billboard', 'k1', 520, 208],
+  ['k1-f-passage', 'k1', 250, 320],
+  ['k1-g-chimney', 'k1', 200, 48],
+  ['k2-a-arrive', 'k2', 1440, 736],
+  ['k2-b-stumps', 'k2', 812, 560],
+  ['k2-c-kite', 'k2', 300, 736],
+  ['k2-d-line', 'k2', 760, 470],
+  ['k2-e-high', 'k2', 1240, 380],
+  ['k2-f-exit', 'k2', 1540, 440],
+  ['k2-g-top', 'k2', 340, 200],
+  ['k3-a-arrive', 'k3', 80, 248],
+  ['k3-b-jibA', 'k3', 520, 160],
+  ['k3-c-jibB', 'k3', 1100, 240],
+  ['k3-d-hook', 'k3', 1284, 340],
+  ['k3-e-hole', 'k3', 1600, 480],
+  ['k3-f-gangway', 'k3', 1860, 256],
 ];
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.json': 'application/json' };
 const server = http.createServer((req, res) => {
@@ -35,11 +41,11 @@ const port = server.address().port;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await browser.newPage({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });
 page.on('pageerror', (e) => console.log('[pageerror]', e.message));
-for (const [name, room, x, y, cx, cy] of SPOTS) {
+for (const [name, room, x, y] of SPOTS) {
   if (only && !name.startsWith(only)) continue;
-  await page.goto(`http://localhost:${port}/?play&test&all&room=${room}&x=${x}&y=${y}&cam=${cx},${cy}`);
+  await page.goto(`http://localhost:${port}/?play&test&all&room=${room}&x=${x}&y=${y}`);
   await page.waitForFunction(() => window.__step && window.__game && window.__game.room);
-  await page.evaluate(() => { __game.enemies.forEach((e) => { e.frozen = true; }); window.__step(200); });
+  await page.evaluate(() => { window.__step(2); __game.titleCard = null; __game.msg = null; __game.msgT = 0; window.__step(1); });
   await page.screenshot({ path: path.join(out, name + '.png') });
   console.log('shot', name);
 }
