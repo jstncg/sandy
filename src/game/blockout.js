@@ -26,7 +26,7 @@ export function bakeBlockout(text) {
   // exits header: "1=roofs:2 3=market:1"
   const exitTo = {};
   for (const part of (head.exits || '').split(/\s+/)) {
-    const m = part.match(/^(\d)=([\w-]+)(?::(\w+))?$/);
+    const m = part.match(/^(\d)=([\w-]+)(?::(\w+))?(?:\[\w+\])?$/);
     if (m) exitTo[m[1]] = { to: m[2], entry: m[3] || null };
   }
   const doorAbility = {};

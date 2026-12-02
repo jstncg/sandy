@@ -32,10 +32,16 @@ const game = {
 window.__game = game;
 
 // Abilities each pickup kind grants, and the line shown when Kit picks it up.
+// The connected world starts in m1. Old slice rooms stay reachable with ?room=market etc.
+const START_ROOM = 'm1';
+// Moves Kit starts with. ?all unlocks every move (playground). In the old slice rooms everything is unlocked.
+const START_ABILITIES = params.has('all') || ['market', 'alley', 'roofs', 'backroom'].includes(params.get('room'))
+  ? { dash: true, walljump: true, climb: true, grapple: true }
+  : { dash: false, walljump: true, climb: false, grapple: false };
 const PICKUPS = {
-  boots: { ability: 'dash', msg: 'DASH BOOTS: SHIFT (OR X) + A DIRECTION TO DASH. DASH UNDER LOW GAPS' },
-  gloves: { ability: 'climb', msg: 'GRIP GLOVES: HOLD UP AGAINST A WALL TO CLIMB' },
-  hook: { ability: 'grapple', msg: 'KITE HOOK: CLICK NEAR A NEON SIGN (OR F) TO SWING. SPACE LETS GO' },
+  boots: { ability: 'dash', name: 'DASH BOOTS', msg: 'DASH BOOTS: SHIFT (OR X) + A DIRECTION TO DASH. DASH UNDER LOW GAPS' },
+  gloves: { ability: 'climb', name: 'GRIP GLOVES', msg: 'GRIP GLOVES: HOLD UP AGAINST A WALL TO CLIMB' },
+  hook: { ability: 'grapple', name: 'KITE HOOK', msg: 'KITE HOOK: CLICK NEAR A NEON SIGN (OR F) TO SWING. SPACE LETS GO' },
 };
 
 // Room API handed to a room's optional hooks: { update(api, dt, events), drawDyn(api, dyn, cam), drawHud(api, hud), lights(api) }
@@ -51,11 +57,11 @@ function loadRoom(room, entry) {
   renderer.setRoom(room);
   const at = (entry && room.entries && room.entries[entry]) || room.start;
   game.player = createPlayer(at.x, at.y);
-  if (keep) game.player.abilities = keep;
+  game.player.abilities = keep || { ...START_ABILITIES };
   game.ended = false; game.particles = [];
   if (room.district && room.district !== game.district) { game.district = room.district; game.titleCard = { s: room.district, sub: room.name, t: 3.2 }; }
   else if (room.district) game.titleCard = { s: room.name, sub: '', t: 1.8, small: true };
-  audio.setRoom(game.door ? game.door.to : params.get('room') || 'market', room);
+  audio.setRoom(game.door ? game.door.to : params.get('room') || START_ROOM, room);
   if (room.hooks && room.hooks.init) room.hooks.init(api);
   game.enemies = room.enemies.map(createEnemy);
   game.pickups = room.pickups.map((p) => ({ ...p, taken: false }));
@@ -196,7 +202,11 @@ function update(dt) {
     k.taken = true; audio.pickup();
     if (k.kind === 'coins') { game.coins += k.amount || 25; game.popups.push({ x: k.x, y: k.y - 16, s: '+$' + (k.amount || 25), t: 1.2 }); audio.coin(); continue; }
     const def = PICKUPS[k.kind];
-    if (def) { p.abilities[def.ability] = true; say(def.msg, 4); }
+    if (def) {
+      p.abilities[def.ability] = true; say(def.msg, 6);
+      game.titleCard = { s: 'NEW MOVE', sub: def.name, t: 3.2 }; game.flash = 0.5;
+      game.hints = { ...game.hints }; game.used[def.ability === 'dash' ? 'dash' : def.ability] = 0;
+    }
   }
   // checkpoints
   for (const cp of room.checkpoints) if (Math.abs(p.x - cp.x) < 12 && Math.abs(p.y - cp.y) < 6) setCheckpoint(cp);
@@ -489,7 +499,7 @@ function render() {
   });
 }
 
-loadRoom(ROOMS[params.get('room') || 'market'](), params.get('entry'));
+loadRoom(ROOMS[params.get('room') || START_ROOM](), params.get('entry'));
 if (params.has('x')) {
   game.player.x = +params.get('x'); game.player.y = +(params.get('y') || game.player.y);
   snapCamera();

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+await import('./blockouts-to-js.mjs'); // docs/blockouts/*.txt -> src/game/rooms/blockouts.js
 const mods = new Map(); // abs path -> { src, deps }
 const IMPORT = /(import\s[^'"]*?from\s*|import\s*)['"](\.{1,2}\/[^'"]+)['"]/g;
 function load(abs) {

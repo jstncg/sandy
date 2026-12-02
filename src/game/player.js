@@ -245,7 +245,6 @@ export function updatePlayer(p, input, room, dt, events, cam) {
   if (!p.grounded && p.abilities.walljump) {
     for (const d of [-1, 1]) if (overlapsSolid(room, p.x + d * 1.5, p.y - 2, p.w, p.h - 4)) p.wallDir = d;
     if (p.wallDir) p.wallCoyote = T.WALL_COYOTE; else p.wallCoyote -= dt;
-    if (p.wallDir && dir === p.wallDir) p.dashes = 1;
   }
   if (p.grounded) p.stamina = T.STAMINA;
 
@@ -255,6 +254,10 @@ export function updatePlayer(p, input, room, dt, events, cam) {
       p.vy = -T.JUMP; p.coyote = 0; p.buffer = 0; p.jumping = true; events.push({ type: 'jump', x: p.x, y: p.y });
     } else if (p.coyote > 0 && p.sliding && !overlapsSolid(room, p.x, p.y, p.w, T.HIT_H)) {
       p.sliding = 0; p.h = T.HIT_H; p.vy = -T.JUMP; p.coyote = 0; p.buffer = 0; p.jumping = true;
+    } else if (p.climbing && p.wallDir && p.stamina > 0.25) {
+      // climb-jump: jump straight up the wall while climbing (costs stamina)
+      p.vy = -T.JUMP * 0.9; p.buffer = 0; p.jumping = true; p.stamina -= 0.35;
+      events.push({ type: 'jump', x: p.x, y: p.y });
     } else if (p.abilities.walljump && (p.wallDir || p.wallCoyote > 0) && !p.grounded) {
       const wd = p.wallDir || p.lastWall || 1;
       p.vx = -wd * T.WALL_JUMP_VX; p.vy = -T.WALL_JUMP_VY; p.facing = -wd;
