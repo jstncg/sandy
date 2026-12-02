@@ -26,3 +26,10 @@ finale, and sound, each followed by an independent critic. `tools/playtest.mjs` 
   `?test` mode with `__step(n)` and 7 deterministic playthroughs (pickpocket from behind, not from the front,
   spotted to caught to respawn, sneak past in shadow, puddle noise, tarp hiding, boots to slide to exit). All pass.
   Added a loot glint on robbable guards and one-time teaching lines.
+- 2026-12-02 20:25-21:15 UTC: fan-out workflow (7 agents: 4 builders, 3 critics; only 2 ran at once on the 4-core
+  container). Critics found: neon glow never painted (`L.aux[idx]` on a function; fixed in market too), missed
+  alley checkpoint, washed-out fish tank, too-dark rooftops (mean luminance 0.04 vs ref 0.095), unfair rooftop
+  lookout, safe/alarm softlock risks. Merged alley, roofs (grapple in player.js), backroom (safe, alarm, ending),
+  sound. All playthroughs pass on the merged head; full slice republished 21:35 UTC; draft PR #1.
+- Open: lookouts lack rim light in dark spots; alley climb is lenient; table enforcer in the back room is static;
+  frame times on a real GPU unmeasured.
