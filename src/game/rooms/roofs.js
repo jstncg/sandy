@@ -260,18 +260,31 @@ function laundry(L, x0, y0, x1, y1, sag, seed, opts = {}) {
   }
 }
 
-// Bedsheets hanging to the roof in the FRONT layer: a hiding spot.
+// Bedsheets hanging to the roof in the FRONT layer: a hiding spot. Two sheets pegged over a sagging line, with
+// soft vertical folds, a wet top edge and a hem that lifts in the wind, so they read as cloth, not a panel.
 function sheets(F, x0, x1, top, base) {
-  F.cable(x0 - 6, top - 2, x1 + 6, top - 2, 2, R.wire);
-  const cols = [hex('#4a4250'), hex('#3c4450')];
+  const sagAt = (x) => Math.round(Math.sin(((x - x0 + 6) / (x1 - x0 + 12)) * Math.PI) * 3);
+  F.cable(x0 - 6, top - 2, x1 + 6, top - 2, 3, R.wire);
+  const cols = [hex('#6a6276'), hex('#56606e')];
+  const mid = Math.round((x0 + x1) / 2);
   for (let x = x0; x <= x1; x++) {
-    const which = Math.floor((x - x0) / 14) % 2;
-    const bottom = base - 2 - Math.round(Math.sin((x - x0) * 0.4) * 1.5);
-    for (let y = top; y < bottom; y++) {
-      const fold = Math.floor((x - x0) / 3) % 2;
-      F.px(x, y, shade(cols[which], (fold ? 0.82 : 0.95) * (0.9 + hash2(x, y) * 0.12)));
+    const which = x < mid ? 0 : 1, lx = x - (which ? mid : x0), sw = which ? x1 - mid : mid - x0;
+    const t = top - 1 + sagAt(x);
+    // hem: lifts toward the free corner, a little ragged
+    const lift = which ? Math.round((lx / sw) * 4) : Math.round((1 - lx / sw) * 2);
+    const bottom = base - 3 - lift - (hash2(x, 7) < 0.3 ? 1 : 0);
+    for (let y = t; y < bottom; y++) {
+      // folds: a slow ripple across the sheet, deeper near the bottom
+      const fold = Math.sin(lx * 0.9 + (y - t) * 0.05) * (0.06 + 0.08 * (y - t) / (bottom - t));
+      let k = 0.92 + fold + hash2(x, y) * 0.06;
+      if (lx === 0 || lx === sw) k *= 0.75; // sheet edges
+      if (y === t) k = 1.25;               // wet top edge over the line
+      F.px(x, y, shade(cols[which], k));
     }
+    F.wet(x, t, 1, 1, 90);
   }
+  // clothes pegs
+  for (const x of [x0 + 1, mid - 2, mid + 1, x1 - 1]) F.rect(x, top - 3 + sagAt(x), 1, 3, hex('#8a7a60'));
 }
 
 function barrel(L, x, base) {
