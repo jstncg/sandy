@@ -5,8 +5,9 @@ changed, who changed it, why, what the critics found, what was reverted.
 
 ## Now
 
-Round 0 done. Moody style anchor plus 6 references locked (see `refs/LOCKED.md`). Next: research phase, then
-`docs/world.md`, then the engine.
+Round 1 in progress. Engine, Kit, stealth and the market street are playable and published (private Artifact link
+in the thread). Multi-room support landed. A workflow fans out builders for alley, rooftops + grapple, back room +
+finale, and sound, each followed by an independent critic. `tools/playtest.mjs` runs deterministic playthroughs.
 
 ## Log
 
@@ -17,3 +18,18 @@ Round 0 done. Moody style anchor plus 6 references locked (see `refs/LOCKED.md`)
 - 2026-12-02 19:48-20:01 UTC: Justin: too bright, match eddietree's mood. Aside read both posts and replies
   (`docs/look-research.md`). New anchor: 6 candidates in about 10 s; then 15 more from it in about 15 s. Bright set
   archived to `refs/archive/bright/`. PROMPT.md now states the low-key lighting rules.
+- 2026-12-02 20:05-20:20 UTC: first playable. Headless screenshots vs `refs/locked/market` and `KOWSEO`: first frame was
+  near-black with a hard cone and too many lit windows; fixes: ambient up, exposure 1.8, light falloff with a long
+  tail, softer and weaker light on back walls, haze falloff f^3, 3 lit windows, streaky reflections. Bug found:
+  `L.aux` method shadowed the aux buffer (renamed `auxBuf`). Published as a single-file bundle (`tools/build.mjs`).
+- 2026-12-02 20:20 UTC: Justin: "it looks good"; asked that every mechanic really works and is intuitive. Added
+  `?test` mode with `__step(n)` and 7 deterministic playthroughs (pickpocket from behind, not from the front,
+  spotted to caught to respawn, sneak past in shadow, puddle noise, tarp hiding, boots to slide to exit). All pass.
+  Added a loot glint on robbable guards and one-time teaching lines.
+- 2026-12-02 20:25-21:15 UTC: fan-out workflow (7 agents: 4 builders, 3 critics; only 2 ran at once on the 4-core
+  container). Critics found: neon glow never painted (`L.aux[idx]` on a function; fixed in market too), missed
+  alley checkpoint, washed-out fish tank, too-dark rooftops (mean luminance 0.04 vs ref 0.095), unfair rooftop
+  lookout, safe/alarm softlock risks. Merged alley, roofs (grapple in player.js), backroom (safe, alarm, ending),
+  sound. All playthroughs pass on the merged head; full slice republished 21:35 UTC; draft PR #1.
+- Open: lookouts lack rim light in dark spots; alley climb is lenient; table enforcer in the back room is static;
+  frame times on a real GPU unmeasured.

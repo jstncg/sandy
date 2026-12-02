@@ -52,6 +52,7 @@ function loadRoom(room, entry) {
   game.player = createPlayer(at.x, at.y);
   if (keep) game.player.abilities = keep;
   game.ended = false; game.particles = [];
+  audio.setRoom(game.door ? game.door.to : params.get('room') || 'market', room);
   if (room.hooks && room.hooks.init) room.hooks.init(api);
   game.enemies = room.enemies.map(createEnemy);
   game.pickups = room.pickups.map((p) => ({ ...p, taken: false }));
@@ -64,8 +65,8 @@ function loadRoom(room, entry) {
 // Room change: fade out, load the next room at its named entry, fade in. 'end' shows the ending.
 function goTo(to, entry) {
   if (game.state !== 'play') return;
-  if (!ROOMS[to]) { game.ended = true; say('TO BE CONTINUED', 999); return; }
   if (to === 'end') { game.ended = true; say('KIT GOT AWAY. LOOT: $' + game.coins, 999); return; }
+  if (!ROOMS[to]) { game.ended = true; say('TO BE CONTINUED', 999); return; }
   game.state = 'door'; game.doorT = 0.35; game.door = { to, entry };
 }
 
@@ -159,6 +160,7 @@ function update(dt) {
   }
 
   for (const e of game.enemies) updateEnemy(e, p, room, game.lights, dt, events, game.time);
+  audio.setChase(game.enemies.some((e) => e.state === 'chase'));
 
   // stealing
   const target = game.enemies.find((e) => e.loot > 0 && e.state !== 'chase' && !e.seeing &&
