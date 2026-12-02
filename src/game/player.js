@@ -152,7 +152,7 @@ export function updatePlayer(p, input, room, dt, events, cam) {
   const keyPressed = GR.KEYS.some((k) => input.pressed && input.pressed.has(k));
   if (keyPressed) p.mouseAimT = 0;
   p.aimTarget = null;
-  if (!p.grapple && p.abilities.grapple && room.grapplePoints) {
+  if (!p.grapple && p.abilities.grapple) {
     const mt = p.mouseAimT > 0 ? mouseTarget(p, room, mouse, cam) : null;
     p.aimTarget = p.mouseAimT > 0 ? mt : keyTarget(p, room);
     // a click anywhere hooks the sign nearest the cursor, or else the nearest sign Kit faces
