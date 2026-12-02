@@ -6,8 +6,8 @@ changed, who changed it, why, what the critics found, what was reverted.
 ## Now
 
 Full slice playable (market, alley, roofs, back room, ending). UX pass published. Detail pass (denser pixel art in
-all 4 rooms, same lighting) merged on this branch but NOT published: Justin is reviewing the before/after boards
-(`/mnt/project-files/another-game/shots/detail/*-board.png`). Publish only after his OK.
+all 4 rooms, same lighting) published 22:15 UTC after Justin approved the before/after boards
+(`/mnt/project-files/another-game/shots/detail/*-board.png`).
 
 ## Log
 
