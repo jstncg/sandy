@@ -216,6 +216,16 @@ function blockFace(L, x0, y0, x1, y1, seed, opts = {}) {
   if (opts.pipe !== false) drainPipe(L, x1 - 6, y0 + 3, y1, hex('#44484a'));
 }
 
+
+// A vertical fluorescent tube in a conduit cage on a wall: lights a shaft without looking like a sign or a hook point.
+function wallTube(L, x, y0, y1, col) {
+  L.rect(x - 2, y0 - 3, 5, y1 - y0 + 6, hex('#141418'));
+  for (let y = y0; y < y1; y++) { L.px(x, y, col); L.emit(x, y, 1, 1, (y - y0) % 23 === 11 ? 120 : 255); L.px(x - 1, y, shade(col, 0.45)); L.emit(x - 1, y, 1, 1, 90); }
+  for (let y = y0 - 2; y < y1 + 2; y += 6) { L.px(x - 2, y, D.metal); L.px(x + 2, y, D.metal); }
+  L.rect(x - 2, y0 - 4, 5, 2, D.metalDark); L.rect(x - 2, y1 + 2, 5, 2, D.metalDark);
+  L.line(x, y1 + 4, x + 3, y1 + 30, C.cable);
+}
+
 // Neon light record (one place for the three district colours).
 const NEON = {
   magenta: { tube: C.magentaTube, glow: shade(C.magenta, 0.55), l: [1.5, 0.3, 1.05] },
@@ -468,11 +478,10 @@ function buildM1(room) {
   for (let k = 0; k < 4; k++) play.cable(850, 120 + k * 40, 886, 126 + k * 40, 4, C.cable);
   fireEscape(play, 848, 888, 37 * 8, {}); // the step (one-way row 37)
   cageLamp(play, 868, 37 * 8 + 14, 10);
-  const sgW = sign(play, 862, 150, 11, 56, 31, NEON.teal.tube, NEON.teal.glow);
-  A.flick.push({ x: 866, y: 170, px: sgW[1], seed: 23 });
+  wallTube(play, 853, 140, 220, NEON.teal.tube);
   // twin roof billboard over the arcade: GOM in big magenta glyphs on a lattice frame (the district landmark)
   {
-    const bx = 790, by = 22, bw = 150, bh = 46;
+    const bx = 790, by = 6, bw = 150, bh = 44;
     for (let k = bx + 6; k < bx + bw; k += 24) { play.rect(k, by + bh, 2, 96 - by - bh, C.pole); play.line(k, by + bh + 4, k + 22, 92, shade(C.pole, 0.9)); }
     play.rect(bx - 2, by - 2, bw + 4, bh + 4, hex('#16141a')); play.rect(bx - 2, by - 2, bw + 4, 1, hex('#3a3640'));
     for (let j = 0; j < bh; j++) for (let i = 0; i < bw; i++) play.px(bx + i, by + j, shade(hex('#2a1626'), 0.8 + 0.2 * bayer(bx + i, by + j)));
@@ -552,9 +561,9 @@ function buildM1(room) {
   const lights = [
     { id: 'sign1', x: 232, y: 200, radius: 120, r: 1.5, g: 0.3, b: 1.05, haze: 0.9, flicker: 0.04 },
     { id: 'street1', x: 600, y: gy - 124, radius: 210, r: 1.7, g: 0.95, b: 0.42, haze: 0.5, cone: 0.62, dirX: 0.05, dirY: 1 },
-    { id: 'well', x: 868, y: 176, radius: 110, r: 0.22, g: 1.15, b: 1.02, haze: 0.9, flicker: 0.03 },
+    { id: 'well', x: 856, y: 180, radius: 110, r: 0.22, g: 1.15, b: 1.02, haze: 0.9, flicker: 0.03 },
     { id: 'step', x: 868, y: 312, radius: 60, r: 1.4, g: 0.95, b: 0.5, haze: 0.5 },
-    { id: 'gom', x: 865, y: 45, radius: 170, r: 1.5, g: 0.3, b: 1.05, haze: 0.8 },
+    { id: 'gom', x: 865, y: 28, radius: 170, r: 1.5, g: 0.3, b: 1.05, haze: 0.8 },
     { id: 'street2', x: 1240, y: gy - 136, radius: 200, r: 1.7, g: 0.95, b: 0.42, haze: 0.5, cone: 0.6, dirX: -0.05, dirY: 1 },
     { id: 'sign3', x: 1344, y: 170, radius: 110, r: 1.4, g: 0.28, b: 1.0, haze: 0.9, flicker: 0.1 },
     { id: 'esc', x: 120, y: 230, radius: 95, r: 1.3, g: 0.85, b: 0.5, haze: 0.6, flicker: 0.02 },
@@ -645,9 +654,8 @@ function buildM2(room) {
   A.steam.push({ x: 534, y: gy - 28, w: 20, h: 40 });
   // hall roof: corrugated edge, gutter, a rooftop vent and a water tank on top
   waterTank(play, 520, 240, 18, 13); for (const vx of [620, 760]) { play.rect(vx, 232, 8, 8, shade(C.concrete, 0.8)); play.rect(vx - 1, 231, 10, 1, D.metal); }
-  const hsg = sign(play, 680, 160, 11, 52, 213, NEON.magenta.tube, NEON.magenta.glow);
-  play.rect(684, 216, 1, 24, C.pole); play.rect(690, 216, 1, 24, C.pole);
-  A.flick.push({ x: 686, y: 180, px: hsg[2], seed: 29 });
+  const hsg = sign(play, 680, 120, 11, 52, 213, NEON.magenta.tube, NEON.magenta.glow);
+  A.flick.push({ x: 686, y: 140, px: hsg[2], seed: 29 });
 
   // ---- screen 3: the tall block (solid x 888-1048, y 40-256), the shaft, the fish shop (solid x 1096-1208, y 112-256) ----
   // ground floor under the blocks: arcade with shutters, the fish shop with its glowing tank
@@ -672,7 +680,7 @@ function buildM2(room) {
     for (let k = 0; k < 4; k++) { const ix = 1054 + k * 10; play.line(ix, sy + 2, ix, sy + 5 + (k % 2) * 2, hex('#5a5a60')); play.rect(ix - 1, sy + 6 + (k % 2) * 2, 3, 3, shade([C.fish, D.crateBlue, D.paper, C.amber][k], 0.7)); }
   }
   // a teal sign at the top of the shaft calls the route, the fish tank glows below
-  const ssg = sign(play, 1066, 150, 11, 44, 241, NEON.teal.tube, NEON.teal.glow); void ssg;
+  wallTube(play, 1093, 130, 220, NEON.teal.tube);
   // the blocks' faces
   // ---- screen 4: Hwa tower (solid from x 1544), the half-closed shutter (rows 41-46 at x 1544-1600) ----
   // the passage behind the shutter (x 1600-1752, y 328-384): dim service corridor towards the Stacks
@@ -707,6 +715,14 @@ function buildM2(room) {
   blockFace(play, 888, 40, 1048, 256, 301, { lit: [[960, 100]], step: 26 });
   blockFace(play, 1096, 112, 1208, 256, 302, { off: 4 });
   hanziBoard(play, 1104, 230, 96, 16, 233, D.boardBlue, hex('#e0f0e8'), true);
+  // the treasure spot on the fish-shop roof (x 1156, y 112): a rooftop shrine with two red paper lanterns
+  play.rect(1146, 100, 20, 12, shade(D.boardRed, 1.2)); play.rect(1144, 98, 24, 2, shade(C.wood, 1.2)); play.rect(1150, 92, 12, 6, shade(C.wood, 0.9));
+  play.rect(1142, 96, 28, 1, shade(C.wood, 1.4));
+  for (const lx of [1132, 1180]) {
+    play.rect(lx, 84, 1, 28, C.pole); play.rect(lx - 3, 84, 7, 1, C.pole);
+    for (let j = 0; j < 7; j++) { const ww = j === 0 || j === 6 ? 3 : 5; play.rect(lx - (ww >> 1), 86 + j, ww, 1, hex('#e04030')); play.emit(lx - (ww >> 1), 86 + j, ww, 1, 220); }
+    play.px(lx, 93, hex('#ffd060')); play.px(lx, 94, hex('#ffd060'));
+  }
   hanziBoard(play, 900, 230, 136, 16, 234, D.boardRed, hex('#e0c890'));
   // Hwa tower: dark granite face with a huge red vertical sign, window bands, the shutter
   for (let y = 40; y < 328; y++) for (let x = 1560; x < 1760; x++) {
@@ -714,9 +730,9 @@ function buildM2(room) {
     const band = ((y - 40) % 36) < 4;
     play.px(x, y, shade(band ? hex('#3a3840') : hex('#2a2830'), (0.85 + grime(x, y, 71) * 0.25) * (0.92 + hash2(x, y) * 0.08)));
   }
-  for (let y = 60; y < 320; y += 36) for (let x = 1600; x < 1750; x += 16) { window_(play, x, y, (x === 1696 && y === 132), 900 + x + y); }
-  const hwa = sign(play, 1574, 128, 15, 120, 251, NEON.red.tube, NEON.red.glow);
-  A.flick.push({ x: 1580, y: 200, px: hwa[3], seed: 31 });
+  for (let y = 60; y < 320; y += 36) for (let x = 1600; x < 1750; x += 16) { if (x > 1624 && x < 1662 && y < 200) continue; window_(play, x, y, (x === 1696 && y === 132), 900 + x + y); }
+  const hwa = sign(play, 1640, 70, 15, 120, 251, NEON.red.tube, NEON.red.glow);
+  A.flick.push({ x: 1646, y: 140, px: hwa[3], seed: 31 });
   // the half-closed shutter: slats from y 328 to 376, a dark gap of one tile under it, hazard edge on the bar
   for (let y = 328; y < 376; y++) for (let x = 1544; x < 1600; x++) { const ph = (y - 328) % 3; play.px(x, y, shade(ph === 0 ? shade(C.shutter, 1.18) : ph === 2 ? C.shutterDark : C.shutter, 0.85 + hash2(x, y) * 0.1)); }
   play.rect(1544, 372, 56, 4, shade(C.shutter, 0.7)); for (let x = 1544; x < 1600; x += 4) { play.px(x, 375, C.stripe); play.px(x + 1, 375, C.stripe); }
@@ -734,11 +750,12 @@ function buildM2(room) {
   const lights = [
     { id: 'bulbs', x: 260, y: 362, radius: 110, r: 1.5, g: 1.0, b: 0.55, haze: 0.8, flicker: 0.02 },
     { id: 'bulbs2', x: 100, y: 362, radius: 70, r: 1.3, g: 0.9, b: 0.5, haze: 0.6 },
-    { id: 'hallsign', x: 686, y: 186, radius: 130, r: 1.5, g: 0.3, b: 1.05, haze: 0.9, flicker: 0.04 },
+    { id: 'hallsign', x: 686, y: 146, radius: 130, r: 1.5, g: 0.3, b: 1.05, haze: 0.9, flicker: 0.04 },
     { id: 'hall', x: 650, y: 266, radius: 120, r: 0.9, g: 1.1, b: 1.0, haze: 0.4, cone: 0.7, dirX: 0, dirY: 1 },
-    { id: 'shaft', x: 1072, y: 172, radius: 120, r: 0.22, g: 1.15, b: 1.02, haze: 0.9 },
+    { id: 'shaft', x: 1088, y: 176, radius: 120, r: 0.22, g: 1.15, b: 1.02, haze: 0.9 },
+    { id: 'shrine', x: 1156, y: 92, radius: 70, r: 1.5, g: 0.45, b: 0.25, haze: 0.7, flicker: 0.03 },
     { id: 'tank', x: 1124, y: gy - 20, radius: 90, r: 0.2, g: 0.9, b: 0.85, haze: 0.6 },
-    { id: 'hwa', x: 1582, y: 188, radius: 150, r: 1.5, g: 0.35, b: 0.25, haze: 0.9, flicker: 0.06 },
+    { id: 'hwa', x: 1648, y: 130, radius: 150, r: 1.5, g: 0.35, b: 0.25, haze: 0.9, flicker: 0.06 },
     { id: 'shutter', x: 1577, y: 296, radius: 80, r: 0.9, g: 1.1, b: 1.2, haze: 0.5, cone: 0.8, dirX: 0, dirY: 1, flicker: 0.08 },
     { id: 'corridor', x: 1680, y: 346, radius: 70, r: 0.8, g: 1.1, b: 1.0, haze: 0.5 },
     { id: 'window', x: 1700, y: 140, radius: 46, r: 0.6, g: 0.4, b: 0.2, haze: 0.2 },
