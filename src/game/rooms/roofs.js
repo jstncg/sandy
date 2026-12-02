@@ -5,7 +5,7 @@
 import { TILE, W, H, rng, hash2 } from '../../engine/core.js';
 import { createLayer, hex, shade, mix, bayer } from '../../engine/painter.js';
 import { parseTiles } from '../world.js';
-import { C, neonGlyphs, acUnit } from './market.js';
+import { C, neonGlyphs, acUnit, crate } from './market.js';
 
 const TW = 220, TH = 40;
 const RW = TW * TILE, RH = TH * TILE;
@@ -18,7 +18,10 @@ const ROOFS = [
   { x0: 154, x1: 175, top: 28 }, // B4: low roof, tank, antenna
   { x0: 201, x1: 219, top: 27 }, // B5: the vent
 ];
-const VENT = { x0: 214, x1: 215, depth: 6 }; // tile columns of the open vent shaft on B5
+const VENT = { x0: 214, x1: 215, depth: 6 };
+// B3 perch (tile columns, one-way rows): two crate steps and the shack roof. Kit waits up there while the lookout
+// walks underneath; his flashlight points level-to-down, so it never finds Kit above it.
+const PERCH = [{ x0: 116, x1: 117, row: 25 }, { x0: 118, x1: 119, row: 23 }, { x0: 120, x1: 129, row: 20 }]; // tile columns of the open vent shaft on B5
 const px = (t) => t * TILE;
 const roofY = (i) => px(ROOFS[i].top);
 
@@ -36,7 +39,7 @@ const NEON = {
 };
 
 const R = {
-  face: hex('#322b38'), faceDark: hex('#1e1a23'), slab: hex('#3c3644'), lip: hex('#57505e'), roofTop: hex('#4a4352'),
+  face: hex('#3a3342'), faceDark: hex('#1e1a23'), slab: hex('#3c3644'), lip: hex('#57505e'), roofTop: hex('#4a4352'),
   metal: hex('#3e3a46'), metalDark: hex('#26232c'), rust: hex('#4e3530'), tank: hex('#3a3038'), tankBand: hex('#24202a'),
   wood: hex('#3a2e2a'), pole: hex('#2c2a32'), wire: hex('#141318'), fence: hex('#38343f'), cloth: [hex('#5a3a4a'),
     hex('#3a4a5a'), hex('#6a5a48'), hex('#4a4a52'), hex('#5a2e30'), hex('#384838')],
@@ -51,6 +54,8 @@ function tileRows() {
   for (const r of ROOFS) rect('#', r.x0, r.top, r.x1, TH - 1);
   // vent shaft on B5: open for `depth` rows, Kit drops in and the exit takes him
   rect('.', VENT.x0, ROOFS[4].top, VENT.x1, ROOFS[4].top + VENT.depth - 1);
+  // B3: crate steps up onto the shack roof, a perch above the lookout's beam
+  for (const pl of PERCH) rect('=', pl.x0, pl.row, pl.x1, pl.row);
   return g.map((r) => r.join(''));
 }
 
@@ -304,78 +309,98 @@ function ventHatch(L) {
 
 // ---------- background layers ----------
 
+// Aerial perspective, as in the ref: the rain-hazed sky behind the city is lighter than the roofs in front of it, so
+// near roofs read as dark silhouettes against it and the gaps fall away into pale fog. Far pixels are emissive (alpha
+// 250, drawn at 0.3x before the ACES tonemap), so the stored colors are the ref's on-screen values run back through
+// the tonemap and divided by 0.3. Comments give the on-screen target, sampled from refs/locked/rooftops.
+const HAZE = {
+  top: hex('#1a1924'),    // ~ (14,13,22) on screen
+  band: hex('#322c3c'),   // ~ (37,31,45): the lit rain haze behind the towers
+  fog: hex('#37323f'),    // ~ (42,38,50): the fog drop
+  tower: hex('#25232d'),  // ~ (23,22,31): distant towers, a step darker than the haze
+};
+function hazeAt(y, h) {
+  const t = y / h;
+  if (t < 0.55) return mix(HAZE.top, HAZE.band, Math.pow(t / 0.55, 1.4));
+  return mix(HAZE.band, HAZE.fog, Math.min(1, (t - 0.55) / 0.35));
+}
+
 function farLayer(w, h) {
   const L = createLayer(w, h);
   const r = rng(13);
-  // sky: near-black at the top, a little lighter toward the fog line
+  // sky: dark at the top, hazy toward the horizon (dithered in steps, not a smooth ramp)
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const t = Math.min(1, y / (h * 0.85));
-    const q = t * 3, lo = Math.floor(q), f = q - lo;
-    const tt = Math.min(1, (lo + (f > bayer(x, y) ? 1 : 0)) / 3);
-    L.px(x, y, mix(R.sky0, R.sky1, tt));
+    const yq = Math.floor(y / 6) * 6 + (bayer(x, y) < (y % 6) / 6 ? 6 : 0);
+    L.set(x, y, hazeAt(yq, h), 250);
   }
-  // distant towers: tall silhouettes, very few lit windows, red beacons on a couple
+  // distant towers: silhouettes a step darker than the haze, melting into it lower down, very few lit windows
   let x = 0;
   while (x < w) {
     const bw = r.int(24, 54), top = r.int(30, 150);
     if (r() < 0.25) { x += r.int(10, 40); continue; }
-    const c = shade(R.towerFar, 0.8 + r() * 0.3);
+    const c = shade(HAZE.tower, 0.85 + r() * 0.25);
     for (let y = top; y < h; y++) for (let i = 0; i < bw; i++) {
-      const fogT = Math.max(0, (y - 150) / (h - 150));
-      // darker crown, faint floor lines and a shaded side so towers read as forms, not flat cards
-      let k = (y - top < 30 ? 0.75 + (y - top) / 120 : 1) * (i > bw * 0.7 ? 0.8 : 1);
-      if ((y - top) % 9 === 0) k *= 0.85;
-      L.px(x + i, y, mix(shade(c, k), R.fog, Math.min(1, fogT * 1.2 + (bayer(x + i, y) - 0.5) * 0.2)));
+      const fogT = Math.max(0, (y - 110) / (h - 110));
+      let k = (i > bw * 0.7 ? 0.88 : 1);
+      if ((y - top) % 9 === 0) k *= 0.92;
+      const f = Math.min(1, fogT * 1.1 + (bayer(x + i, y) - 0.5) * 0.25);
+      L.set(x + i, y, mix(shade(c, k), hazeAt(y, h), Math.max(0, f)), 250);
     }
-    if (r() < 0.5) L.rect(x + r.int(3, bw - 10), top - 6, 6, 6, c); // roof box
+    if (r() < 0.5) { const bx = x + r.int(3, bw - 10); for (let j = 0; j < 6; j++) for (let i = 0; i < 6; i++) L.set(bx + i, top - 6 + j, c, 250); }
     for (let wy = top + 8; wy < Math.min(h - 40, top + 120); wy += 9) for (let wx = x + 4; wx < x + bw - 4; wx += 6)
-      if (r() < 0.01) { L.set(wx, wy, hex('#b07c48'), 250); L.set(wx + 1, wy, hex('#b07c48'), 250); L.set(wx, wy + 1, hex('#805a38'), 250); L.set(wx + 1, wy + 1, hex('#805a38'), 250); }
-    if (r() < 0.25) { L.rect(x + Math.floor(bw / 2), top - 16, 1, 10, c); L.set(x + Math.floor(bw / 2), top - 17, hex('#ff3040'), 250); }
+      if (r() < 0.01) { L.set(wx, wy, hex('#d09050'), 250); L.set(wx + 1, wy, hex('#d09050'), 250); L.set(wx, wy + 1, hex('#a07040'), 250); L.set(wx + 1, wy + 1, hex('#a07040'), 250); }
+    if (r() < 0.25) { for (let j = 0; j < 10; j++) L.set(x + Math.floor(bw / 2), top - 16 + j, c, 250); L.set(x + Math.floor(bw / 2), top - 17, hex('#ff3040'), 250); }
     x += bw + r.int(2, 14);
-  }
-  // fog bank: emissive dither so it glows faintly in the drop between roofs
-  for (let y = Math.floor(h * 0.62); y < h; y++) for (let x2 = 0; x2 < w; x2++) {
-    const t = (y - h * 0.62) / (h * 0.38);
-    if (bayer(x2, y) < t * 0.75) L.set(x2, y, shade(R.fog, 0.6 + t * 0.5), 250);
   }
   return L;
 }
 
+// Mid buildings: between the far towers and the near roofs in value (emissive, drawn at 0.55x; stored values are
+// worked back through the tonemap like HAZE), sinking into the fog lower down. Window glass is the one non-emissive part: dark in the rain, it catches a
+// sign's color when one hangs nearby, so the signs still read as lighting the city behind them.
+const MIDC = { body: hex('#121219'), fog: hex('#1d1a24'), glass: hex('#2e2a3a') };
 function midLayer(w, h) {
   const L = createLayer(w, h);
   const r = rng(17);
+  const E = (x, y, c) => L.set(x, y, c, 250);
   let x = 0;
   while (x < w) {
     const bw = r.int(60, 120), top = r.int(70, 170);
     if (r() < 0.2) { x += r.int(20, 50); continue; }
-    const c = shade(R.tower, 0.9 + r() * 0.3);
-    for (let y = top; y < h; y++) for (let i = 0; i < bw; i++) {
-      const fogT = Math.max(0, (y - top - 40) / (h - top));
-      L.px(x + i, y, shade(mix(c, R.midFog, Math.min(0.85, fogT * 1.4)), 0.9 + hash2(x + i, y) * 0.12));
-    }
-    // floor ledges and a window grid, almost all dark, so sign light on them reads as a building, not a card
+    const c = shade(MIDC.body, 0.9 + r() * 0.25);
+    const fogAt = (y) => Math.min(1, Math.max(0, (y - top - 30) / (h - top - 30)) * 1.25);
+    const body = (xx, y, k = 1) => {
+      const f = Math.min(1, fogAt(y) + (bayer(xx, y) - 0.5) * 0.3);
+      E(xx, y, mix(shade(c, k * (0.94 + hash2(xx, y) * 0.1)), MIDC.fog, Math.max(0, f)));
+    };
+    for (let y = top; y < h; y++) for (let i = 0; i < bw; i++) body(x + i, y, i > bw * 0.75 ? 0.85 : 1);
+    // floor ledges and a window grid: glass is lit only by the signs
     for (let wy = top + 10; wy < h - 30; wy += 16) {
-      for (let i = 0; i < bw; i++) L.px(x + i, wy - 3, shade(c, 1.35));
+      for (let i = 0; i < bw; i++) body(x + i, wy - 3, 1.3);
+      if (fogAt(wy) > 0.5) continue;
+      // sparse, low-contrast windows: at this distance the rain hides most of them (the ref shows silhouettes)
       for (let wx = x + 6; wx < x + bw - 10; wx += 13) {
-        const lit = r() < 0.008;
+        const lit = r() < 0.012, show = lit || r() < 0.35;
+        if (!show) continue;
         for (let j = 0; j < 7; j++) for (let i = 0; i < 5; i++) {
-          if (lit) L.set(wx + i, wy + j, shade(hex('#c88a50'), 0.55 + hash2(wx + i, wy + j) * 0.25), 250);
-          else L.px(wx + i, wy + j, shade(c, j === 0 ? 0.35 : 0.5));
+          if (lit) E(wx + i, wy + j, shade(hex('#d89a58'), 0.6 + hash2(wx + i, wy + j) * 0.25));
+          else if (j === 0) body(wx + i, wy + j, 0.8);
+          else L.px(wx + i, wy + j, shade(MIDC.glass, 0.8 + hash2(wx + i, wy + j) * 0.3));
         }
       }
     }
-    for (let y = top; y < h; y++) { L.px(x, y, shade(c, 1.3)); L.px(x + bw - 1, y, shade(c, 0.6)); }
+    for (let y = top; y < h; y++) { body(x, y, 1.3); body(x + bw - 1, y, 0.7); }
     // rooftop clutter: water tank on legs or an antenna
-    const k = r();
+    const k = r(), sil = (x0, y0, rw, rh, kk) => { for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) E(x0 + i, y0 + j, shade(c, kk)); };
     if (k < 0.45) {
       const tx = x + r.int(8, bw - 26);
-      L.rect(tx, top - 22, 16, 13, shade(c, 1.15));
-      for (let j = 0; j < 4; j++) L.rect(tx + j * 2, top - 24 - j, 16 - j * 4, 1, shade(c, 1.1));
-      L.rect(tx + 2, top - 9, 1, 9, c); L.rect(tx + 13, top - 9, 1, 9, c); L.rect(tx + 7, top - 9, 1, 9, c);
+      sil(tx, top - 22, 16, 13, 1.1);
+      for (let j = 0; j < 4; j++) sil(tx + j * 2, top - 24 - j, 16 - j * 4, 1, 1.05);
+      sil(tx + 2, top - 9, 1, 9, 1); sil(tx + 13, top - 9, 1, 9, 1); sil(tx + 7, top - 9, 1, 9, 1);
     } else if (k < 0.75) {
       const ax = x + r.int(10, bw - 10);
-      L.rect(ax, top - 26, 1, 26, shade(c, 1.2));
-      for (let j = 0; j < 3; j++) L.rect(ax - 6 + j * 2, top - 22 + j * 5, 13 - j * 4, 1, shade(c, 1.2));
+      sil(ax, top - 26, 1, 26, 1.15);
+      for (let j = 0; j < 3; j++) sil(ax - 6 + j * 2, top - 22 + j * 5, 13 - j * 4, 1, 1.15);
     }
     x += bw + r.int(0, 20);
   }
@@ -422,11 +447,14 @@ export function buildRoofs() {
   waterTank(play, 712, b2, 26, 22, 18);
   barrel(play, 448, b2);
   // B3: shack with a dark window, antenna, low fence, AC
-  shack(play, 960, 76, b3, 44, { window: 50, lit: false, door: 12 });
-  antenna(play, 1006, b3 - 51, 30);
+  shack(play, 960, 80, b3, b3 - px(PERCH[2].row) - 7, { window: 54, lit: false, door: 14 });
+  crate(play, px(PERCH[0].x0), px(PERCH[0].row), 16, b3 - px(PERCH[0].row));
+  crate(play, px(PERCH[1].x0), px(PERCH[1].row), 16, b3 - px(PERCH[1].row));
+  play.wet(px(PERCH[0].x0), px(PERCH[0].row), 32, 1, 120);
+  antenna(play, 1010, px(PERCH[2].row), 26);
   fence(play, 1050, 1120, b3, 14);
   acUnit(play, 1074, b3 - 10);
-  barrel(play, 930, b3);
+  barrel(play, 912, b3);
   // B4: water tank, pipes
   waterTank(play, 1300, b4, 30, 26, 24);
   pipes(play, 1250, b4, 18);
@@ -436,22 +464,27 @@ export function buildRoofs() {
   barrel(play, 1736, b5);
 
   // building faces and roof slabs (drawn last so they sit in front of scaffolds that rise from the fog)
-  const lit = [[3], [5], [2], [], [4]];
+  const lit = [[3], [5], [2], [], [1]];
   ROOFS.forEach((r, i) => building(play, r, 11 + i * 7, lit[i]));
   ventHatch(play);
 
   // front layer: bedsheets on B2 (hiding spot) and fog low in the gaps
   sheets(front, 600, 630, b2 - 36, b2);
-  for (let y = 250; y < RH; y++) for (let x = 0; x < RW; x++) {
-    const t = (y - 250) / (RH - 250);
-    if (bayer(x, y) < t * 0.55) front.px(x, y, mix(R.fog, hex('#4a3e58'), t), Math.round(40 + t * 110));
+  // The fog sits in the drops between roofs (faintly self-lit, like the ref's pale gap), not over the near walls.
+  for (let i = 0; i + 1 < ROOFS.length; i++) {
+    const gx0 = px(ROOFS[i].x1 + 1) - 4, gx1 = px(ROOFS[i + 1].x0) + 4;
+    for (let y = 236; y < RH; y++) for (let x = gx0; x < gx1; x++) {
+      const t = (y - 236) / (RH - 236), edge = Math.min(1, Math.min(x - gx0, gx1 - x) / 8);
+      if (bayer(x, y) < t * 0.7 * edge) { front.px(x, y, mix(R.fog, hex('#5a4e6c'), t), Math.round(70 + t * 120)); front.aux(x, y, 0, 24); }
+    }
   }
 
   // occluders: the roof slab (top tile row of each roof) and the vent shaft walls block light, so a lamp above a roof
   // never lights the wall below it. The building faces under the slab are walls facing the camera, not solid
   // matter between a light and Kit: a sign hanging in a gap lights them softly, as in the ref. (Stealth vision uses
   // the tile grid itself, so this changes the picture only.)
-  for (const r of ROOFS) play.occlude(px(r.x0), px(r.top), px(r.x1 - r.x0 + 1), TILE);
+  // The occluder starts 3 px under the surface so the wet roof top and its lip still catch a sign's color.
+  for (const r of ROOFS) play.occlude(px(r.x0), px(r.top) + 3, px(r.x1 - r.x0 + 1), TILE - 3);
   play.occlude(px(VENT.x0) - 2, px(ROOFS[4].top), 2, VENT.depth * TILE);
   play.occlude(px(VENT.x1 + 1), px(ROOFS[4].top), 2, VENT.depth * TILE);
 
@@ -465,14 +498,14 @@ export function buildRoofs() {
   ];
   const roofRange = (i, pad = 8) => [px(ROOFS[i].x0) + pad, px(ROOFS[i].x1 + 1) - pad];
 
-  const checkpoints = [{ x: 40, y: b1 }, { x: 1040, y: b3 }];
-  let hinted = false, chainHint = false;
+  const checkpoints = [{ x: 40, y: b1 }, { x: 1092, y: b3 }]; // the second sits past the perch, where Kit lands
+  let hinted = false, chainHint = false, perchHint = false;
 
   return {
     id: 'roofs', name: 'Rooftops',
     tw: TW, th: TH, tiles, w: RW, h: RH,
     far, mid, play, front, farP, midP,
-    ambient: [0.12, 0.105, 0.17], sky: [0.016, 0.014, 0.028],
+    ambient: [0.14, 0.125, 0.19], sky: [0.016, 0.014, 0.028],
     lights,
     grapplePoints: SIGNS.map((s) => ({ x: s.x, y: s.y, w: s.w, h: s.h })),
     hides: [{ x0: 600, x1: 630 }],
@@ -482,11 +515,13 @@ export function buildRoofs() {
     checkpoints,
     enemies: [
       { kind: 'enforcer', x: 560, y: b2, patrol: [500, 660], loot: 45, roof: roofRange(1) },
-      { kind: 'lookout', x: 884, y: b3, patrol: null, face: -1, turnEvery: 3.5, loot: 30, roof: roofRange(2) },
+      // the lookout walks B3 with his flashlight: walking west, the beam sweeps gap B; walking east, Kit can swing
+      // across behind him, climb the crates onto the shack roof and let him walk back underneath
+      { kind: 'lookout', x: 1000, y: b3, patrol: [870, 1060], face: -1, loot: 30, roof: roofRange(2) },
     ],
     pickups: [{ kind: 'hook', x: 150, y: b1 }],
     exits: [{ x0: px(VENT.x0), x1: px(VENT.x1 + 1), y0: b5 + 14, y1: b5 + VENT.depth * TILE, to: 'backroom', entry: 'vent' }],
-    splashLines: ROOFS.map((r) => [px(r.x0), px(r.x1 + 1), px(r.top)]).concat([[34, 158, b1 - 63], [690, 726, b2 - 47]]),
+    splashLines: ROOFS.map((r) => [px(r.x0), px(r.x1 + 1), px(r.top)]).concat([[34, 158, b1 - 63], [690, 726, b2 - 47], [954, 1046, px(PERCH[2].row)]]),
     drips: [[px(41) - 2, px(41), b1 + 8, RH], [px(54), px(54) + 2, b2 + 8, RH], [px(93) - 2, px(93), b2 + 8, RH],
       [px(107), px(107) + 2, b3 + 8, RH], [px(141) - 2, px(141), b3 + 8, RH], [px(176) - 2, px(176), b4 + 8, RH],
       [34, 158, b1 - 49, b1]],
@@ -508,6 +543,9 @@ export function buildRoofs() {
         // teaching lines
         if (!hinted && p.abilities.grapple && p.x > 250 && p.x < px(41) && g.msgT < 0.5) {
           hinted = true; api.say('CLICK AND HOLD ON A SIGN TO SWING. LET GO TO FLY. F WORKS TOO.', 5);
+        }
+        if (!perchHint && p.grounded && p.x > 860 && p.x < 925 && p.y > roofY(2) - 2 && g.msgT < 0.5) {
+          perchHint = true; api.say('HIS LIGHT NEVER LOOKS UP. CLIMB THE CRATES.', 4);
         }
         if (!chainHint && p.abilities.grapple && p.x > 1330 && p.x < px(176) && g.msgT < 0.5) {
           chainHint = true; api.say('LET GO, THEN GRAB THE NEXT SIGN IN THE AIR', 4);
