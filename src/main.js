@@ -3,7 +3,7 @@ import { W, H, startLoop, createInput, clamp, lerp, rng } from './engine/core.js
 import { createRenderer } from './engine/renderer.js';
 import { createLayer, drawText, textWidth, hex } from './engine/painter.js';
 import { ROOMS } from './game/rooms/index.js';
-import { createPlayer, updatePlayer, drawPlayer } from './game/player.js';
+import { createPlayer, updatePlayer, drawPlayer, reachable } from './game/player.js';
 import { createEnemy, resetEnemy, updateEnemy, drawEnemy, enemyLights, hearNoise } from './game/enemies.js';
 import { lightLevel, overlapsSolid } from './game/world.js';
 import { createAudio } from './game/audio.js';
@@ -33,13 +33,13 @@ window.__game = game;
 
 // Abilities each pickup kind grants, and the line shown when Kit picks it up.
 // The connected world starts in m1. Old slice rooms stay reachable with ?room=market etc.
-const START_ROOM = 'm1';
+const START_ROOM = 'market'; // switches to 'm1' when the Kowseo district art is integrated
 // Every move is available from the start (Justin's call, Dec 2): the world is one big parkour playground.
 const START_ABILITIES = { dash: true, walljump: true, climb: true, grapple: true };
 const PICKUPS = {
   boots: { ability: 'dash', name: 'DASH BOOTS', msg: 'DASH BOOTS: SHIFT (OR X) + A DIRECTION TO DASH. DASH UNDER LOW GAPS' },
   gloves: { ability: 'climb', name: 'GRIP GLOVES', msg: 'GRIP GLOVES: HOLD UP AGAINST A WALL TO CLIMB' },
-  hook: { ability: 'grapple', name: 'KITE HOOK', msg: 'KITE HOOK: CLICK NEAR A NEON SIGN (OR F) TO SWING. SPACE LETS GO' },
+  hook: { ability: 'grapple', name: 'KITE HOOK', msg: 'KITE HOOK: CLICK NEAR A CYAN RING (OR F) TO SWING. SPACE LETS GO' },
 };
 
 // Room API handed to a room's optional hooks: { update(api, dt, events), drawDyn(api, dyn, cam), drawHud(api, hud), lights(api) }
@@ -221,6 +221,7 @@ function update(dt) {
   for (const ev of events) {
     if (ev.type === 'noise') for (const e of game.enemies) hearNoise(e, ev.x, ev.y, ev.r);
     if (ev.type === 'jump') audio.jump();
+    if (ev.type === 'hookMiss') { game.miss = { x: ev.x, y: ev.y, t: 0.6 }; say('NO HOOK POINT IN REACH. LOOK FOR A RING.', 1.2); }
     if (ev.type === 'land') { audio.land(); if (inPuddle(ev.x)) { splash(ev.x, ev.y, 10); audio.splash(); for (const e of game.enemies) hearNoise(e, ev.x, ev.y, T.NOISE_RADIUS); } }
     if (ev.type === 'slide' || ev.type === 'dash') audio.slide();
     if (ev.type === 'alert') { audio.alert(); hint('chase', 'SPOTTED! BREAK LINE OF SIGHT OR HIDE TO LOSE THEM', 4); }
@@ -243,6 +244,7 @@ function update(dt) {
   updateParticles(dt);
   updateCamera(dt);
   if (game.msgT > 0) game.msgT -= dt;
+  if (game.miss) { game.miss.t -= dt; if (game.miss.t <= 0) game.miss = null; }
   if (game.titleCard) { game.titleCard.t -= dt; if (game.titleCard.t <= 0) game.titleCard = null; }
   input.endStep();
 }
@@ -259,7 +261,7 @@ function computePrompts(p, room) {
     out.push({ id: 'walljump', x: p.x, y: p.y - 24, keys: ['SPACE'], text: 'WALL JUMP' });
   if (p.abilities.grapple && p.aimTarget && !p.grapple && teach('grapple')) {
     const t = p.aimTarget;
-    out.push({ id: 'grapple', x: t.x + (t.w || 0) / 2, y: t.y - 16, keys: ['CLICK', 'F'], text: 'SWING' });
+    out.push({ id: 'grapple', x: t.x, y: t.y - 20, keys: ['CLICK', 'F'], text: 'SWING' });
   }
   if (p.grapple && teach('grapple')) out.push({ id: 'release', x: p.x, y: p.y - 24, keys: ['SPACE'], text: 'LET GO' });
   if (p.grounded && !p.sliding) {
@@ -443,7 +445,7 @@ const CONTROLS = [
   [['SHIFT', 'X'], 'DASH + DIRECTION (PINK DOT = READY)'],
   [['SHIFT'], 'DASH THROUGH A GUARD: SWIPE'],
   [['W'], 'HOLD ON A WALL: CLIMB'],
-  [['CLICK', 'F'], 'HOOK A NEON SIGN, SPACE LETS GO'],
+  [['CLICK', 'F'], 'HOOK A CYAN RING, SPACE LETS GO'],
   [['M'], 'MUTE'],
   [['H', 'ESC'], 'THIS SCREEN'],
 ];
@@ -491,12 +493,76 @@ function drawPickup(k) {
   for (let i = -4; i <= 4; i++) { dyn.aux(sx + i, sy - 3, 0, 120); }
 }
 
+// THE hook language: every grapple point, and nothing else in the game, wears this cyan ring with four ticks.
+// Out of reach: a dim ring. In reach: bright and pulsing. The one a click or F would hook: a double ring and a
+// dotted line from Kit's hand. District art must never draw anything that looks like this.
+const HOOK = [40, 255, 215], HOOK_DIM = [20, 120, 105];
+function drawAnchors(cam) {
+  const p = game.player, room = game.room;
+  if (!room.grapplePoints || !room.grapplePoints.length || !p.abilities.grapple) return;
+  const inReach = new Set(p.grapple ? [] : reachable(p, room));
+  const target = !p.grapple && p.aimTarget;
+  const t = game.time;
+  for (const g of room.grapplePoints) {
+    const cx = Math.round(g.x - cam.x), cy = Math.round(g.y - cam.y);
+    if (cx < -20 || cy < -20 || cx > W + 20 || cy > H + 20) continue;
+    const near = inReach.has(g), isT = target === g || (p.grapple && p.grapple.point === g);
+    const r = near ? 10 + (Math.floor(t * 4) % 2) : 10;
+    const c = near || isT ? HOOK : HOOK_DIM, e = near || isT ? 200 : 70, ink = [6, 10, 12];
+    const ring = (rad, col, em, dashed) => {
+      for (let a = 0; a < 48; a++) {
+        if (dashed && a % 3 === 2) continue;
+        const x = cx + Math.round(Math.cos(a / 48 * 6.283) * rad), y = cy + Math.round(Math.sin(a / 48 * 6.283) * rad);
+        dyn.px(x, y, col); if (em) dyn.aux(x, y, 0, em);
+      }
+    };
+    // dark rims inside and outside keep the ring readable on a bright sign and on black
+    ring(r - 1, ink, 0); ring(r + 1, ink, 0);
+    ring(r, c, e, !near && !isT);
+    for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) for (let k = r + 2; k <= r + 4; k++) {
+      dyn.px(cx + dx * k, cy + dy * k, c); dyn.aux(cx + dx * k, cy + dy * k, 0, e);
+    }
+    if (isT) {
+      ring(r - 3, HOOK, 150); ring(r - 4, ink, 0);
+      if (!p.grapple) { // preview line from Kit's hand
+        const hx = p.x - cam.x, hy = p.y - 10 - cam.y, d = Math.hypot(cx - hx, cy - hy), n = Math.floor(d / 3);
+        for (let i = 2; i < n - 2; i++) if ((i + Math.floor(t * 12)) % 3 === 0) {
+          const x = Math.round(hx + (cx - hx) * i / n), y = Math.round(hy + (cy - hy) * i / n);
+          dyn.px(x, y, HOOK); dyn.aux(x, y, 0, 160);
+        }
+      }
+    }
+  }
+}
+// A miss: a red X where Kit tried to hook.
+function drawMiss(cam) {
+  const m = game.miss, cx = Math.round(m.x - cam.x), cy = Math.round(m.y - cam.y);
+  for (let k = -3; k <= 3; k++) { hud.px(cx + k, cy + k, RED); hud.px(cx + k, cy - k, RED); }
+}
+// Way-forward chevron at the screen edge, pointing at the next exit on the main route when it is off screen.
+function drawGuide(cam) {
+  const room = game.room, p = game.player;
+  const ex = (room.exits || []).find((e) => e.digit && e.digit === room.next) || (!room.next && (room.exits || []).length === 1 ? room.exits[0] : null);
+  if (!ex || p.caught) return;
+  const tx = (ex.x0 + ex.x1) / 2 - cam.x, ty = (ex.y0 + ex.y1) / 2 - cam.y;
+  if (tx > 0 && tx < W && ty > 0 && ty < H) return;
+  const cx = W / 2, cy = H / 2, dx = tx - cx, dy = ty - cy;
+  const k = Math.min((W / 2 - 14) / Math.abs(dx || 1e-6), (H / 2 - 14) / Math.abs(dy || 1e-6));
+  const ax = Math.round(cx + dx * k), ay = Math.round(cy + dy * k), ang = Math.atan2(dy, dx);
+  const a = 0.55 + 0.45 * Math.sin(game.time * 3), col = [Math.round(235 * a), Math.round(230 * a), Math.round(225 * a)];
+  for (let i = 0; i < 6; i++) for (const s of [-1, 1]) {
+    const bx = -i, by = s * i; // a ">" pointing along +x, rotated
+    const x = ax + Math.round(bx * Math.cos(ang) - by * Math.sin(ang)), y = ay + Math.round(bx * Math.sin(ang) + by * Math.cos(ang));
+    hud.px(x, y, col);
+  }
+}
 function render() {
   if (!game.room) return;
   dyn.clear();
   const cam = { x: Math.round(game.cam.x), y: Math.round(game.cam.y) };
   for (const k of game.pickups) if (!k.taken) drawPickup(k);
   for (const e of game.enemies) drawEnemy(dyn, e, e.x - cam.x, e.y - cam.y, game.time);
+  if (game.state !== 'title') drawAnchors(cam);
   if (game.state !== 'title') drawPlayer(dyn, game.player, game.player.x - cam.x, game.player.y - cam.y, game.time);
   for (const q of game.particles) dyn.px(q.x - cam.x, q.y - cam.y, q.c, 200);
   if (game.room.hooks && game.room.hooks.drawDyn) game.room.hooks.drawDyn(api, dyn, cam);
@@ -504,6 +570,8 @@ function render() {
   if (game.state !== 'title' && game.room.hooks && game.room.hooks.drawHud) game.room.hooks.drawHud(api, hud);
   if (game.paused) drawControls(game.state === 'title' ? 'CONTROLS' : 'PAUSED: CLICK OR H TO GO ON');
   if (game.showPerf) drawPerf();
+  if (game.state !== 'title') drawGuide(cam);
+  if (game.miss) drawMiss(cam);
   drawCrosshair(game.state === 'title' ? null : game.player);
   renderer.render({
     cam, time: game.time, lights: game.lights.length ? game.lights : allLights(), dyn, hud,
