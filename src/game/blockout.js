@@ -62,7 +62,7 @@ export function bakeBlockout(text) {
       const span = [a * TILE + 10, (b + 1) * TILE - 10];
       room.enemies.push({ kind: c === 'E' ? 'enforcer' : 'lookout', x: px, y: fy, patrol: span[1] - span[0] > 24 ? span : null,
         face: 1, turnEvery: span[1] - span[0] > 24 ? 0 : 3.5, loot: c === 'E' ? 40 : 25 });
-    } else if (ABILITY_PICKUP[c]) room.pickups.push({ kind: ABILITY_PICKUP[c], x: px, y: feet(x, y) });
+    } else if (ABILITY_PICKUP[c]) room.pickups.push({ kind: 'coins', x: px, y: feet(x, y), amount: 100, big: true }); // all moves start unlocked: old ability spots hold a big bag
     else if (c === '$') room.pickups.push({ kind: 'coins', x: px, y: feet(x, y), amount: 25 });
     else if (c === 'S') room.grapplePoints.push({ x: px, y: y * TILE + TILE / 2, w: 10, h: 10 });
     else if (c === '^') room.hazards.push({ x: x * TILE, y: y * TILE + 3, w: TILE, h: TILE - 3 });
