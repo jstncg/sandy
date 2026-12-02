@@ -6,7 +6,7 @@ import { TILE, W, H, rng, hash2 } from '../../engine/core.js';
 import { createLayer, hex, shade, mix } from '../../engine/painter.js';
 import { parseTiles } from '../world.js';
 import { resetEnemy } from '../enemies.js';
-import { C, sign, acUnit as acUnitBright, crate, farLayer, midLayer } from './market.js';
+import { C, acUnit as acUnitBright, crate, farLayer, midLayer } from './market.js';
 
 const TW = 60, TH = 70, GROUND = 64;
 const RW = TW * TILE, RH = TH * TILE, GY = GROUND * TILE; // 480 x 560, alley floor at y 512
@@ -22,8 +22,8 @@ const LEDGE = [SX0, SX0 + 16, 232];      // fire-escape ledge on the left wall, 
 const A = {
   ...C,
   tealTube: hex('#9ff8ec'), tealGlow: hex('#1f8a80'), water: hex('#1a5a5e'), weed: hex('#24584a'),
-  corr: hex('#5a4038'), corrLight: hex('#7a5444'), corrDark: hex('#3a2a26'), metal: hex('#34363e'),
-  metalLight: hex('#44474f'), wall: hex('#383c46'), wallDark: hex('#202128'), back: hex('#2a2c36'),
+  corr: hex('#6a3222'), corrLight: hex('#84422a'), corrDark: hex('#361812'), metal: hex('#34363e'),
+  metalLight: hex('#44474f'), wall: hex('#34383e'), wallDark: hex('#1c1d22'), back: hex('#282a30'),
   door: hex('#262a2e'), shrine: hex('#6a1e22'), cloth1: hex('#6a3a3a'), cloth2: hex('#34466a'), cloth3: hex('#7a7466'),
   cloth4: hex('#3e5a4a'), poster: hex('#4a3e44'), bin: hex('#22302a'),
 };
@@ -58,7 +58,7 @@ function concrete(L, x0, y0, x1, y1, base, seed, bands = true) {
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
     const n = hash2(x + seed * 17, y);
     const b = bands ? (y - y0) % 34 : 9;
-    const c = b === 0 ? shade(base, 1.3) : b === 1 || b === 2 ? A.wallDark : base; // floor ledge: lit lip, shadow
+    const c = b === 0 ? shade(base, 1.12) : b === 1 ? shade(base, 0.7) : base; // floor ledge: lit lip, shadow
     L.px(x, y, shade(c, 0.82 + n * 0.22));
   }
   const r = rng(seed);
@@ -167,23 +167,23 @@ function corrugatedAwning(L, x0, x1, y) {
   }
   L.rect(x0 - 1, y - 1, x1 - x0 + 3, 1, shade(A.corrLight, 1.2));
   L.rect(x0, y + AH, x1 - x0 + 1, 1, A.corrDark);
-  L.wet(x0, y, x1 - x0 + 1, AH, 80);
+  L.wet(x0, y, x1 - x0 + 1, AH, 40);
 }
 
 function fishTank(L, x, y, w, h) {
   L.rect(x - 2, y - 2, w + 4, h + 4, hex('#2a2e34'));
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-    const c = mix(A.water, A.teal, 0.18 + 0.16 * Math.sin((i + j * 0.6) * 0.35) + (j < 2 ? 0.3 : 0));
-    L.px(x + i, y + j, c); L.aux(x + i, y + j, 0, 120 + Math.floor(hash2(x + i, y + j) * 70));
+    const c = mix(A.water, A.teal, 0.1 + 0.12 * Math.sin((i + j * 0.6) * 0.35) + (j < 3 ? 0.35 - j * 0.1 : 0));
+    L.px(x + i, y + j, c); L.aux(x + i, y + j, 0, 46 + Math.floor((1 - j / h) * 30 + hash2(x + i, y + j) * 18));
   }
   // weeds and gravel
   for (let i = 0; i < w; i += 1) {
-    if (hash2(i, 5) < 0.35) { const hh = 3 + Math.floor(hash2(i, 6) * 7); for (let j = 0; j < hh; j++) L.px(x + i, y + h - 1 - j, A.weed); }
+    if (hash2(i, 5) < 0.35) { const hh = 3 + Math.floor(hash2(i, 6) * 7); for (let j = 0; j < hh; j++) { L.px(x + i, y + h - 1 - j, A.weed); L.aux(x + i, y + h - 1 - j, 0, 20); } }
     L.px(x + i, y + h - 1, shade(A.awnCream, 0.5));
   }
   for (const [fx, fy] of [[6, 6], [16, 10], [27, 5], [34, 12], [22, 15]]) {
     if (fx + 3 >= w) continue;
-    L.rect(x + fx, y + fy, 3, 2, A.fish); L.px(x + fx - 1, y + fy, A.fish); L.aux(x + fx, y + fy, 0, 210);
+    L.rect(x + fx, y + fy, 3, 2, A.fish); L.px(x + fx - 1, y + fy, A.fish); L.emit(x + fx - 1, y + fy, 4, 2, 90);
   }
   L.rect(x, y - 1, w, 1, shade(A.teal, 1.1)); L.emit(x, y - 1, w, 1, 255); // tube light on the lid
 }
@@ -235,6 +235,27 @@ function shrine(L, x, y) {
   L.rect(x - 1, y - 4, 11, 1, shade(A.wood, 0.8));
 }
 
+// Vertical fish-shop sign: a lit teal panel with brighter tube glyphs and a tube border, like mood-teal.png.
+function tealSign(L, x, y, w, h, seed) {
+  L.rect(x - 2, y - 2, w + 4, h + 4, hex('#101317'));
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const edge = i === 0 || j === 0 || i === w - 1 || j === h - 1;
+    L.px(x + i, y + j, edge ? A.tealTube : shade(A.tealGlow, 0.8 + hash2(x + i, y + j) * 0.2));
+    L.aux(x + i, y + j, 0, edge ? 200 : 95);
+  }
+  const r = rng(seed);
+  for (let c = 0; c < Math.floor((h - 4) / 10); c++) {
+    // one invented hangul-like block per cell: a vertical, a bar, and sometimes a ring
+    const cy = y + 3 + c * 10, cx = x + 2;
+    const vx = cx + r.int(4, w - 6);
+    for (let k = 0; k < 7; k++) { L.px(vx, cy + k, A.tealTube); L.aux(vx, cy + k, 0, 255); }
+    const by = cy + r.int(1, 5);
+    for (let k = 0; k < vx - cx; k++) { L.px(cx + k, by, A.tealTube); L.aux(cx + k, by, 0, 255); }
+    if (r() < 0.5) for (const [dx, dy] of [[1, 5], [2, 5], [3, 6], [2, 7], [1, 7], [0, 6]]) { L.px(cx + dx, cy + dy, A.tealTube); L.aux(cx + dx, cy + dy, 0, 255); }
+  }
+  L.line(x + Math.floor(w / 2), y - 7, x + Math.floor(w / 2), y - 3, A.pole);
+}
+
 function farAlley(w, h) {
   // reuse the market skyline, then a faint second teal sign far away for the mood
   const L = farLayer(w, h);
@@ -259,7 +280,7 @@ export function buildAlley() {
   play.rect(200, 30, 2, MASS_BOT - 30, A.metal); play.rect(204, 40, 1, MASS_BOT - 40, A.metal); // service pipes
   for (let y = 60; y < MASS_BOT; y += 40) play.rect(199, y, 7, 2, A.wallDark);
   laundry(play, SX0, 112, SX1, 110, 4);
-  laundry(play, SX0, 232, SX1, 236, 9);
+  laundry(play, SX0, 186, SX1, 190, 9);  // above the landing, clear of the ledge
   for (let k = 0; k < 4; k++) play.cable(SX0, 52 + k * 70, SX1, 60 + k * 66, 6 + k, A.cable);
 
   // --- left building ---
@@ -296,9 +317,12 @@ export function buildAlley() {
   shrine(play, 222, NOTCH.y1);
   railing(play, 236, 286, NOTCH.y1, 9);
   grating(play, NOTCH.x0, NOTCH.x1, NOTCH.y1);
-  grating(play, LEDGE[0], LEDGE[1], LEDGE[2]); railing(play, LEDGE[0], LEDGE[1], LEDGE[2], 7);
+  // the ledge: one clean steel lip so it reads as a foothold, not a scribble
+  play.rect(LEDGE[0], LEDGE[2], LEDGE[1] - LEDGE[0], 1, hex('#6a6e78')); play.rect(LEDGE[0], LEDGE[2] + 1, LEDGE[1] - LEDGE[0], 2, A.wallDark);
+  play.wet(LEDGE[0], LEDGE[2], LEDGE[1] - LEDGE[0], 1, 70);
+  play.rect(LEDGE[1] - 1, LEDGE[2] - 7, 1, 7, A.metal); play.rect(LEDGE[0], LEDGE[2] - 7, LEDGE[1] - LEDGE[0], 1, A.metal);
   play.line(LEDGE[1] - 1, LEDGE[2] + 2, SX0 + 1, LEDGE[2] + 14, A.metal); // bracket
-  play.rect(250, 219, 1, 6, A.cable); play.rect(249, 225, 3, 2, hex('#3a3a30'));  // dead bulb on a cord
+  play.rect(250, 219, 1, 6, A.cable); play.rect(249, 225, 3, 2, hex('#c8a870')); play.emit(249, 225, 3, 2, 150); // weak bulb on a cord: just enough to rim the lookout
 
   // --- alley floor zone (back plane) ---
   concrete(play, 0, MASS_BOT, RW, GY, A.wall, 57, false); // no floor ledges here: only the stairs read as ledges
@@ -308,7 +332,7 @@ export function buildAlley() {
   // fish shop
   play.rect(20, 392, 132, 10, hex('#16171c'));                 // fascia
   for (let i = 0; i < 6; i++) play.rect(30 + i * 20, 395, 12, 3, shade(A.awnCream, 0.28)); // faded painted letters
-  sign(play, 26, 410, 11, 44, 17, A.tealTube, A.tealGlow);
+  tealSign(play, 26, 410, 12, 44, 17);
   corrugatedAwning(play, 46, 152, 430);
   backDoor(play, 50, 452, 18, GY - 452);
   fishTank(play, 76, 458, 42, 26);
@@ -351,15 +375,16 @@ export function buildAlley() {
     { id: 'teal-sign', x: 32, y: 432, radius: 150, r: 0.42, g: 1.15, b: 1.05, haze: 1.0, flicker: 0.05 },
     { id: 'tank', x: 97, y: 474, radius: 78, r: 0.18, g: 0.95, b: 0.9, haze: 0.5 },
     { id: 'door', x: 420, y: 462, radius: 72, r: 1.05, g: 0.85, b: 0.5, haze: 0.6, flicker: 0.08 },
+    { id: 'landing-bulb', x: 250, y: 228, radius: 38, r: 0.55, g: 0.44, b: 0.3, haze: 0.25, flicker: 0.25 },
     { id: 'window', x: 192, y: 140, radius: 120, r: 1.5, g: 0.95, b: 0.45, haze: 0.7 },
   ];
 
-  const landing = { x: 228, y: NOTCH.y1 }, entry = { x: 24, y: GY };
+  const landing = { x: 226, y: NOTCH.y1 }, entry = { x: 24, y: GY };
   return {
     id: 'alley', name: 'Back Alley',
     tw: TW, th: TH, tiles, w: RW, h: RH,
     far, mid, play, front, farP, midP,
-    ambient: [0.135, 0.15, 0.195], sky: [0.018, 0.028, 0.038],
+    ambient: [0.13, 0.148, 0.17], sky: [0.018, 0.028, 0.038],
     lights,
     hides: [],
     puddles: [[56, 116], [300, 352], [392, 420]],
