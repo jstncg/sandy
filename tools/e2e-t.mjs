@@ -267,6 +267,43 @@ await run('t3 jade hall: tables -> cabinet climb -> envelope -> hatch (exit 2 ->
   return { pass: p.room === 't4' && took && p.state !== 'caught', detail: { envelope: took } };
 });
 
+// t4 Chute Escape: the alarm is on. Down the laundry floors back and forth: dash-jump the live wires, ground-dash
+// under the fallen shutter, swipe or outrun the guards, and out the street door at the bottom (exit 2 -> the end).
+await run('t4 chute escape: wires -> shutter -> slabs -> street (exit 2 -> end)', 't4', '1', async (S) => {
+  // slide-jump: ground-dash at the takeoff, jump as the slide ends (the dash is back), dash again on the way down
+  const dashJump = async (key, takeoff, label) => {
+    await S.down(key); await until(S, (q) => (key === 'ArrowRight' ? q.x >= takeoff : q.x <= takeoff), 300);
+    await S.tap('ShiftLeft', 1); await S.fast(9); await S.down('Space');
+    await until(S, (q) => q.vy > 120, 60); await S.tap('ShiftLeft', 2);
+    await until(S, (q) => { if (VERBOSE > 1) console.log('      dj', q.x, q.y, q.vx, q.vy, q.gr, q.state); return q.gr && q.vy >= 0; }, 120);
+    await S.up('Space'); await S.up(key); return note(S, label);
+  };
+  const drop = async (key, x, label) => { const p = await sneakPast(S, x, 600); await until(S, (q) => q.gr, 200); return note(S, label); };
+  let p = await until(S, (q) => q.gr, 120); await note(S, 'arrive'); await S.react();
+  // slab 1: east past the guard, over the wires (x 320-448)
+  p = await sneakPast(S, 220); p = await dashJump('ArrowRight', 262, 'over wires 1');
+  if (p.x < 452 || p.y !== 336) return { pass: false, detail: { stuck: 'wires 1', at: [p.x, p.y] } };
+  p = await drop('ArrowRight', 720, 'slab 2'); await S.react();
+  // slab 2: west over the wires (x 400-488)
+  p = await sneakPast(S, 590); p = await dashJump('ArrowLeft', 546, 'over wires 2');
+  if (p.x > 396 || p.y !== 528) return { pass: false, detail: { stuck: 'wires 2', at: [p.x, p.y] } };
+  p = await drop('ArrowLeft', 80, 'slab 3'); await S.react();
+  // slab 3: east, ground-dash under the fallen shutter's gap (x 240-328), past the lookout
+  await S.down('ArrowRight'); await until(S, (q) => q.x >= 222, 300); await S.tap('ShiftLeft', 2);
+  p = await until(S, (q) => q.x >= 336, 120); await S.up('ArrowRight'); // ducked under the gap Kit keeps crawling
+  p = await note(S, 'under shutter');
+  if (p.x < 332) return { pass: false, detail: { stuck: 'shutter', at: [p.x, p.y] } };
+  p = await drop('ArrowRight', 720, 'slab 4'); await S.react();
+  // slab 4: west past the enforcer, drop to the street floor
+  p = await drop('ArrowLeft', 80, 'floor'); await S.react();
+  // floor: east, dash-jump the wires (x 240-344), out the street door (x 640-704)
+  p = await sneakPast(S, 140); p = await dashJump('ArrowRight', 182, 'over wires 3');
+  if (p.x < 348) return { pass: false, detail: { stuck: 'wires 3', at: [p.x, p.y] } };
+  p = await sneakPast(S, 672, 600); await until(S, (q) => q.ended || q.room !== 't4', 300);
+  p = await note(S, 'after exit');
+  return { pass: p.ended && p.state !== 'caught', detail: { ended: p.ended, state: p.state } };
+});
+
 console.log(`\n${results.filter((r) => r.pass).length}/${results.length} passed`);
 await browser.close(); server.close();
 process.exit(results.every((r) => r.pass) ? 0 : 1);
