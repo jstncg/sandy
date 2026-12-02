@@ -357,10 +357,23 @@ function commonDyn(room, api, dyn, cam, A) {
 
 // Finish a room: assign layers, lights, hooks.
 function finish(room, layers, lights, A, extra = {}) {
+  // Lights are culled to the ones that can reach the screen (every light costs a shadowed pass per pixel). Same flicker
+  // rule as main.js allLights().
+  const cull = (api) => {
+    const g = api.game, cx = g.cam.x, cy = g.cam.y, out = [];
+    for (const l of lights) {
+      const m = l.radius + 16;
+      if (l.x < cx - m || l.x > cx + W + m || l.y < cy - m || l.y > cy + H + m) continue;
+      let k = 1;
+      if (l.flicker) { const n = Math.sin(g.time * 31 + l.x) * Math.sin(g.time * 7.3 + l.y); if (n > 1 - l.flicker * 6) k = 0.25; }
+      out.push(k === 1 ? l : { ...l, r: l.r * k, g: l.g * k, b: l.b * k });
+    }
+    return out;
+  };
   Object.assign(room, layers, {
-    ambient: extra.ambient || [0.13, 0.115, 0.18], sky: extra.sky || [0.02, 0.018, 0.034], indoor: !!extra.indoor, lights,
-    hides: extra.hides || room.hides, drips: extra.drips || room.drips,
-    hooks: { ...(room.hooks || {}), drawDyn: (api, dyn, cam) => commonDyn(room, api, dyn, cam, A) },
+    ambient: extra.ambient || [0.13, 0.115, 0.18], sky: extra.sky || [0.02, 0.018, 0.034], indoor: !!extra.indoor, lights: [],
+    allLights: lights, hides: extra.hides || room.hides, drips: extra.drips || room.drips,
+    hooks: { ...(room.hooks || {}), lights: cull, drawDyn: (api, dyn, cam) => commonDyn(room, api, dyn, cam, A) },
   });
   if (extra.splash) room.splashLines.push(...extra.splash);
   return room;
