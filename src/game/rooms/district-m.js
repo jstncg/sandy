@@ -226,6 +226,25 @@ function wallTube(L, x, y0, y1, col) {
   L.line(x, y1 + 4, x + 3, y1 + 30, C.cable);
 }
 
+// A caged bulkhead lamp bolted to a wall (a box, not a line, so it never reads as a live wire).
+function bulkhead(L, x, y, col = hex('#c8fff4')) {
+  L.rect(x - 4, y - 3, 9, 7, hex('#1a1c20')); L.rect(x - 4, y - 3, 9, 1, D.metal);
+  L.rect(x - 3, y - 2, 7, 5, col); L.emit(x - 3, y - 2, 7, 5, 230);
+  for (const i of [-1, 1]) L.rect(x + i * 2, y - 2, 1, 5, hex('#2a3034'));
+  L.rect(x - 3, y, 7, 1, hex('#2a3034'));
+  L.line(x, y + 4, x, y + 12, C.cable);
+}
+
+// A wall face you can wall-jump on: a lit wet edge with scuff marks where shoes kick off, so the wall reads as a wall.
+function kickWall(L, x, y0, y1, side) { // side: +1 the face looks right (wall is to the left), -1 looks left
+  const e = side > 0 ? x - 1 : x, i2 = side > 0 ? x - 2 : x + 1;
+  for (let y = y0; y < y1; y++) {
+    L.px(e, y, shade(hex('#8a8896'), 0.9 + 0.2 * hash2(e, y >> 1))); L.px(i2, y, shade(hex('#5a5866'), 0.9));
+    L.wet(e, y, 1, 1, 120);
+    if (y % 9 === 4) { L.px(i2 - side, y, hex('#26242c')); L.px(i2 - side * 2, y + 1, hex('#26242c')); }
+  }
+}
+
 // Neon light record (one place for the three district colours).
 const NEON = {
   magenta: { tube: C.magentaTube, glow: shade(C.magenta, 0.55), l: [1.5, 0.3, 1.05] },
@@ -274,14 +293,22 @@ function commonDyn(room, api, dyn, cam, A) {
     if (sx < 0 || sy < 0 || sx >= W || sy >= H || dyn.getA(sx, sy) > 0) return;
     dyn.set(sx, sy, c, a); if (e >= 0) dyn.aux(sx, sy, 0, e);
   };
-  // live wires: dark sagging cable with crawling sparks and a hot glow when it arcs
+  // live wires: the one look reserved for "this kills you": a white-hot electric blue core that never goes dark,
+  // a violet halo, crawling arcs that jump up off the cable and bright sparks. Nothing else in the district uses it.
   for (const z of room.hazards) {
     if (!vis(z.x, z.y)) continue;
     for (let i = 0; i < z.w; i++) {
       const wx = z.x + i, wy = z.y + 1 + Math.round(Math.sin(wx * 0.45 + t * 2) * 0.8);
-      put(wx, wy, [26, 24, 30]);
+      const hum = 0.7 + 0.3 * Math.sin(t * 40 + wx * 0.9);
+      put(wx, wy, [170 * hum + 60, 210 * hum + 40, 255], 255, 255);
+      put(wx, wy + 1, [90, 110, 220], 220, 160);
+      put(wx, wy - 1, [120, 90, 230], 150, Math.floor(120 * hum));
       const s = hash2(wx, Math.floor(t * 18));
-      if (s > 0.84) { put(wx, wy - 1, [255, 244, 160], 255, 255); if (s > 0.95) { put(wx, wy - 2, [190, 220, 255], 255, 255); put(wx + 1, wy - 3, [150, 190, 255], 200, 200); } }
+      if (s > 0.8) {
+        const hgt = 2 + Math.floor(hash2(wx, Math.floor(t * 18) + 7) * 6);
+        let ax = wx;
+        for (let j = 1; j <= hgt; j++) { ax += hash2(wx + j, Math.floor(t * 30)) < 0.5 ? -1 : 1; put(ax, wy - j, j === hgt ? [255, 250, 200] : [200, 230, 255], 255, 255); }
+      }
     }
   }
   // ability doors: closed until Kit has the ability
@@ -359,6 +386,10 @@ function commonDyn(room, api, dyn, cam, A) {
 function finish(room, layers, lights, A, extra = {}) {
   // Lights are culled to the ones that can reach the screen (every light costs a shadowed pass per pixel). Same flicker
   // rule as main.js allLights().
+  // one buzzing electric light over each run of live wire, so the danger lights itself
+  const runs = [];
+  for (const z of room.hazards) { const r = runs[runs.length - 1]; if (r && Math.abs(r.y - z.y) < 1 && z.x <= r.x1 + 1) r.x1 = z.x + z.w; else runs.push({ x0: z.x, x1: z.x + z.w, y: z.y }); }
+  for (const r of runs) lights.push({ id: 'wire', x: (r.x0 + r.x1) / 2, y: r.y - 6, radius: 40 + (r.x1 - r.x0) * 0.6, r: 0.7, g: 0.9, b: 1.6, haze: 1.0, flicker: 0.25 });
   const cull = (api) => {
     const g = api.game, cx = g.cam.x, cy = g.cam.y, out = [];
     for (const l of lights) {
@@ -491,7 +522,7 @@ function buildM1(room) {
   for (let k = 0; k < 4; k++) play.cable(850, 120 + k * 40, 886, 126 + k * 40, 4, C.cable);
   fireEscape(play, 848, 888, 37 * 8, {}); // the step (one-way row 37)
   cageLamp(play, 868, 37 * 8 + 14, 10);
-  wallTube(play, 853, 140, 220, NEON.teal.tube);
+  bulkhead(play, 856, 150); bulkhead(play, 880, 226);
   // twin roof billboard over the arcade: GOM in big magenta glyphs on a lattice frame (the district landmark)
   {
     const bx = 790, by = 6, bw = 150, bh = 44;
@@ -536,6 +567,7 @@ function buildM1(room) {
   for (let y = 200; y < gy; y++) { play.rect(1424, y, 8, 1, shade(D.concrete, 0.6 + hash2(1, y) * 0.05)); }
   play.rect(1408, 196, 24, 4, shade(C.concrete, 1.1));
   hanziBoard(play, 1390, 180, 40, 12, 99, D.boardRed, hex('#e0c890'), true);
+  cageLamp(play, 1418, 292, 90); for (let y = 290; y < gy; y++) { play.px(1432, y, hex('#d8b070')); play.emit(1432, y, 1, 1, 120); } // lit gateway edge
 
   // ground: street with curb and wet asphalt (rows 41-44), the drain shaft under the grate
   streetGround(play, 8, 66 * 8, gy, h);
@@ -563,6 +595,7 @@ function buildM1(room) {
   blockFace(play, 888, 96, 968, 272, 911, { off: 6 });
   hanziBoard(play, 774, 238, 66, 14, 81, D.boardRed, hex('#e0c890'), true);
   hanziBoard(play, 894, 240, 66, 12, 82, D.boardBlue, D.ink);
+  kickWall(play, 848, 96, 272, 1); kickWall(play, 888, 96, 272, -1);
   slatCrate(play, 192, 38 * 8, 24, 8, 3, true); slatCrate(play, 192, 39 * 8, 24, 8, 5); slatCrate(play, 192, 40 * 8, 24, 8, 7);
   for (const [a, b] of [[768, 848], [888, 968]]) { play.rect(a, 96, b - a, 1, hex('#8a8690')); play.rect(a, 97, b - a, 1, hex('#5a5662')); play.wet(a, 96, b - a, 2, 110); }
   play.rect(192, 304, 24, 1, shade(C.crate, 1.8)); play.wet(192, 304, 24, 1, 110);
@@ -574,11 +607,12 @@ function buildM1(room) {
   const lights = [
     { id: 'sign1', x: 232, y: 200, radius: 120, r: 1.5, g: 0.3, b: 1.05, haze: 0.9, flicker: 0.04 },
     { id: 'street1', x: 600, y: gy - 124, radius: 210, r: 1.7, g: 0.95, b: 0.42, haze: 0.5, cone: 0.62, dirX: 0.05, dirY: 1 },
-    { id: 'well', x: 856, y: 180, radius: 110, r: 0.22, g: 1.15, b: 1.02, haze: 0.9, flicker: 0.03 },
+    { id: 'well', x: 860, y: 160, radius: 130, r: 0.22, g: 1.15, b: 1.02, haze: 0.9, flicker: 0.03 },
     { id: 'step', x: 868, y: 312, radius: 60, r: 1.4, g: 0.95, b: 0.5, haze: 0.5 },
     { id: 'gom', x: 865, y: 28, radius: 170, r: 1.5, g: 0.3, b: 1.05, haze: 0.8 },
     { id: 'street2', x: 1240, y: gy - 136, radius: 200, r: 1.7, g: 0.95, b: 0.42, haze: 0.5, cone: 0.6, dirX: -0.05, dirY: 1 },
     { id: 'sign3', x: 1344, y: 170, radius: 110, r: 1.4, g: 0.28, b: 1.0, haze: 0.9, flicker: 0.1 },
+    { id: 'gate', x: 1418, y: 296, radius: 90, r: 1.5, g: 1.0, b: 0.6, haze: 0.7 },
     { id: 'esc', x: 120, y: 230, radius: 95, r: 1.3, g: 0.85, b: 0.5, haze: 0.6, flicker: 0.02 },
     { id: 'window', x: 70, y: 110, radius: 46, r: 0.6, g: 0.4, b: 0.2, haze: 0.2 },
   ];
@@ -693,7 +727,7 @@ function buildM2(room) {
     for (let k = 0; k < 4; k++) { const ix = 1054 + k * 10; play.line(ix, sy + 2, ix, sy + 5 + (k % 2) * 2, hex('#5a5a60')); play.rect(ix - 1, sy + 6 + (k % 2) * 2, 3, 3, shade([C.fish, D.crateBlue, D.paper, C.amber][k], 0.7)); }
   }
   // a teal sign at the top of the shaft calls the route, the fish tank glows below
-  wallTube(play, 1093, 130, 220, NEON.teal.tube);
+  bulkhead(play, 1052, 132); bulkhead(play, 1090, 206);
   // the blocks' faces
   // ---- screen 4: Hwa tower (solid from x 1544), the half-closed shutter (rows 41-46 at x 1544-1600) ----
   // the passage behind the shutter (x 1600-1752, y 328-384): dim service corridor towards the Stacks
@@ -727,6 +761,7 @@ function buildM2(room) {
   // tall block face, fish-shop face, Hwa tower face
   blockFace(play, 888, 40, 1048, 256, 301, { lit: [[960, 100]], step: 26 });
   blockFace(play, 1096, 112, 1208, 256, 302, { off: 4 });
+  kickWall(play, 1048, 40, 256, 1); kickWall(play, 1096, 112, 256, -1);
   hanziBoard(play, 1104, 230, 96, 16, 233, D.boardBlue, hex('#e0f0e8'), true);
   // the treasure spot on the fish-shop roof (x 1156, y 112): a rooftop shrine with two red paper lanterns
   play.rect(1146, 100, 20, 12, shade(D.boardRed, 1.2)); play.rect(1144, 98, 24, 2, shade(C.wood, 1.2)); play.rect(1150, 92, 12, 6, shade(C.wood, 0.9));
@@ -765,7 +800,7 @@ function buildM2(room) {
     { id: 'bulbs2', x: 100, y: 362, radius: 70, r: 1.3, g: 0.9, b: 0.5, haze: 0.6 },
     { id: 'hallsign', x: 686, y: 146, radius: 130, r: 1.5, g: 0.3, b: 1.05, haze: 0.9, flicker: 0.04 },
     { id: 'hall', x: 650, y: 266, radius: 120, r: 0.9, g: 1.1, b: 1.0, haze: 0.4, cone: 0.7, dirX: 0, dirY: 1 },
-    { id: 'shaft', x: 1088, y: 176, radius: 120, r: 0.22, g: 1.15, b: 1.02, haze: 0.9 },
+    { id: 'shaft', x: 1070, y: 150, radius: 140, r: 0.22, g: 1.15, b: 1.02, haze: 0.9 },
     { id: 'shrine', x: 1156, y: 92, radius: 70, r: 1.5, g: 0.45, b: 0.25, haze: 0.7, flicker: 0.03 },
     { id: 'tank', x: 1124, y: gy - 20, radius: 90, r: 0.2, g: 0.9, b: 0.85, haze: 0.6 },
     { id: 'hwa', x: 1648, y: 130, radius: 150, r: 1.5, g: 0.35, b: 0.25, haze: 0.9, flicker: 0.06 },
@@ -814,7 +849,6 @@ function buildM3(room) {
     A.gush.push({ x: ox, y: 247, len: gy - 247 });
   }
   // rungs and stencils
-  for (const lx of [340, 1060, 1500]) for (let y = 150; y < gy; y += 6) play.rect(lx, y, 8, 1, shade(D.metal, 0.9));
   const stencil = (x, y, s) => { drawStencil(play, x, y, s); };
   stencil(620, 196, 'M3'); stencil(1580, 196, 'S1'); stencil(110, 200, 'M1');
   scribble(play, 700, 232, 40, 2, hex('#6a4a7a'), 3, 160); scribble(play, 1450, 230, 50, 2, hex('#4a6a7a'), 5, 160);
@@ -926,6 +960,12 @@ function buildM3(room) {
     for (let k = 0; k < 6; k++) streak(play, a + 3 + k * 6, 180 + (k % 3) * 20, 40, 120, C.rust);
   }
 
+  kickWall(play, 16, 8, 140, 1); kickWall(play, 64, 8, 140, -1); kickWall(play, 1856, 8, 140, 1); kickWall(play, 1904, 8, 140, -1);
+  // painted dash-jump chevrons before each trench (the dash colour), so "this one needs more than a jump" reads
+  for (const tx of [356, 1070]) for (let k = 0; k < 3; k++) for (let j = 0; j < 7; j++) {
+    const xx = tx + k * 8 + (j < 4 ? j : 6 - j), yy = 236 + j;
+    for (const dx of [0, 1]) { play.px(xx + dx, yy, hex('#ff5ac8')); play.emit(xx + dx, yy, 1, 1, 150); }
+  }
   front.cable(300, 150, 560, 154, 10, hex('#0a0a0c')); front.cable(1250, 150, 1500, 152, 12, hex('#0a0a0c'));
   const lights = [
     { id: 'grate', x: 40, y: 4, radius: 220, r: 1.5, g: 0.95, b: 0.5, haze: 0.8, cone: 0.35, dirX: 0.05, dirY: 1 },
