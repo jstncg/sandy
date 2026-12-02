@@ -41,3 +41,10 @@ all 4 rooms, same lighting) published 22:15 UTC after Justin approved the before
   here via workflow; roofs and back room in two parallel threads (separate containers). Indoor rain fixed (uRain).
   All suites pass on merged head 84eb2db; dist 379 KB. Slow: boards were sent late, after Justin asked. Lesson:
   send each room's board the moment it is ready.
+- 2026-12-02 22:48-00:10 UTC: Skyline district (k1 Tank Roofs, k2 Sign Forest, k3 Crane Yard) art on `district/k`,
+  only `src/game/rooms/district-k.js` plus `tools/e2e-k.mjs` and `tools/shots-k.mjs`. Boards:
+  `/mnt/project-files/another-game/shots/district-k/k1..k3-board.png`. Real-key e2e 4/4 (k1 to k2, k2 to k3, k3 to
+  t1 and s4, never caught, no `?all`). Found the side-exit strip bug (3 px strip vs edge-clamped Kit) and the
+  climb-jump-with-Up bug; both fixed upstream in ae0be3f. Non-hook neon is flush on walls; main exits have lit
+  doorways. Slow: the e2e route took the most time (stamina, rope pumping); helpers in e2e-k.mjs (climbUp with
+  climb-jumps, swingTo that pumps with the swing) are reusable by other districts.
