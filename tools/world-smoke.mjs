@@ -30,5 +30,27 @@ for (const id of ids) {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${id}  ${JSON.stringify({ ...info, errors })}`);
   await page.close();
 }
+// every entry of every room: arrive there, stand 1 s; must be on ground, not inside a wall, not bounced to another room, not dead
+for (const id of ids) {
+  const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+  const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(base + `?play&test&all&room=${id}`);
+  await page.waitForFunction(() => window.__step && window.__game && window.__game.room);
+  const entries = await page.evaluate(() => Object.keys(__game.room.entries));
+  for (const en of entries) {
+    await page.goto(base + `?play&test&all&room=${id}&entry=${en}`);
+    await page.waitForFunction(() => window.__step && window.__game && window.__game.room);
+    const r = await page.evaluate(async () => {
+      const W = await import('/src/game/world.js');
+      __game.enemies.length = 0; window.__step(60);
+      const p = __game.player;
+      return { room: __game.room.id, grounded: p.grounded, inWall: W.overlapsSolid(__game.room, p.x, p.y - 1, p.w, p.h - 2), state: __game.state, deaths: __game.deaths || 0, x: Math.round(p.x), y: Math.round(p.y) };
+    });
+    const ok = r.room === id && r.grounded && !r.inWall && r.state === 'play' && !r.deaths && !errors.length;
+    if (!ok) fails++;
+    console.log(`${ok ? 'PASS' : 'FAIL'}  arrive ${id}:${en}  ${JSON.stringify(r)}`);
+  }
+  await page.close();
+}
 await browser.close(); server.close();
 process.exit(fails ? 1 : 0);
