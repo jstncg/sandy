@@ -1010,9 +1010,11 @@ function dressT3(room) {
   for (const [i, j] of [[0, 0], [4, -3], [8, -5], [10, -2], [8, 2], [4, 4], [12, 3], [16, 4], [6, -8], [2, -9]]) { play.rect(hx + i, hy + j, 2, 2, P.jadeTube); play.emit(hx + i, hy + j, 2, 2, 255); }
   play.line(hx + 14, hy + 4, hx + 26, hy + 12, P.jade); play.line(hx + 14, hy, hx + 28, hy - 6, P.jade);
   for (const g of sg) {
-    for (let j = -8; j <= 8; j++) for (let i = -8; i <= 8; i++) { const d = Math.hypot(i, j); if (d < 8) { play.px(g.x + i, g.y + j, d > 6.5 ? P.jadeTube : shade(P.jadeGlow, 1.2 + (d < 3 ? 0.6 : 0))); play.aux(g.x + i, g.y + j, 0, d > 6.5 ? 255 : 90); } }
+    // a square jade hook plate the dragon carries: dark steel frame, glowing panel, one character
+    play.rect(g.x - 9, g.y - 9, 19, 19, hex('#16141a')); play.rect(g.x - 9, g.y - 9, 19, 1, P.steelL);
+    for (let j = -7; j <= 7; j++) for (let i = -7; i <= 7; i++) { const edge = Math.abs(i) === 7 || Math.abs(j) === 7; play.px(g.x + i, g.y + j, edge ? shade(P.jadeGlow, 1.8) : shade(P.jadeGlow, 0.9 + 0.2 * bayer(i, j))); play.aux(g.x + i, g.y + j, 0, edge ? 150 : 70); }
     hanzi((qx, qy) => { play.px(qx, qy, P.jadeTube); play.aux(qx, qy, 0, 255); }, g.x - 3, g.y - 3, g.x);
-    play.line(g.x, g.y - 9, g.x, CEIL + 3, P.cable);
+    play.line(g.x - 6, g.y - 10, g.x - 6, CEIL + 3, P.steelD); play.line(g.x + 6, g.y - 10, g.x + 6, CEIL + 3, P.steelD);
     g.w = 18; g.h = 18;
     lights.push({ x: g.x, y: g.y, radius: 120, ...rgb(LIGHT.jade, 0.95), haze: 0.9 });
   }
