@@ -52,5 +52,39 @@ for (const id of ids) {
   }
   await page.close();
 }
+// every exit can be reached with real movement: stand just inside it, then move into it (run, or jump/dash up, or drop)
+for (const id of ids) {
+  const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+  await page.goto(base + `?play&test&room=${id}`);
+  await page.waitForFunction(() => window.__step && window.__game && window.__game.room);
+  const exits = await page.evaluate(() => __game.room.exits.map((e) => ({ ...e })));
+  for (const ex of exits) {
+    await page.goto(base + `?play&test&room=${id}`);
+    await page.waitForFunction(() => window.__step && window.__game && window.__game.room);
+    const r = await page.evaluate(async ({ ex, id }) => {
+      const g = __game, p = g.player; g.enemies.length = 0;
+      // start where Kit arrives through this exit (a valid standing spot next to it), then move into it
+      const en = g.room.entries[ex.digit]; p.x = en.x; p.y = en.y;
+      g.arrivedVia = null;
+      const key = ex.edge === 'right' ? 'ArrowRight' : ex.edge === 'left' ? 'ArrowLeft' : null;
+      const ev = (t, code) => window.dispatchEvent(new KeyboardEvent(t, { code }));
+      if (key) ev('keydown', key);
+      for (let i = 0; i < 240 && g.state === 'play' && g.room.id === id; i++) {
+        if (ex.edge === 'top' && i % 40 === 0) { ev('keydown', 'Space'); ev('keydown', 'ArrowUp'); }
+        if (ex.edge === 'top' && i % 40 === 12) { ev('keydown', 'ShiftLeft'); }
+        if (ex.edge === 'top' && i % 40 === 20) { ev('keyup', 'Space'); ev('keyup', 'ShiftLeft'); }
+        window.__step(1);
+      }
+      if (key) ev('keyup', key);
+      return { state: g.state, to: g.door && g.door.to, room: g.room.id, x: Math.round(p.x), y: Math.round(p.y) };
+    }, { ex, id });
+    const ok = r.state === 'door' || r.room !== id || (ex.to === 'end' && r.state === 'play' && r.to === undefined && false);
+    const ended = ex.to === 'end' && (await page.evaluate(() => __game.ended));
+    const pass = ok || ended;
+    if (!pass) fails++;
+    console.log(`${pass ? 'PASS' : 'FAIL'}  exit ${id}:${ex.digit} (${ex.edge}) -> ${ex.to}  ${JSON.stringify(r)}`);
+  }
+  await page.close();
+}
 await browser.close(); server.close();
 process.exit(fails ? 1 : 0);
