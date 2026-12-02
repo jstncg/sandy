@@ -34,10 +34,8 @@ window.__game = game;
 // Abilities each pickup kind grants, and the line shown when Kit picks it up.
 // The connected world starts in m1. Old slice rooms stay reachable with ?room=market etc.
 const START_ROOM = 'm1';
-// Moves Kit starts with. ?all unlocks every move (playground). In the old slice rooms everything is unlocked.
-const START_ABILITIES = params.has('all') || ['market', 'alley', 'roofs', 'backroom'].includes(params.get('room'))
-  ? { dash: true, walljump: true, climb: true, grapple: true }
-  : { dash: false, walljump: true, climb: false, grapple: false };
+// Every move is available from the start (Justin's call, Dec 2): the world is one big parkour playground.
+const START_ABILITIES = { dash: true, walljump: true, climb: true, grapple: true };
 const PICKUPS = {
   boots: { ability: 'dash', name: 'DASH BOOTS', msg: 'DASH BOOTS: SHIFT (OR X) + A DIRECTION TO DASH. DASH UNDER LOW GAPS' },
   gloves: { ability: 'climb', name: 'GRIP GLOVES', msg: 'GRIP GLOVES: HOLD UP AGAINST A WALL TO CLIMB' },
