@@ -26,8 +26,9 @@ const logs = [];
 page.on('console', (m) => logs.push(`[${m.type()}] ${m.text()}`));
 page.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`));
 await page.goto(`http://localhost:${port}/${query}`);
-await page.click('canvas').catch(() => {});
+
 for (const s of steps) {
+  if (s.click) await page.click('canvas');
   if (s.wait) await page.waitForTimeout(s.wait);
   if (s.down) await page.keyboard.down(s.down);
   if (s.up) await page.keyboard.up(s.up);

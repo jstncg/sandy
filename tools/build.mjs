@@ -1,0 +1,56 @@
+// Dev tool: bundle src/ into one self-contained dist/index.html (no runtime libraries).
+// Each ES module is inlined as text; at load time a tiny loader turns them into blob: modules in dependency order.
+import fs from 'node:fs';
+import path from 'node:path';
+
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const mods = new Map(); // abs path -> { src, deps }
+const IMPORT = /(import\s[^'"]*?from\s*|import\s*)['"](\.{1,2}\/[^'"]+)['"]/g;
+function load(abs) {
+  if (mods.has(abs)) return;
+  const src = fs.readFileSync(abs, 'utf8');
+  const deps = [];
+  const rewritten = src.replace(IMPORT, (m, pre, spec) => {
+    const dep = path.resolve(path.dirname(abs), spec);
+    deps.push(dep);
+    return `${pre}"@@${path.relative(root, dep)}@@"`;
+  });
+  mods.set(abs, { src: rewritten, deps });
+  deps.forEach(load);
+}
+const entry = path.join(root, 'src/main.js');
+load(entry);
+// topological order: deps first
+const order = []; const seen = new Set();
+(function visit(a) { if (seen.has(a)) return; seen.add(a); mods.get(a).deps.forEach(visit); order.push(a); })(entry);
+// Flatten each module into a function scope; imports become destructuring from earlier modules' exports.
+// Plain inline script, no blob: or dynamic import, so it runs under strict page sandboxes.
+let body = '';
+for (const a of order) {
+  const name = path.relative(root, a);
+  const names = [];
+  let src = mods.get(a).src
+    .replace(/^import\s*\{([^}]*)\}\s*from\s*"@@([^@]+)@@";?/gm, (m, list, dep) =>
+      `const {${list.replace(/\s+as\s+/g, ': ')}} = __m[${JSON.stringify(dep)}];`)
+    .replace(/^export function\s+([A-Za-z_$][\w$]*)/gm, (m, n) => { names.push(n); return 'function ' + n; })
+    .replace(/^export const\s+(.*)$/gm, (m, rest) => {
+      const code = rest.replace(/\/\/.*$/, '');
+      for (const k of code.matchAll(/(?:^|,)\s*([A-Za-z_$][\w$]*)\s*=/g)) names.push(k[1]);
+      return 'const ' + rest;
+    });
+  if (/^\s*(import|export)\b/m.test(src)) throw new Error('unsupported import/export form in ' + name);
+  body += `__m[${JSON.stringify(name)}] = (() => {\n${src}\nreturn { ${names.join(', ')} };\n})();\n`;
+}
+const loader = `\n'use strict';\n{\nconst __m = {};\ntry {\n${body.replace(/<\/script/g, '<\\/script')}\n} catch (e) { document.body.insertAdjacentHTML('beforeend', '<pre style="color:#f88;padding:16px">' + String(e && e.stack || e).replace(/[<&]/g, '') + '</pre>'); throw e; }\n}`;
+const html = `<title>Small Change</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  html, body { margin: 0; height: 100%; background: #050409; overflow: hidden; color-scheme: dark; }
+  canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; outline: none; }
+</style>
+<canvas id="game" tabindex="0"></canvas>
+<script>${loader}</script>
+`;
+fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
+fs.writeFileSync(path.join(root, 'dist/index.html'), html);
+console.log('dist/index.html', (html.length / 1024).toFixed(1) + ' KB,', order.length, 'modules');

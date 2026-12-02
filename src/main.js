@@ -300,5 +300,5 @@ if (params.has('x')) {
   snapCamera();
 }
 if (params.has('cam')) { const [cx, cy] = params.get('cam').split(',').map(Number); game.cam.x = cx; game.cam.y = cy || 0; game.freezeCam = true; }
-if (game.state === 'play') audio.start;
+
 startLoop(update, render);
