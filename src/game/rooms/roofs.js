@@ -1231,13 +1231,13 @@ export function buildRoofs() {
         }
         // teaching lines
         if (!hinted && p.abilities.grapple && p.x > 250 && p.x < px(41) && g.msgT < 0.5) {
-          hinted = true; api.say('CLICK AND HOLD ON A SIGN TO SWING. LET GO TO FLY. F WORKS TOO.', 5);
+          hinted = true; api.say('CLICK NEAR A SIGN TO HOOK IT. SPACE LETS GO AND FLINGS YOU.', 5);
         }
         if (!perchHint && p.grounded && p.x > 860 && p.x < 925 && p.y > roofY(2) - 2 && g.msgT < 0.5) {
           perchHint = true; api.say('HIS LIGHT NEVER LOOKS UP. CLIMB THE CRATES.', 4);
         }
         if (!chainHint && p.abilities.grapple && p.x > 1330 && p.x < px(176) && g.msgT < 0.5) {
-          chainHint = true; api.say('LET GO, THEN GRAB THE NEXT SIGN IN THE AIR', 4);
+          chainHint = true; api.say('SPACE TO LET GO, THEN CLICK THE NEXT SIGN IN THE AIR', 4);
         }
       },
     },

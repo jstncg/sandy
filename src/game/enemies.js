@@ -37,14 +37,16 @@ export function canSee(e, p, room, lights) {
   const dx = p.x - e.x, dy = (p.y - 7) - eye.y;
   if (sign(dx) !== e.facing && Math.abs(dx) > 6) return 0;
   if (Math.abs(dy) > T.SEE_DY + (e.kind === 'lookout' ? 30 : 0)) return 0;
+  // a narrow eye-level cone: the further away, the more it opens, but only a little
+  if (Math.abs(dy) > 12 + Math.abs(dx) * T.SEE_SLOPE && !(e.kind === 'lookout' && e.beam && inBeam(e.beam, p.x, p.y - 7))) return 0;
   const vis = p.visibility;
-  let range = T.SEE_BASE + T.SEE_LIGHT * Math.min(1, vis * 2.2);
+  let range = T.SEE_BASE + T.SEE_LIGHT * Math.min(1, vis * 2);
   if (p.sneaking) range *= T.SNEAK_SEE_MULT;
   if (p.hidden) range = T.HIDDEN_SEE;
   if (e.kind === 'lookout') {
     // in the beam = seen far away
     const beam = e.beam;
-    if (beam && inBeam(beam, p.x, p.y - 7)) range = Math.max(range, 150);
+    if (beam && inBeam(beam, p.x, p.y - 7)) range = Math.max(range, 130);
   }
   const d = Math.hypot(dx, dy);
   if (d > range) return 0;
@@ -62,7 +64,7 @@ export function updateEnemy(e, p, room, lights, dt, events, time) {
   const walk = e.kind === 'enforcer' ? T.ENFORCER_WALK : T.LOOKOUT_WALK;
   const chase = e.kind === 'enforcer' ? T.ENFORCER_CHASE : T.LOOKOUT_CHASE;
   e.beam = e.kind === 'lookout' ? enemyLights(e, time)[0] : null;
-  const seen = canSee(e, p, room, lights);
+  const seen = e.dazed > 0 ? 0 : canSee(e, p, room, lights);
   e.seeing = seen > 0;
   let targetVx = 0;
 
@@ -77,12 +79,13 @@ export function updateEnemy(e, p, room, lights, dt, events, time) {
     e.timer -= dt;
     e.flipT = (e.flipT || 0) - dt;
     if (e.flipT <= 0) { e.facing = -e.facing; e.flipT = 0.6; }
-    if (seen) e.sus += dt * 2.5;
+    if (seen) e.sus += dt * T.SUSPECT_RATE * 2;
     if (e.timer <= 0) e.state = 'return';
   } else {
     // patrol / idle / return
     if (seen) {
-      e.sus += dt * T.SUSPECT_RATE * (0.6 + seen * 1.8 + p.visibility * 2);
+      // about 1 s to "!" up close in full light, about 2 s at the edge: always time to duck away
+      e.sus += dt * T.SUSPECT_RATE * (1 + seen);
       e.lastSeen = { x: p.x, y: p.y };
       e.state = e.sus > 0.35 ? 'suspicious' : e.state;
     } else e.sus = Math.max(0, e.sus - dt * T.SUSPECT_DECAY);
@@ -106,6 +109,7 @@ export function updateEnemy(e, p, room, lights, dt, events, time) {
     if (e.sus >= 1) { e.state = 'chase'; e.lostT = 0; events.push({ type: 'alert', e }); }
   }
 
+  if (e.dazed > 0) { targetVx = 0; if (e.state === 'chase') e.lostT += dt; }
   e.vx = approach(e.vx, targetVx, 600 * dt);
   e.vy = Math.min(e.vy + 830 * dt, 330);
   if (moveX(room, e, e.vx * dt)) e.vx = 0;
@@ -113,15 +117,15 @@ export function updateEnemy(e, p, room, lights, dt, events, time) {
   e.anim += Math.abs(e.vx) * dt * 0.09;
 
   // catch
-  if (!p.caught && Math.abs(p.x - e.x) < (e.w + p.w) / 2 && p.y > e.y - e.h && p.y - p.h < e.y) {
-    if (e.state === 'chase' || e.sus > 0.5) events.push({ type: 'caught', e });
+  if (!p.caught && !(e.dazed > 0) && !(p.dashT > 0) && Math.abs(p.x - e.x) < (e.w + p.w) / 2 && p.y > e.y - e.h && p.y - p.h < e.y) {
+    if (e.state === 'chase') events.push({ type: 'caught', e });
   }
 }
 
 export function hearNoise(e, x, y, radius) {
   const d = Math.hypot(e.x - x, e.y - y);
   if (d > radius || e.state === 'chase') return;
-  e.sus = Math.max(e.sus, 0.4) + T.NOISE_SUSPECT * (1 - d / radius);
+  e.sus = Math.min(0.6, Math.max(e.sus, 0.3) + T.NOISE_SUSPECT * (1 - d / radius)); // noise turns heads, never alerts alone
   e.lastSeen = { x, y };
   e.facing = sign(x - e.x) || e.facing;
   if (e.state === 'patrol' || e.state === 'return') e.state = 'suspicious';

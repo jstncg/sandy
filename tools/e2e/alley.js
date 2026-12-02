@@ -32,11 +32,12 @@ async () => {
       if (wasCaught) { requestAnimationFrame(step); return; }
       if (phase === 'gloves') {
         dir(1);
-        if (p.abilities.walljump) { log.push('gloves -> walljump=true ' + JSON.stringify(snap()) + ' msg=' + g.msg); phase = 'stairs'; }
+        if (p.abilities.climb) { log.push('gloves -> climb=true ' + JSON.stringify(snap()) + ' msg=' + g.msg); phase = 'stairs'; }
       } else if (phase === 'stairs') {
         // pick the move from the floor Kit stands on, so a missed jump just retries
+        if (!p.grounded && p.vy > 40) dir(0); // stop drifting on the way down (runs are faster now)
         if (p.grounded) {
-          const i = [512, 480, 448, 416, 384].findIndex((y) => Math.abs(p.y - y) < 1);
+          const i = [512, 480, 448, 416, 384].findIndex((y) => Math.abs(p.y - y) < 6);
           if (i === 4) { phase = 'wait'; dir(0); log.push('mouth ' + JSON.stringify(snap())); await shot('e2e-mouth'); }
           else if (i >= 0) {
             const [gx, d] = plan[i];

@@ -8,6 +8,7 @@ import { createEnemy, resetEnemy, updateEnemy, drawEnemy, enemyLights, hearNoise
 import { lightLevel, overlapsSolid } from './game/world.js';
 import { createAudio } from './game/audio.js';
 import { T } from './game/tuning.js';
+import { updateDoors } from './game/blockout.js';
 
 const canvas = document.getElementById('game');
 function resize() {
@@ -31,10 +32,16 @@ const game = {
 window.__game = game;
 
 // Abilities each pickup kind grants, and the line shown when Kit picks it up.
+// The connected world starts in m1. Old slice rooms stay reachable with ?room=market etc.
+const START_ROOM = 'm1';
+// Moves Kit starts with. ?all unlocks every move (playground). In the old slice rooms everything is unlocked.
+const START_ABILITIES = params.has('all') || ['market', 'alley', 'roofs', 'backroom'].includes(params.get('room'))
+  ? { dash: true, walljump: true, climb: true, grapple: true }
+  : { dash: false, walljump: true, climb: false, grapple: false };
 const PICKUPS = {
-  boots: { ability: 'slide', msg: 'SLICK BOOTS: PRESS S TO SLIDE' },
-  gloves: { ability: 'walljump', msg: 'GRIP GLOVES: JUMP INTO A WALL, THEN JUMP AGAIN' },
-  hook: { ability: 'grapple', msg: 'KITE HOOK: CLICK A NEON SIGN (OR F) AND HOLD TO SWING' },
+  boots: { ability: 'dash', name: 'DASH BOOTS', msg: 'DASH BOOTS: SHIFT (OR X) + A DIRECTION TO DASH. DASH UNDER LOW GAPS' },
+  gloves: { ability: 'climb', name: 'GRIP GLOVES', msg: 'GRIP GLOVES: HOLD UP AGAINST A WALL TO CLIMB' },
+  hook: { ability: 'grapple', name: 'KITE HOOK', msg: 'KITE HOOK: CLICK NEAR A NEON SIGN (OR F) TO SWING. SPACE LETS GO' },
 };
 
 // Room API handed to a room's optional hooks: { update(api, dt, events), drawDyn(api, dyn, cam), drawHud(api, hud), lights(api) }
@@ -50,9 +57,12 @@ function loadRoom(room, entry) {
   renderer.setRoom(room);
   const at = (entry && room.entries && room.entries[entry]) || room.start;
   game.player = createPlayer(at.x, at.y);
-  if (keep) game.player.abilities = keep;
+  game.player.abilities = keep || { ...START_ABILITIES };
+  game.arrivedVia = entry || null; game.arrivedAt = game.time;
   game.ended = false; game.particles = [];
-  audio.setRoom(game.door ? game.door.to : params.get('room') || 'market', room);
+  if (room.district && room.district !== game.district) { game.district = room.district; game.titleCard = { s: room.district, sub: room.name, t: 3.2 }; }
+  else if (room.district) game.titleCard = { s: room.name, sub: '', t: 1.8, small: true };
+  audio.setRoom(game.door ? game.door.to : params.get('room') || START_ROOM, room);
   if (room.hooks && room.hooks.init) room.hooks.init(api);
   game.enemies = room.enemies.map(createEnemy);
   game.pickups = room.pickups.map((p) => ({ ...p, taken: false }));
@@ -145,9 +155,15 @@ function update(dt) {
   if (game.fade < 1) game.fade = Math.min(1, game.fade + dt * 2.5);
 
   updatePlayer(p, input, room, dt, events, game.cam);
-  if (game.time > 1) hint('sneak', 'SHIFT TO SNEAK. STAY OUT OF THE LIGHT.', 4);
+  // parkour deaths are quick: a zap or a fall puts Kit back at the checkpoint in half a second
+  if (!p.caught && room.hazards && room.hazards.some((z) => p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - p.h < z.y + z.h))
+    events.push({ type: 'die', why: 'ZAP!' });
+  if (!p.caught && room.hazards && p.y > room.h + 24) events.push({ type: 'die', why: '' });
+  if (room.doors) updateDoors(room, p, (d) => { say(d.ability === 'dash' ? 'CRASH!' : 'A SHUTTER ROLLS UP', 1); audio.land(); game.flash = 0.25; });
+  if (game.time > 1) hint('move', 'SPACE JUMPS. JUMP INTO A WALL, THEN JUMP AGAIN TO WALL JUMP.', 4);
   for (const e of game.enemies) {
-    if (e.loot > 0 && e.state === 'patrol' && Math.abs(e.x - p.x) < 90 && Math.abs(e.y - p.y) < 30) hint('steal', 'GET BEHIND A GUARD AND HOLD E TO STEAL', 5);
+    if (e.loot > 0 && e.state === 'patrol' && Math.abs(e.x - p.x) < 90 && Math.abs(e.y - p.y) < 30)
+      hint('steal', p.abilities.dash ? 'DASH THROUGH A GUARD TO SWIPE THEIR WALLET' : 'GUARDS: A ? MEANS THEY SAW SOMETHING. GET OUT OF SIGHT.', 5);
   }
   p.visibility = lightLevel(room, game.lights.filter((l) => !l.flash), p.x, p.y - 7);
   p.hidden = room.hides.some((h) => p.x > h.x0 + 2 && p.x < h.x1 - 2) && Math.abs(p.vx) < T.RUN * 0.6 && p.grounded;
@@ -166,32 +182,41 @@ function update(dt) {
   for (const e of game.enemies) updateEnemy(e, p, room, game.lights, dt, events, game.time);
   audio.setChase(game.enemies.some((e) => e.state === 'chase'));
 
-  // stealing
-  const target = game.enemies.find((e) => e.loot > 0 && e.state !== 'chase' && !e.seeing &&
-    Math.abs(p.x - (e.x - e.facing * 7)) < T.STEAL_REACH && Math.abs(p.y - e.y) < 12 && Math.sign(p.x - e.x) === -e.facing);
-  p.stealTarget = target || null;
-  if (target && input.interact()) {
-    p.stealT += dt;
-    if (p.stealT >= T.STEAL_TIME) {
-      game.coins += target.loot;
-      game.popups.push({ x: target.x, y: target.y - target.h - 6, s: '+$' + target.loot, t: 1.2 });
-      target.loot = 0; p.stealT = 0; audio.coin();
+  // dash-swipe: dashing through a guard who isn't chasing takes their wallet and leaves them dazed
+  p.stealTarget = null;
+  for (const e of game.enemies) {
+    e.dazed = Math.max(0, (e.dazed || 0) - dt);
+    if (p.dashT <= 0 || e.dazed > 0) continue;
+    if (Math.abs(p.x - e.x) > (e.w + p.w) / 2 + 3 || p.y < e.y - e.h - 2 || p.y - p.h > e.y + 2) continue;
+    e.dazed = 1.4; e.sus = 0; if (e.state !== 'chase') e.state = 'suspicious';
+    if (e.loot > 0) {
+      game.coins += e.loot;
+      game.popups.push({ x: e.x, y: e.y - e.h - 6, s: '+$' + e.loot, t: 1.2 });
+      e.loot = 0; audio.coin(); game.used.steal = (game.used.steal || 0) + 1;
     }
-  } else p.stealT = Math.max(0, p.stealT - dt * 2);
+    game.flash = Math.max(game.flash || 0, 0.15);
+  }
 
   // pickups
   for (const k of game.pickups) {
     if (k.taken || Math.abs(p.x - k.x) > 8 || Math.abs(p.y - k.y) > 14) continue;
     k.taken = true; audio.pickup();
+    if (k.kind === 'coins') { game.coins += k.amount || 25; game.popups.push({ x: k.x, y: k.y - 16, s: '+$' + (k.amount || 25), t: 1.2 }); audio.coin(); continue; }
     const def = PICKUPS[k.kind];
-    if (def) { p.abilities[def.ability] = true; say(def.msg, 4); }
+    if (def) {
+      p.abilities[def.ability] = true; say(def.msg, 6);
+      game.titleCard = { s: 'NEW MOVE', sub: def.name, t: 3.2 }; game.flash = 0.5;
+      game.hints = { ...game.hints }; game.used[def.ability === 'dash' ? 'dash' : def.ability] = 0;
+    }
   }
   // checkpoints
   for (const cp of room.checkpoints) if (Math.abs(p.x - cp.x) < 12 && Math.abs(p.y - cp.y) < 6) setCheckpoint(cp);
   // exit
   // exits: rectangles that lead to another room (room.exits), or the old single room.exit
   for (const ex of room.exits || []) {
-    if (p.x >= ex.x0 && p.x <= ex.x1 && p.y >= ex.y0 && p.y <= ex.y1) { goTo(ex.to, ex.entry); break; }
+    const inside = p.x >= ex.x0 && p.x <= ex.x1 && p.y >= ex.y0 && p.y <= ex.y1;
+    if (ex.digit && ex.digit === game.arrivedVia) { if (!inside && game.time - game.arrivedAt > 0.6) game.arrivedVia = null; continue; } // no bouncing straight back
+    if (inside) { goTo(ex.to, ex.entry); break; }
   }
   if (room.hooks && room.hooks.update) room.hooks.update(api, dt, events);
 
@@ -199,10 +224,14 @@ function update(dt) {
     if (ev.type === 'noise') for (const e of game.enemies) hearNoise(e, ev.x, ev.y, ev.r);
     if (ev.type === 'jump') audio.jump();
     if (ev.type === 'land') { audio.land(); if (inPuddle(ev.x)) { splash(ev.x, ev.y, 10); audio.splash(); for (const e of game.enemies) hearNoise(e, ev.x, ev.y, T.NOISE_RADIUS); } }
-    if (ev.type === 'slide') audio.slide();
+    if (ev.type === 'slide' || ev.type === 'dash') audio.slide();
     if (ev.type === 'alert') { audio.alert(); hint('chase', 'SPOTTED! BREAK LINE OF SIGHT OR HIDE TO LOSE THEM', 4); }
     if (ev.type === 'lost') { game.popups.push({ x: ev.e.x, y: ev.e.y - ev.e.h - 10, s: 'LOST YOU', t: 1.4, c: [140, 200, 190] }); hint('lost', 'THEY LOST YOU. THEY SEARCH, THEN GIVE UP.', 3.5); }
-    if (ev.type === 'walljump' || ev.type === 'grapple' || ev.type === 'slide') game.used[ev.type] = (game.used[ev.type] || 0) + 1;
+    if (ev.type === 'walljump' || ev.type === 'grapple' || ev.type === 'slide' || ev.type === 'dash') game.used[ev.type] = (game.used[ev.type] || 0) + 1;
+    if (ev.type === 'die' && game.state === 'play') {
+      game.state = 'caught'; game.caughtT = 0.5; game.flash = 0.35; p.caught = true; audio.land(); if (ev.why) say(ev.why, 0.6);
+      game.deaths = (game.deaths || 0) + 1;
+    }
     if (ev.type === 'caught' && game.state === 'play') {
       game.state = 'caught'; game.caughtT = 1.4; game.flash = 0.6; p.caught = true; audio.caught(); say('CAUGHT', 1.4);
     }
@@ -216,6 +245,7 @@ function update(dt) {
   updateParticles(dt);
   updateCamera(dt);
   if (game.msgT > 0) game.msgT -= dt;
+  if (game.titleCard) { game.titleCard.t -= dt; if (game.titleCard.t <= 0) game.titleCard = null; }
   input.endStep();
 }
 
@@ -225,7 +255,8 @@ function computePrompts(p, room) {
   const out = [];
   if (game.state !== 'play' || p.caught) return out;
   const teach = (id) => (game.used[id] || 0) < 3;
-  if (p.stealTarget) out.push({ id: 'steal', x: p.x, y: p.y - 24, keys: ['E'], text: 'HOLD' });
+  if (p.abilities.dash && teach('steal') && game.enemies.some((e) => e.loot > 0 && !(e.dazed > 0) && e.state !== 'chase' && Math.abs(e.x - p.x) < 60 && Math.abs(e.y - p.y) < 14))
+    out.push({ id: 'steal', x: p.x, y: p.y - 24, keys: ['SHIFT'], text: 'DASH THROUGH TO SWIPE' });
   if (p.abilities.walljump && !p.grounded && (p.wallDir || p.wallCoyote > 0) && teach('walljump'))
     out.push({ id: 'walljump', x: p.x, y: p.y - 24, keys: ['SPACE'], text: 'WALL JUMP' });
   if (p.abilities.grapple && p.aimTarget && !p.grapple && teach('grapple')) {
@@ -237,8 +268,19 @@ function computePrompts(p, room) {
     const ahead = p.x + p.facing * 5;
     const blockedTall = overlapsSolid(room, ahead, p.y, p.w, T.HIT_H);
     const lowGap = blockedTall && !overlapsSolid(room, ahead, p.y, p.w, T.SLIDE_H);
-    if (lowGap && p.abilities.slide && teach('slide')) out.push({ id: 'slide', x: p.x, y: p.y - 24, keys: ['S'], text: 'SLIDE UNDER' });
-    if (lowGap && !p.abilities.slide) out.push({ id: 'slide-locked', x: p.x, y: p.y - 24, keys: [], text: 'TOO LOW TO CRAWL' });
+    if (lowGap && p.abilities.dash && teach('dash')) out.push({ id: 'slide', x: p.x, y: p.y - 24, keys: ['SHIFT'], text: 'DASH UNDER' });
+    if (lowGap && !p.abilities.dash) out.push({ id: 'slide-locked', x: p.x, y: p.y - 24, keys: [], text: 'TOO LOW TO CRAWL' });
+  }
+  // breakable grates and shutters: say how to break them (and that you can't yet)
+  for (const d of room.doors || []) {
+    if (d.open) continue;
+    const near = d.cells.some(([x, y]) => Math.abs(x * 8 + 4 - p.x) < 28 && Math.abs(y * 8 + 4 - (p.y - 7)) < 28);
+    if (!near) continue;
+    const below = d.cells.some(([x, y]) => y * 8 >= p.y - 1);
+    if (d.ability === 'dash') out.push(p.abilities.dash
+      ? { id: 'smash', x: p.x, y: p.y - 24, keys: below ? ['SPACE', 'SHIFT+S'] : ['SHIFT'], text: below ? 'JUMP, DASH DOWN TO SMASH' : 'DASH INTO IT' }
+      : { id: 'smash-locked', x: p.x, y: p.y - 24, keys: [], text: 'CRACKED. NEEDS A HARD HIT' });
+    break;
   }
   if (p.hidden) out.push({ id: 'hidden', x: p.x, y: p.y - 22, keys: [], text: 'HIDDEN' });
   return out;
@@ -296,21 +338,17 @@ function drawHud() {
     const t = 'SMALL CHANGE';
     // big title: 2x scaled text
     const tw = textWidth(t) * 3;
-    bigText(hud, t, Math.floor((W - tw) / 2), 70, 3, [255, 150, 225]);
+    bigText(hud, t, Math.floor((W - tw) / 2), 14, 3, [255, 150, 225]);
     const s = 'A RAINY NIGHT. A TINY THIEF. THE TRIAD\'S POCKETS.';
-    drawText(hud, s, Math.floor((W - textWidth(s)) / 2), 96, DIM);
+    drawText(hud, s, Math.floor((W - textWidth(s)) / 2), 40, DIM);
+    drawControls('CONTROLS', 56);
     const c = 'CLICK TO START';
-    if (Math.floor(game.time * 1.6) % 2 === 0) drawText(hud, c, Math.floor((W - textWidth(c)) / 2), 200, WHITE);
-    const k = 'A/D MOVE  SPACE JUMP  SHIFT SNEAK  E STEAL  H CONTROLS';
-    drawText(hud, k, Math.floor((W - textWidth(k)) / 2), 214, DIM);
+    if (Math.floor(game.time * 1.6) % 2 === 0) drawText(hud, c, Math.floor((W - textWidth(c)) / 2), 240, WHITE);
+    drawCrosshair(null);
     return;
   }
   drawText(hud, '$' + game.coins, 8, 8, YEL);
-  if (p.abilities.slide) drawText(hud, 'SLIDE', 8, 16, DIM);
-  // visibility meter (how lit Kit is)
-  const v = clamp(p.visibility * 2, 0, 1);
-  for (let i = 0; i < 20; i++) hud.px(W - 28 + i, 10, i / 20 < v ? [200, 190, 120] : [50, 50, 60]);
-  drawText(hud, p.hidden ? 'HIDDEN' : 'LIGHT', W - 28, 13, p.hidden ? [110, 200, 190] : DIM);
+  if (p.abilities.dash) drawText(hud, 'DASH', 8, 16, p.dashes > 0 ? [255, 120, 210] : DIM);
   // enemy states
   for (const e of game.enemies) {
     const sx = Math.round(e.x - game.cam.x), sy = Math.round(e.y - e.h - (e.kind === 'enforcer' ? 18 : 8) - game.cam.y);
@@ -342,6 +380,16 @@ function drawHud() {
     for (let i = 0; i < 19; i++) hud.px(sx - 9 + i, sy + 10, i < w ? YEL : [60, 60, 70]);
   }
   for (const q of game.popups) drawText(hud, q.s, Math.round(q.x - game.cam.x - textWidth(q.s) / 2), Math.round(q.y - game.cam.y), q.c || YEL, Math.min(255, q.t * 400));
+  if (game.titleCard) { // area title card: fades in and out near the top
+    const tc = game.titleCard, a = clamp(Math.min(tc.t, 3.2 - tc.t + (tc.small ? 1.4 : 0)) * 2, 0, 1);
+    const col = (c) => c.map((v) => Math.round(v * a));
+    if (tc.small) drawText(hud, tc.s, Math.floor((W - textWidth(tc.s)) / 2), 22, col(DIM));
+    else {
+      const tw = textWidth(tc.s) * 2;
+      bigText(hud, tc.s, Math.floor((W - tw) / 2), 30, 2, col([255, 150, 225]));
+      if (tc.sub) drawText(hud, tc.sub, Math.floor((W - textWidth(tc.sub)) / 2), 48, col(DIM));
+    }
+  }
   if (game.msgT > 0 && game.msg) {
     const big = game.msg === 'CAUGHT';
     if (big) bigText(hud, game.msg, Math.floor((W - textWidth(game.msg) * 3) / 2), 110, 3, RED);
@@ -381,31 +429,36 @@ function drawCrosshair(p) {
   const mx = Math.round(input.mouse.x), my = Math.round(input.mouse.y);
   if (!input.mouse.seen) return;
   const hot = p && p.abilities.grapple && p.aimTarget && p.mouseAimT > 0;
-  const c = hot ? MAG : [200, 195, 210];
-  for (const [dx, dy] of [[-4, 0], [-3, 0], [3, 0], [4, 0], [0, -4], [0, -3], [0, 3], [0, 4]]) hud.px(mx + dx, my + dy, c);
+  const c = hot ? MAG : [245, 240, 250], sh = [10, 8, 14];
+  // a bold plus with a dark outline so it reads on bright neon and on black
+  const arms = [];
+  for (let k = 2; k <= 6; k++) arms.push([-k, 0], [k, 0], [0, -k], [0, k]);
+  for (const [dx, dy] of arms) for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) hud.px(mx + dx + ox, my + dy + oy, sh);
+  for (const [dx, dy] of arms) hud.px(mx + dx, my + dy, c);
   hud.px(mx, my, c);
-  if (hot) for (let a = 0; a < 16; a++) hud.px(mx + Math.round(Math.cos(a / 16 * 6.283) * 6), my + Math.round(Math.sin(a / 16 * 6.283) * 6), c);
+  if (hot) for (let a = 0; a < 20; a++) hud.px(mx + Math.round(Math.cos(a / 20 * 6.283) * 8), my + Math.round(Math.sin(a / 20 * 6.283) * 8), c);
 }
 const CONTROLS = [
   [['A', 'D'], 'MOVE  (OR ARROWS)'],
   [['SPACE'], 'JUMP  (TAP = SHORT HOP)'],
-  [['SHIFT'], 'SNEAK: QUIET, HARDER TO SEE'],
-  [['E'], 'HOLD BEHIND A GUARD TO STEAL'],
-  [['S'], 'SLIDE  (SLICK BOOTS)'],
-  [['SPACE'], 'ON A WALL: WALL JUMP  (GRIP GLOVES)'],
-  [['CLICK', 'F'], 'GRAPPLE A NEON SIGN  (KITE HOOK)'],
+  [['SPACE'], 'ON A WALL: WALL JUMP'],
+  [['SHIFT', 'X'], 'DASH + DIRECTION (PINK DOT = READY)'],
+  [['SHIFT'], 'DASH THROUGH A GUARD: SWIPE'],
+  [['W'], 'HOLD ON A WALL: CLIMB'],
+  [['CLICK', 'F'], 'HOOK A NEON SIGN, SPACE LETS GO'],
   [['M'], 'MUTE'],
   [['H', 'ESC'], 'THIS SCREEN'],
 ];
-function drawControls(title) {
-  hud.rect(110, 44, 260, 172, [8, 7, 12], 225);
-  drawText(hud, title, Math.floor((W - textWidth(title)) / 2), 54, MAG);
+function drawControls(title, top = 44) {
+  hud.rect(110, top, 260, 172, [8, 7, 12], 225);
+  drawText(hud, title, Math.floor((W - textWidth(title)) / 2), top + 10, MAG);
   CONTROLS.forEach(([keys, text], i) => {
-    let x = 126; const y = 72 + i * 14;
+    let x = 126; const y = top + 28 + i * 14;
     keys.forEach((k, j) => { if (j) { drawText(hud, '/', x, y + 2, DIM); x += 6; } x += keycap(k, x, y) + 2; });
     drawText(hud, text, 196, y + 2, WHITE);
   });
-  drawText(hud, 'LIGHT IS DANGER. BREAK LINE OF SIGHT TO LOSE THEM.', Math.floor((W - textWidth('LIGHT IS DANGER. BREAK LINE OF SIGHT TO LOSE THEM.')) / 2), 200, DIM);
+  const tip = 'A ? MEANS A GUARD SAW YOU. GET OUT OF SIGHT BEFORE THE !';
+  drawText(hud, tip, Math.floor((W - textWidth(tip)) / 2), top + 156, DIM);
 }
 function drawPerf() {
   const ft = (window.__perf && window.__perf.frameTimes) || [];
@@ -460,7 +513,7 @@ function render() {
   });
 }
 
-loadRoom(ROOMS[params.get('room') || 'market'](), params.get('entry'));
+loadRoom(ROOMS[params.get('room') || START_ROOM](), params.get('entry'));
 if (params.has('x')) {
   game.player.x = +params.get('x'); game.player.y = +(params.get('y') || game.player.y);
   snapCamera();

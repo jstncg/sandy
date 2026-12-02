@@ -15,7 +15,8 @@ export function createPlayer(x, y) {
     grounded: false, coyote: 0, buffer: 0, jumping: false,
     wallDir: 0, wallCoyote: 0, wallLock: 0,
     sliding: 0, slideCooldown: 0, sneaking: false,
-    abilities: { slide: false, walljump: false, grapple: false },
+    abilities: { dash: true, walljump: true, climb: true, grapple: true }, // all unlocked from the start (movement test build)
+    dashes: 1, dashT: 0, freeze: 0, trail: [], stamina: T.STAMINA,
     grapple: null, stealT: 0, stealTarget: null,
     anim: 0, landT: 0, hem: 0, caught: false, dropThrough: 0, noiseT: 0,
     hidden: false, visibility: 0,
@@ -55,7 +56,6 @@ export function mouseTarget(p, room, mouse, cam) {
   let best = null, bd = Infinity;
   for (const g of reachable(p, room)) {
     const gx = g.x - hx, gy = g.y - hy, gl = Math.hypot(gx, gy) || 1;
-    if ((ax * gx + ay * gy) / (al * gl) < GR.AIM_COS) continue;
     const d = Math.hypot(g.x - mx, g.y - my);
     if (d < bd) { bd = d; best = g; }
   }
@@ -66,8 +66,8 @@ export function mouseTarget(p, room, mouse, cam) {
 export function keyTarget(p, room) {
   let best = null, bd = Infinity;
   for (const g of reachable(p, room)) {
-    if ((g.x - p.x) * p.facing < -10) continue;
-    const d = Math.hypot(g.x - p.x, g.y - (p.y - GR.HAND));
+    // prefer signs ahead of Kit, but one just behind still counts (forgiving)
+    const d = Math.hypot(g.x - p.x, g.y - (p.y - GR.HAND)) + ((g.x - p.x) * p.facing < -10 ? 60 : 0);
     if (d < bd) { bd = d; best = g; }
   }
   return best;
@@ -76,7 +76,7 @@ export function keyTarget(p, room) {
 function attachGrapple(p, g, src, events) {
   const len = Math.hypot(p.x - g.x, p.y - GR.HAND - g.y);
   p.grapple = { x: g.x, y: g.y, point: g, len, reelTo: Math.max(GR.MIN_LEN, len * GR.REEL_TO), t: 0, src };
-  p.sliding = 0; p.h = T.HIT_H; p.jumping = false; p.fling = 0;
+  p.sliding = 0; p.h = T.HIT_H; p.jumping = false; p.fling = 0; p.dashT = 0; p.dashes = 1;
   events.push({ type: 'grapple', x: g.x, y: g.y });
 }
 
@@ -89,8 +89,10 @@ function releaseGrapple(p, jump, events) {
   events.push({ type: 'grappleRelease', x: p.x, y: p.y });
 }
 
-function grappleHeld(p, input) {
-  return p.grapple.src === 'mouse' ? input.mouse.down : GR.KEYS.some((k) => input.held.has(k));
+// The rope stays on until Kit lets go on purpose: Space, a second click, or F/K again. No holding needed.
+function letGo(p, input) {
+  if (p.grapple.t <= 0.05) return false;
+  return (input.mouse && input.mouse.clicked) || GR.KEYS.some((k) => input.pressed && input.pressed.has(k));
 }
 
 // One step on the rope. Returns false once Kit has let go (the normal controller runs this frame).
@@ -98,7 +100,7 @@ function updateGrapple(p, input, room, dt, events, dir) {
   const g = p.grapple;
   g.t += dt;
   if (input.jumpPressed()) { releaseGrapple(p, true, events); return false; }
-  if (!grappleHeld(p, input)) { releaseGrapple(p, false, events); return false; }
+  if (letGo(p, input)) { releaseGrapple(p, false, events); return false; }
   if (p.grounded && g.t > 0.3 && g.len <= g.reelTo + 0.5) { p.grapple = null; return false; } // landed while holding on
 
   p.vy = Math.min(p.vy + T.GRAVITY * dt, GR.MAX_FALL);
@@ -127,7 +129,9 @@ function updateGrapple(p, input, room, dt, events, dir) {
 }
 
 export function updatePlayer(p, input, room, dt, events, cam) {
-  if (p.caught) { p.vx = approach(p.vx, 0, 600 * dt); p.grapple = null; return; }
+  if (p.caught) { p.vx = approach(p.vx, 0, 600 * dt); p.grapple = null; p.dashT = 0; return; }
+  if (p.trail.length) p.trail = p.trail.filter((t) => (t.t -= dt) > 0);
+  if (p.freeze > 0) { p.freeze -= dt; return; } // hit-pause at the start of a dash
   const wasGrounded = p.grounded;
   p.grounded = onGround(room, p);
   if (p.grounded) { p.coyote = T.COYOTE; p.fling = 0; if (!wasGrounded && p.vy >= 0) { p.landT = 0.12; events.push({ type: 'land', x: p.x, y: p.y, v: p.lastVy || 0 }); } }
@@ -151,7 +155,9 @@ export function updatePlayer(p, input, room, dt, events, cam) {
   if (!p.grapple && p.abilities.grapple && room.grapplePoints) {
     const mt = p.mouseAimT > 0 ? mouseTarget(p, room, mouse, cam) : null;
     p.aimTarget = p.mouseAimT > 0 ? mt : keyTarget(p, room);
-    if (mouse && mouse.clicked && mt) attachGrapple(p, mt, 'mouse', events);
+    // a click anywhere hooks the sign nearest the cursor, or else the nearest sign Kit faces
+    const ct = mouse && mouse.clicked ? (mt || mouseTarget(p, room, mouse, cam) || keyTarget(p, room)) : null;
+    if (ct) attachGrapple(p, ct, 'mouse', events);
     else if (keyPressed) { const kt = keyTarget(p, room); if (kt) attachGrapple(p, kt, 'key', events); }
   }
   if (p.grapple && updateGrapple(p, input, room, dt, events, dir)) {
@@ -161,7 +167,43 @@ export function updatePlayer(p, input, room, dt, events, cam) {
     p.lastVy = p.vy;
     return;
   }
-  p.sneaking = input.sneak() && p.grounded && !p.sliding;
+  p.sneaking = false;
+
+  // dash: 8 directions from the held keys (facing if none). One in the air; ground, walls and the hook refill it.
+  const vdir = (input.down() ? 1 : 0) - (input.up() ? 1 : 0);
+  if (p.grounded && p.dashT <= 0.05) p.dashes = 1;
+  if (p.abilities.dash && input.dashPressed && input.dashPressed() && p.dashes > 0 && p.dashT <= 0) {
+    let dx = dir, dy = vdir;
+    if (!dx && !dy) dx = p.facing;
+    if (p.grounded && dy > 0) dy = 0; // down-dash on the ground = a low dash along it
+    const n = Math.hypot(dx, dy);
+    p.vx = dx / n * T.DASH_SPEED; p.vy = dy / n * T.DASH_SPEED;
+    p.dashT = T.DASH_TIME; p.dashes--; p.freeze = T.DASH_FREEZE; p.dashDir = { x: dx / n, y: dy / n };
+    if (dx) p.facing = sign(dx);
+    p.sliding = 0; p.jumping = false; p.fling = 0;
+    if (p.grounded && dy === 0) { p.h = T.SLIDE_H; p.lowDash = true; } // ground dashes duck under low gaps
+    events.push({ type: 'dash', x: p.x, y: p.y, dx, dy });
+  }
+  if (p.dashT > 0) {
+    p.dashT -= dt;
+    p.trail.push({ x: p.x, y: p.y, t: 0.18, f: p.facing });
+    // jump out of a ground dash keeps the speed (a long, fast jump)
+    if (p.buffer > 0 && p.coyote > 0 && !overlapsSolid(room, p.x, p.y, p.w, T.HIT_H)) {
+      p.dashT = 0; p.h = T.HIT_H; p.lowDash = false; p.vy = -T.JUMP; p.buffer = 0; p.coyote = 0; p.jumping = true; p.fling = 1;
+      events.push({ type: 'jump', x: p.x, y: p.y });
+    } else {
+      if (moveX(room, p, p.vx * dt)) p.vx = 0;
+      if (moveY(room, p, p.vy * dt)) p.vy = 0;
+      if (p.dashT <= 0) { p.vx *= T.DASH_KEEP; if (p.vy < 0) p.vy *= 0.5; else p.vy *= T.DASH_KEEP; if (Math.abs(p.vx) > T.RUN) p.fling = 1; }
+      p.anim += Math.abs(p.vx) * dt * 0.12;
+      p.lastVy = p.vy;
+      return;
+    }
+  }
+  if (p.lowDash) { // stand back up once there is headroom
+    if (!overlapsSolid(room, p.x, p.y, p.w, T.HIT_H)) { p.h = T.HIT_H; p.lowDash = false; }
+    else if (p.grounded) p.vx = (sign(p.vx) || p.facing) * Math.max(Math.abs(p.vx), 60);
+  }
 
   // slide
   p.slideCooldown -= dt;
@@ -204,6 +246,7 @@ export function updatePlayer(p, input, room, dt, events, cam) {
     for (const d of [-1, 1]) if (overlapsSolid(room, p.x + d * 1.5, p.y - 2, p.w, p.h - 4)) p.wallDir = d;
     if (p.wallDir) p.wallCoyote = T.WALL_COYOTE; else p.wallCoyote -= dt;
   }
+  if (p.grounded) p.stamina = T.STAMINA;
 
   // jump
   if (p.buffer > 0) {
@@ -211,6 +254,10 @@ export function updatePlayer(p, input, room, dt, events, cam) {
       p.vy = -T.JUMP; p.coyote = 0; p.buffer = 0; p.jumping = true; events.push({ type: 'jump', x: p.x, y: p.y });
     } else if (p.coyote > 0 && p.sliding && !overlapsSolid(room, p.x, p.y, p.w, T.HIT_H)) {
       p.sliding = 0; p.h = T.HIT_H; p.vy = -T.JUMP; p.coyote = 0; p.buffer = 0; p.jumping = true;
+    } else if (p.climbing && p.wallDir && p.stamina > 0.25) {
+      // climb-jump: jump straight up the wall while climbing (costs stamina)
+      p.vy = -T.JUMP * 0.9; p.buffer = 0; p.jumping = true; p.stamina -= 0.35;
+      events.push({ type: 'jump', x: p.x, y: p.y });
     } else if (p.abilities.walljump && (p.wallDir || p.wallCoyote > 0) && !p.grounded) {
       const wd = p.wallDir || p.lastWall || 1;
       p.vx = -wd * T.WALL_JUMP_VX; p.vy = -T.WALL_JUMP_VY; p.facing = -wd;
@@ -227,6 +274,10 @@ export function updatePlayer(p, input, room, dt, events, cam) {
   if (Math.abs(p.vy) < 40 && p.jumping) g *= 0.6; // hang at apex
   p.vy = Math.min(p.vy + g * dt, T.MAX_FALL);
   if (p.wallDir && p.vy > T.WALL_SLIDE_MAX && dir === p.wallDir) p.vy = T.WALL_SLIDE_MAX;
+  // Grip Gloves: hold up against a wall to climb it (stamina refills on the ground)
+  if (p.abilities.climb && p.wallDir && dir === p.wallDir && input.up() && p.stamina > 0) {
+    p.vy = -T.CLIMB; p.stamina -= dt; p.climbing = true;
+  } else p.climbing = false;
 
   // move
   p.lastVy = p.vy;
@@ -258,7 +309,22 @@ const ROPE = hex('#8a8494'), ROPE_DARK = hex('#4a4652'), HOOK = hex('#c8c8d4'), 
 export function drawPlayer(D, p, sx, sy, time) {
   sx = Math.round(sx); sy = Math.round(sy);
   if (p.aimTarget && !p.grapple && !p.caught) drawAim(D, p.aimTarget, sx - p.x, sy - p.y, time);
+  // dash afterimages: magenta-to-teal silhouettes that glow and fade
+  for (const t of p.trail) {
+    const gx = Math.round(sx + t.x - p.x), gy = Math.round(sy + t.y - p.y), a = t.t / 0.18;
+    const c = a > 0.5 ? [255, 80, 200] : [80, 230, 220];
+    for (let y = -p.h + 1; y <= 0; y++) for (let x = -2; x <= 2; x++) {
+      if ((x + y) & 1 || (y < -10 && Math.abs(x) > 1)) continue;
+      if (D.getA && D.getA(gx + x, gy + y) > 0) continue;
+      D.px(gx + x, gy + y, c); D.aux(gx + x, gy + y, 0, Math.round(140 * a));
+    }
+  }
   drawKit(D, p, sx, sy, time);
+  // dash-ready pip over Kit's head: lit magenta when a dash is available
+  if (p.abilities.dash && !p.caught) {
+    const c = p.dashes > 0 ? [255, 110, 215] : [70, 60, 80];
+    for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { D.px(sx + dx, sy - p.h - 6 + dy, c); if (p.dashes > 0) D.aux(sx + dx, sy - p.h - 6 + dy, 0, 220); }
+  }
   if (p.grapple && !p.caught) drawRope(D, p, sx, sy, time);
 }
 
@@ -329,7 +395,7 @@ function drawKit(D, p, sx, sy, time) {
     return;
   }
 
-  if (p.sliding) {
+  if (p.sliding || p.lowDash) {
     // low slide: body horizontal, hood forward
     for (let x = -6; x <= 4; x++) for (let y = -5; y <= -1; y++) if (!(x < -4 && y < -3)) px(x, y, y === -5 ? COL.coatLight : COL.coat);
     for (let y = -7; y <= -2; y++) for (let x = 3; x <= 7; x++) if ((x - 5) ** 2 + (y + 4) ** 2 <= 7) px(x, y, COL.coat);
