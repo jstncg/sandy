@@ -197,7 +197,7 @@ function resetZone(mode) {
   zs.gateSaved = null; zs.cleared = false; zs.openT = 0;
   if (z.gate && counted(game.enemies, z.id).length) zs.gateSaved = closeGate(room, z.gate);
   checkClear(true);
-  if (mode !== 'enter') snapCamera();
+  if (mode !== 'enter') { snapCamera(); game.spawnPulse = 0.7; } // brackets close in on Kit: this is you, go
   recStart(); // only the try that clears the zone makes the replay
 }
 // Every counted enemy down (and the boss, if any) -> the gate opens with a teal flash and a CLEAR pop.
@@ -397,6 +397,14 @@ function deathMark(ev, p) {
   else if (typeof by === 'string' && !KILL_LABEL[by]) label = 'THE COLLECTOR: ' + by.toUpperCase();
   if (by === 'pellet') label = KILL_LABEL.pellet;
   game.deathMark = { x: p.x, y: p.y - 8, kx, ky, label: label || 'DEAD', t: 1.8, zone: game.zone && game.zone.id };
+}
+function drawSpawnPulse(cam) {
+  if (!(game.spawnPulse > 0) || game.state !== 'play') return;
+  const k = game.spawnPulse / 0.7, p = game.player, cx = Math.round(p.x - cam.x), cy = Math.round(p.y - 8 - cam.y);
+  const r = Math.round(10 + 26 * k * k), a = Math.round(255 * Math.min(1, (1 - k) * 3) * Math.min(1, k * 4)), c = [255, 214, 90];
+  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) for (let i = 0; i < 5; i++) {
+    hud.px(cx + sx * r - sx * i, cy + sy * r, c, a); hud.px(cx + sx * r, cy + sy * r - sy * i, c, a);
+  }
 }
 function drawDeathMark(cam) {
   const m = game.deathMark;
@@ -914,7 +922,7 @@ function computePrompts(p, room) {
     const lowGap = blockedTall && !overlapsSolid(room, ahead, p.y, p.w, T.SLIDE_H) && !overlapsSolid(room, ahead + p.facing * 10, p.y, p.w, T.SLIDE_H) && overlapsSolid(room, ahead, p.y + 3, p.w, 2);
     if (lowGap) out.push({ id: 'slide', x: p.x, y: p.y - 24, keys: ['S'], text: 'ROLL UNDER' });
   }
-  for (const d of room.doors || []) {
+  for (const d of game.floor ? [] : room.doors || []) { // the old free-roam grates aren't part of a floor's lesson
     if (d.open) continue;
     const nearD = d.cells.some(([x, y]) => Math.abs(x * 8 + 4 - p.x) < 28 && Math.abs(y * 8 + 4 - (p.y - 7)) < 28);
     if (!nearD) continue;
@@ -950,6 +958,7 @@ function updateParticles(rdt) {
   game.shake = Math.max(0, game.shake - rdt * 18);
   game.hitFlash = Math.max(0, game.hitFlash - rdt * 20);
   if (game.deathMark && game.state !== 'rewind') game.deathMark.t -= rdt;
+  if (game.spawnPulse > 0) game.spawnPulse -= rdt;
   if (game.hitRay && (game.hitRay.t -= rdt) <= 0) game.hitRay = null;
   for (const r of game.rings) r.t -= rdt; game.rings = game.rings.filter((r) => r.t > 0);
   // rain splashes on surfaces open to the sky (room.splashLines: [x0, x1, y]) and drips off edges (room.drips: [x0, x1, y, yEnd])
@@ -1198,7 +1207,7 @@ function render() {
   if (game.room.hooks && game.room.hooks.drawDyn) game.room.hooks.drawDyn(api, dyn, cam);
   if (game.state !== 'replay') drawHud();
   if (game.state !== 'title' && game.room.hooks && game.room.hooks.drawHud) game.room.hooks.drawHud(api, hud);
-  if (game.state !== 'title' && game.state !== 'replay' && game.floor) { drawZoneHud(); if (game.state !== 'results') drawCombo(); drawDeathMark(cam); }
+  if (game.state !== 'title' && game.state !== 'replay' && game.floor) { drawZoneHud(); if (game.state !== 'results') drawCombo(); drawDeathMark(cam); drawSpawnPulse(cam); }
   if (game.state === 'results' && game.results) drawResults();
   if (game.state === 'replay' && game.replay) drawReplay();
   if (game.paused) { drawControls(game.state === 'title' ? 'CONTROLS' : 'PAUSED: CLICK OR H TO GO ON'); drawSettings(); }
