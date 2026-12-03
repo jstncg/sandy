@@ -115,6 +115,7 @@ export const FLOOR = {
       enemies: [],
       items: [],
       props: [],
+      prompt: 'WALL-JUMP UP THE LIFT SHAFT', // breather: say where to go (fun check got lost)
     },
     // 4-7 Jade Hall, table hopping (template E, two routes: over the tables or along the floor): kitchen steam
     // between the first two tables hides Kit from the table gunman. Solution: hop table to table under the steam's

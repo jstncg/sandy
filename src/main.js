@@ -995,13 +995,16 @@ function titleCam(dt) {
 function updateCamera(dt) {
   const p = game.player, r = game.room;
   const look = clamp(p.vx * 0.5, -50, 50);
+  // vertical look-ahead: climbing shows what's above, falling shows where he'll land (fun check: Kit near the top edge
+  // mid-climb, shot by a man the camera never showed)
+  const lookY = p.grounded ? 0 : clamp(p.vy * 0.12, -40, 45);
   let tx = clamp(p.x + look - W / 2, 0, r.w - W);
-  let ty = clamp(p.y - H * 0.62, 0, Math.max(0, r.h - H));
+  let ty = clamp(p.y + lookY - H * 0.62, 0, Math.max(0, r.h - H));
   const bx = game.floor && game.zone && game.zone.def.box;
   // camera stays inside the zone, unless Kit has left its box (dropped back into the zone before): then it follows him
   // (floor 4 fun check: falling back from 4-3 into 4-2 left Kit walking around off screen)
   const inside = bx && p.x >= bx.x0 - 8 && p.x <= bx.x1 + 8 && p.y - 20 <= bx.y1 && p.y >= bx.y0 - 8;
-  if (inside) ({ x: tx, y: ty } = clampCam(p.x + look - W / 2, p.y - H * 0.62, bx, r));
+  if (inside) ({ x: tx, y: ty } = clampCam(p.x + look - W / 2, p.y + lookY - H * 0.62, bx, r));
   game.cam.x = lerp(game.cam.x, tx, 1 - Math.exp(-dt * 5));
   game.cam.y = lerp(game.cam.y, ty, 1 - Math.exp(-dt * 5));
 }
@@ -1067,7 +1070,7 @@ function drawHud() {
     if (tc.small) drawText(hud, tc.s, Math.floor((W - textWidth(tc.s)) / 2), 22, DIM, Math.round(255 * a));
     else if (a > 0.05) {
       const tw = textWidth(tc.s) * 2;
-      hud.rect(0, 25, W, 33, [6, 4, 12], Math.round(170 * a));
+      hud.rect(0, 25, W, 33, [6, 4, 12], Math.round(130 * a));
       hud.rect(Math.floor((W - tw) / 2) - 6, 57, tw + 12, 1, [255, 150, 225], Math.round(120 * a));
       bigText(hud, tc.s, Math.floor((W - tw) / 2), 30, 2, [255, 150, 225], Math.round(255 * a));
       if (tc.sub) drawText(hud, tc.sub, Math.floor((W - textWidth(tc.sub)) / 2), 47, [200, 190, 215], Math.round(255 * a));

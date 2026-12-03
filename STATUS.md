@@ -176,3 +176,9 @@ only) passes.
   actors' own colours with a 1 px ink outline (3 of 5 fun checks called a mob "green blobs"). Stopped at 34% weekly
   usage with the main fun-check findings fixed; all suites pass (solve 18, combat 15, zones 23, props 22, boss 20,
   smoke 32/32 + bundle).
+- Loop 11 (~11:00-11:40Z, past 35% on the coordinator's relay of Justin's "just stop at 40%"): fresh 32-zone contact
+  sheets (the 4-8 / 5-0 cyan wave is the jade dragon neon, intended); a tall magenta sign lights 2-4's dark right
+  half. Fun check of floor 2 (8 min, ~152k tokens, 0 deaths). Fixed: breathers 2-5 and 4-6 say where to go (the
+  tester got lost in 2-5); the camera leads vertically while climbing or falling (Kit was near the top edge, shot by
+  an unseen gunman); the title band is lighter. Noted, not changed: floor 2 never threatened the tester (slow meter
+  5 s, refills in 6 s; slow-time lunges beat everything) - a difficulty call for Justin.

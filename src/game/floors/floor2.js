@@ -56,7 +56,7 @@ export const FLOOR = {
         { kind: 'turret', id: 'lookout-s1', x: 800, y: 320, face: -1, patrol: null, turnEvery: 0 },
         T(840, 160, -1), T(890, 160, 1), T(930, 160, -1),
       ],
-      items: [], props: [],
+      items: [], props: [{ kind: 'sign', x: 900, y: 330, w: 14, h: 30 }], // a tall neon sign so the dark right half reads at the start
       prompt: 'SLASH THE TURRET SHOT BACK, THEN CLIMB',
     },
     // 2-5 breather (template G): no enemies. Walk the tower tops in the rain toward the roofline gap and the canyon
@@ -67,6 +67,7 @@ export const FLOOR = {
       entry: { x: 650, y: 64 },
       next: { x0: 320, y0: -32, x1: 384, y1: 6 },
       enemies: [], items: [], props: [],
+      prompt: 'CROSS THE ROOFS, THEN JUMP UP AND OUT', // breather: say where to go (fun check got lost)
     },
     // 2-6 combination (template A, zig-zag landings): three thugs rush on the canyon floor and the landings while two
     // gunmen cover from the landings above. Kill the gunmen first under slow time, or use the thugs as cover. Then
