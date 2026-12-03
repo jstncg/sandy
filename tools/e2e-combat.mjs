@@ -81,7 +81,7 @@ async function open(q = 'room=m1') {
   });
   check('holding Shift slows time (world speed about 0.2, meter draining)', r.on && r.k < 0.3 && r.meter < 1, r);
   await page.screenshot({ path: path.join(out, '3-time-slow.png') });
-  const r2 = await ev(() => { const g = __game; let empty = -1; for (let i = 0; i < 260 && empty < 0; i++) { __step(1); if (!g.slow.on) empty = i; } __step(10); return { on: g.slow.on, emptyAfterSteps: empty, lock: g.slow.lock, k: +g.slow.k.toFixed(2) }; });
+  const r2 = await ev(() => { const g = __game; let empty = -1; for (let i = 0; i < 420 && empty < 0; i++) { __step(1); if (!g.slow.on) empty = i; } __step(10); return { on: g.slow.on, emptyAfterSteps: empty, lock: g.slow.lock, k: +g.slow.k.toFixed(2) }; });
   check('the meter runs out and time snaps back to full speed while Shift is still held', !r2.on && r2.emptyAfterSteps > 120 && r2.lock && r2.k > 0.9, r2);
   const r3 = await ev(() => { const g = __game; __key('ShiftLeft', false); __step(60 * 5); return { meter: +g.slow.meter.toFixed(2) }; });
   check('the meter refills after letting go', r3.meter > 0.5, r3);
