@@ -1,7 +1,10 @@
-// The street gang Kit fights (combat redesign): thugs with cleavers, gunmen with pistols, brutes with steel pipes.
-// One hit kills anyone. Enemies patrol, notice Kit ("!"), then fight: melee wind up with a bright telegraph and swing,
-// gunmen aim a red laser and fire one slow bullet Kit can slash back. Knocked-out enemies ragdoll and lie dizzy
-// (no blood: the hero is a kid). All updates take WORLD dt, so time slow slows them down.
+// The street gang Kit fights (combat redesign): thugs with cleavers, gunmen with pistols, brutes with steel pipes and
+// a front guard, shotgunners (pellets can't be slashed back: roll through), parry thugs with a short bat (a frontal
+// slash bounces off him), and lookout turrets (wall or ceiling camera-guns: laser, one shot, cooldown).
+// One hit kills anyone, Kit included. Enemies patrol, notice Kit ("!") in 0.12 s, then fight. Every attack has a
+// tell (study rec 16): thug wind-up 0.3 s, brute 0.6 s, gunman aim line 0.4 s, shotgunner pump 0.5 s, turret laser
+// 0.6 s. A slash kill cuts the body in two (upper half flies, both bleed); other kills knock out whole.
+// All updates take WORLD dt, so time slow slows them down. Deterministic: nothing here uses Math.random.
 import { approach, clamp, sign, rng, hash2, TILE } from '../engine/core.js';
 import { moveX, moveY, onGround, lineOfSight, overlapsSolid, solidAtPx, tileAt, SOLID, ONEWAY, EMPTY } from './world.js';
 import { hex, mix, shade } from '../engine/painter.js';
@@ -9,17 +12,27 @@ import { hex, mix, shade } from '../engine/painter.js';
 // ---------------------------------------------------------------------------------------------------------------
 // Tuning
 export const ENEMY_KINDS = {
-  thug: { w: 8, h: 30, walk: 34, run: 130, windup: 0.24, swing: 0.1, recover: 0.24, reach: 20, swingReach: 23, lunge: 70, hop: 250 },
-  gunman: { w: 8, h: 30, walk: 30, run: 95, aim: 0.42, lock: 0.12, cool: 0.85, near: 90, far: 190, bullet: 300, hop: 250 },
-  brute: { w: 12, h: 38, walk: 24, run: 80, windup: 0.42, swing: 0.14, recover: 0.42, reach: 20, swingReach: 24, lunge: 40, hop: 230 },
+  thug: { w: 8, h: 30, walk: 34, run: 130, windup: 0.3, swing: 0.1, recover: 0.24, reach: 20, swingReach: 23, lunge: 70, hop: 250 },
+  gunman: { w: 8, h: 30, walk: 30, run: 95, aim: 0.4, lock: 0.12, cool: 0.85, near: 90, far: 190, range: 260, bullet: 420, hop: 250 },
+  brute: { w: 12, h: 38, walk: 24, run: 80, windup: 0.6, swing: 0.14, recover: 0.42, reach: 20, swingReach: 24, lunge: 40, hop: 230, block: true, stagger: 0.6 },
+  // pump 0.5 s (aim tracks, the last `lock` it holds still), then 5 pellets in a fan. Short range.
+  shotgunner: { w: 8, h: 30, walk: 28, run: 92, aim: 0.5, lock: 0.18, cool: 1.3, near: 36, far: 110, range: 150, bullet: 330, pellets: 5, spread: 0.13, pelletLife: 0.45, hop: 250 },
+  // swings like a thug; parries a frontal slash; `guard` = the beat after a parry before he winds up
+  parry: { w: 8, h: 30, walk: 34, run: 125, windup: 0.3, swing: 0.1, recover: 0.45, reach: 20, swingReach: 23, lunge: 60, hop: 250, guard: 0.3 },
+  // fixed mount: laser `aim` 0.6 s (tracks, then locks for `lock`), one shot, `cool` 2.0 s
+  turret: { w: 10, h: 8, walk: 0, run: 0, aim: 0.6, lock: 0.15, cool: 2.0, range: 250, bullet: 380, hop: 0 },
 };
 export const ENEMY_TUNE = {
   SEE_FRONT: 230, SEE_BACK: 110, SEE_DY: 100, NOTICE: 0.12, LOSE_DIST: 320, LOSE_TIME: 3,
   GRAVITY: 830, MAX_FALL: 330, ACCEL: 700,
   KO_SPEED: 260, KO_UP: 120, KO_GRAVITY: 700, BULLET_LIFE: 3, THROW_LIFE: 4, THROW_GRAVITY: 300, DEFLECT_MULT: 1.6,
+  PARRY_PUSH: 30, PARRY_STAGGER: 0.35, // Kit after a parried / blocked slash
+  CUT_SPEED: 330, CUT_UP: 150, BLEED_EVERY: 0.05, BLEED_AFTER: 0.6, // slash kills: the upper half flies, both bleed
 };
 const ET = ENEMY_TUNE;
 const LEGACY = { enforcer: 'brute', lookout: 'gunman' };
+const GUN = { gunman: true, shotgunner: true };
+const MELEE = { thug: true, brute: true, parry: true };
 
 // ---------------------------------------------------------------------------------------------------------------
 // Lifecycle
@@ -27,9 +40,11 @@ export function createEnemy(def) {
   const kind = LEGACY[def.kind] || (ENEMY_KINDS[def.kind] ? def.kind : 'thug');
   const K = ENEMY_KINDS[kind];
   const seed = Math.floor(hash2(Math.round(def.x), Math.round(def.y) + kind.length * 977) * 1e6);
+  // patrol phase comes only from the def: turnEvery 0 = never turns; unset = a period from the position hash
+  const turnEvery = def.turnEvery === 0 ? Infinity : def.turnEvery || (2.6 + (seed % 100) / 60);
   const e = {
     ...def, kind, x0: def.x, y0: def.y, w: K.w, h: K.h, seed, face0: def.face || 1,
-    patrol: def.patrol || null, turnEvery: def.turnEvery || (2.6 + (seed % 100) / 60),
+    patrol: def.patrol || null, turnEvery,
     dead: false, rest: false, rot: 0, spin: 0, koT: 0, drop: null,
   };
   resetEnemy(e, true);
@@ -43,14 +58,30 @@ export function resetEnemy(e, force) {
     x: e.x0, y: e.y0, w: K.w, h: K.h, vx: 0, vy: 0, facing: e.face0, state: 'patrol', act: null, actT: 0, timer: 0,
     turnT: e.turnEvery, farT: 0, cool: 0, aim: null, aimDir: null, flashT: 0, recoil: 0, hitDone: false,
     anim: 0, clock: (e.seed % 1000) / 100, alertT: 0, dead: false, rest: false, rot: 0, spin: 0, koT: 0, drop: null,
+    staggerT: 0, disabled: false, cut: false, upper: null, bleedT: 0, restT: 0, pump: 0, parryT: 0,
   });
+  if (e.kind === 'turret') placeTurret(e);
 }
 
 export const isAlive = (e) => !e.dead;
+// Turrets (and anything else mounted) don't hold the gate shut.
+export const countsForClear = (e) => e.kind !== 'turret';
+
+// A turret's def x, y is its mount point. mount: 'ceiling' (hangs below) or 'wall' (sticks out toward `face`).
+// Unset: decided on the first update from the room (solid just above the point = ceiling).
+function placeTurret(e) {
+  if (!e.mount) return;
+  e.facing = e.face0;
+  if (e.mount === 'ceiling') { e.x = e.x0; e.y = e.y0 + e.h; } else { e.x = e.x0 + e.facing * (e.w / 2); e.y = e.y0 + e.h / 2; }
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Senses and footing
 const eye = (e) => ({ x: e.x + e.facing * 2, y: e.y - e.h + 5 });
+// Line of sight through tiles and through props that block sight (steam). props.js installs room.propLos.
+export function clearLine(room, x0, y0, x1, y1) {
+  return lineOfSight(room, x0, y0, x1, y1) && !(room.propLos && room.propLos(x0, y0, x1, y1));
+}
 
 export function sees(e, p, room) {
   if (p.caught || e.dead) return false;
@@ -58,12 +89,12 @@ export function sees(e, p, room) {
   if (Math.abs(dy) > ET.SEE_DY) return false;
   const front = dx * e.facing >= 0, d = Math.hypot(dx, dy);
   if (d > (front ? ET.SEE_FRONT : ET.SEE_BACK)) return false;
-  return lineOfSight(room, o.x, o.y, p.x, p.y - 9);
+  return clearLine(room, o.x, o.y, p.x, p.y - 9);
 }
 
 function hazardAt(room, x, y, pad = 0) {
   for (const h of room.hazards || []) if (x >= h.x - pad && x <= h.x + h.w + pad && y >= h.y - pad && y <= h.y + h.h + pad) return true;
-  return false;
+  return !!(room.propHazard && room.propHazard(x, y, pad)); // live zap strips from props.js
 }
 const floorAt = (room, x, y) => { const t = tileAt(room, Math.floor(x / TILE), Math.floor(y / TILE)); return t === SOLID || t === ONEWAY; };
 
@@ -88,13 +119,21 @@ function tryHop(room, e, K) {
 }
 
 // Gun hand and muzzle (world). Shared by update (bullets, laser) and draw, so they line up.
-function shoulder(e) { return { x: e.x + e.facing * 1, y: e.y - 21 }; }
+function shoulder(e) {
+  if (e.kind === 'turret') return e.mount === 'ceiling' ? { x: e.x, y: e.y - 3 } : { x: e.x, y: e.y - e.h / 2 };
+  return { x: e.x + e.facing * 1, y: e.y - 21 };
+}
 export function muzzle(e) {
   const s = shoulder(e), d = e.aimDir || { x: e.facing, y: 0 };
-  return { x: s.x + d.x * 15, y: s.y + d.y * 15 };
+  const L = e.kind === 'turret' ? 7 : e.kind === 'shotgunner' ? 18 : 15;
+  return { x: s.x + d.x * L, y: s.y + d.y * L };
 }
 function raycast(room, x, y, dx, dy, max = 420) {
-  for (let t = 2; t < max; t += 2) { const px = x + dx * t, py = y + dy * t; if (solidAtPx(room, px, py)) return { x: px, y: py, hit: true }; }
+  for (let t = 2; t < max; t += 2) {
+    const px = x + dx * t, py = y + dy * t;
+    if (solidAtPx(room, px, py)) return { x: px, y: py, hit: true };
+    if (room.propLos && t % 8 === 0 && room.propLos(x, y, px, py)) return { x: px, y: py, hit: true }; // into steam
+  }
   return { x: x + dx * max, y: y + dy * max, hit: false };
 }
 
@@ -104,14 +143,19 @@ export function updateEnemy(e, p, room, dt, events, time, bullets) {
   e.clock += dt;
   if (e.flashT > 0) e.flashT -= dt;
   if (e.recoil > 0) e.recoil -= dt;
+  if (e.kind === 'turret') { updateTurret(e, p, room, dt, events, bullets); return; }
   if (e.dead) { updateRagdoll(e, room, dt, events); return; }
   const K = ENEMY_KINDS[e.kind];
   const dx = p.x - e.x, dy = p.y - e.y, dist = Math.hypot(dx, dy);
   let targetVx = 0;
+  if (e.parryT > 0) e.parryT -= dt;
 
-  if (e.state === 'patrol') {
+  if (e.staggerT > 0) { // a brute hit by a thrown item: reeling, guard down
+    e.staggerT -= dt; e.act = null; e.aim = null;
+    if (e.staggerT <= 0) { e.state = 'fight'; e.act = 'chase'; e.farT = 0; }
+  } else if (e.state === 'patrol') {
     e.aim = null;
-    if (!(p.graceT > 0) && sees(e, p, room)) notice(e, p, events); // a fresh arrival or respawn gets 2 s of peace
+    if (!(p.graceT > 0) && sees(e, p, room)) notice(e, p, events); // a fresh arrival or restart gets a moment of peace
     else if (e.patrol) {
       const [a, b] = e.patrol;
       if (e.x < a - 3) e.facing = 1; else if (e.x > b + 3) e.facing = -1;
@@ -130,13 +174,13 @@ export function updateEnemy(e, p, room, dt, events, time, bullets) {
     if (!p.caught) e.facing = sign(dx) || e.facing;
     if (e.timer <= 0) {
       e.state = 'fight'; e.farT = 0;
-      e.act = e.kind === 'gunman' ? 'move' : 'chase'; e.actT = 0; e.cool = 0.15;
+      e.act = GUN[e.kind] ? 'move' : 'chase'; e.actT = 0; e.cool = 0.15;
     }
   } else if (e.state === 'fight') {
     if (dist > ET.LOSE_DIST) e.farT += dt; else e.farT = 0;
     if (e.farT > ET.LOSE_TIME) { e.state = 'patrol'; e.act = null; e.aim = null; e.timer = 0.6; e.farT = 0; }
-    else if (p.caught) { e.aim = null; if (e.act !== 'recover') e.act = e.kind === 'gunman' ? 'move' : 'chase'; }
-    else if (e.kind === 'gunman') targetVx = fightGunman(e, p, room, dt, events, bullets, K, dx, dy, dist);
+    else if (p.caught) { e.aim = null; e.pump = 0; if (e.act !== 'recover') e.act = GUN[e.kind] ? 'move' : 'chase'; }
+    else if (GUN[e.kind]) targetVx = fightGunman(e, p, room, dt, events, bullets, K, dx, dy, dist);
     else targetVx = fightMelee(e, p, room, dt, events, K, dx, dy);
   }
 
@@ -160,16 +204,16 @@ function notice(e, p, events) {
   events.push({ type: 'alert', e });
 }
 
-// Wake an idle enemy (gunshot, a friend going down, a thrown bottle shattering nearby).
+// Wake an idle enemy (gunshot, a friend going down, a thrown bottle shattering nearby). He turns toward the sound.
 export function hearNoise(e, x, y, radius) {
-  if (e.dead || e.state !== 'patrol' || Math.hypot(e.x - x, e.y - y) > radius) return false;
+  if (e.dead || e.kind === 'turret' || e.state !== 'patrol' || Math.hypot(e.x - x, e.y - y) > radius) return false;
   e.state = 'notice'; e.timer = ET.NOTICE + 0.1; e.facing = sign(x - e.x) || e.facing;
   return true;
 }
 // Optional helper: when one enemy calls 'alert', patrolling friends nearby who can see him join in.
 export function alertNearby(enemies, src, room, events, radius = 220) {
   for (const o of enemies) {
-    if (o === src || o.dead || o.state !== 'patrol') continue;
+    if (o === src || o.dead || o.state !== 'patrol' || o.kind === 'turret') continue;
     if (Math.hypot(o.x - src.x, o.y - src.y) > radius) continue;
     if (!lineOfSight(room, o.x, o.y - o.h + 5, src.x, src.y - src.h + 5)) continue;
     o.state = 'notice'; o.timer = ET.NOTICE + 0.15; o.facing = sign(src.x - o.x) || o.facing;
@@ -179,7 +223,11 @@ export function alertNearby(enemies, src, room, events, radius = 220) {
 
 function fightMelee(e, p, room, dt, events, K, dx, dy) {
   let tv = 0;
-  if (e.act === 'windup') {
+  if (e.act === 'guard') { // parry thug: the beat after a parry, bat across his chest, then he winds up
+    e.actT -= dt;
+    if (Math.abs(dx) > 2) e.facing = sign(dx);
+    if (e.actT <= 0) { e.act = 'windup'; e.actT = K.windup; events.push({ type: 'windup', e }); }
+  } else if (e.act === 'windup') {
     e.actT -= dt;
     if (Math.abs(dx) > 2) e.facing = sign(dx); // Katana Zero rule: they turn instantly, even mid wind-up
     if (e.actT <= 0) { e.act = 'swing'; e.actT = K.swing; e.hitDone = false; events.push({ type: 'swing', e }); }
@@ -210,28 +258,46 @@ function fightMelee(e, p, room, dt, events, K, dx, dy) {
   return tv;
 }
 
+// Fire: one fast bullet (gunman, turret) or a 5-pellet fan (shotgunner). Every shot remembers its shooter (`from`),
+// so main can delete a dead shooter's bullets in flight (rec 6).
+function fire(e, K, bullets, events) {
+  const m = muzzle(e), d = e.aimDir;
+  if (bullets) {
+    if (K.pellets) {
+      const a0 = Math.atan2(d.y, d.x), n = K.pellets;
+      for (let i = 0; i < n; i++) {
+        const a = a0 + (i - (n - 1) / 2) * K.spread, sp = K.bullet * (i % 2 ? 0.94 : 1);
+        bullets.push({ x: m.x, y: m.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, owner: 'enemy', t: 0, kind: 'pellet', life: K.pelletLife, px: m.x, py: m.y, from: e });
+      }
+    } else bullets.push({ x: m.x, y: m.y, vx: d.x * K.bullet, vy: d.y * K.bullet, owner: 'enemy', t: 0, kind: 'bullet', px: m.x, py: m.y, from: e });
+  }
+  events.push({ type: 'shoot', x: m.x, y: m.y, e, pellets: !!K.pellets });
+  e.flashT = K.pellets ? 0.12 : 0.09; e.recoil = K.pellets ? 0.24 : 0.16;
+}
+
 function fightGunman(e, p, room, dt, events, bullets, K, dx, dy, dist) {
   let tv = 0;
   const s = shoulder(e), tx = p.x, ty = p.y - 8;
-  const los = lineOfSight(room, s.x, s.y, tx, ty);
+  const los = clearLine(room, s.x, s.y, tx, ty);
+  const laser = e.kind === 'gunman';
   e.cool -= dt;
   if (e.act === 'aim') {
     e.actT -= dt;
-    if (e.actT > K.lock) { // tracking; the last K.lock seconds the laser freezes so Kit can step out of it
-      if (!los) { e.act = 'move'; e.aim = null; e.cool = 0.3; return 0; }
+    e.pump = clamp(1 - e.actT / K.aim, 0, 1);
+    if (e.actT > K.lock) { // tracking; the last K.lock seconds the aim freezes so Kit can step out of it
+      if (!los) { e.act = 'move'; e.aim = null; e.pump = 0; e.cool = 0.3; return 0; }
       e.facing = sign(dx) || e.facing;
       const ax = tx - s.x, ay = ty - s.y, n = Math.hypot(ax, ay) || 1;
       let ux = ax / n, uy = ay / n;
-      // a pistol can't aim behind or straight down: keep the aim in the front half, at most ~70 degrees off level
+      // a gun can't aim behind or straight down: keep the aim in the front half, at most ~70 degrees off level
       if (ux * e.facing < 0.34) { ux = e.facing * 0.34; uy = sign(uy) * Math.sqrt(1 - 0.34 * 0.34); }
       e.aimDir = { x: ux, y: uy };
     }
     const m = muzzle(e);
-    e.aim = raycast(room, m.x, m.y, e.aimDir.x, e.aimDir.y);
+    e.aim = laser ? raycast(room, m.x, m.y, e.aimDir.x, e.aimDir.y) : null; // the shotgunner's tell is the pump
     if (e.actT <= 0) {
-      if (bullets) bullets.push({ x: m.x, y: m.y, vx: e.aimDir.x * K.bullet, vy: e.aimDir.y * K.bullet, owner: 'enemy', from: e, t: 0, kind: 'bullet', px: m.x, py: m.y });
-      events.push({ type: 'shoot', x: m.x, y: m.y, e });
-      e.act = 'move'; e.cool = K.cool; e.flashT = 0.09; e.recoil = 0.16; e.aim = null;
+      fire(e, K, bullets, events);
+      e.act = 'move'; e.cool = K.cool; e.aim = null; e.pump = 0;
     }
     return 0;
   }
@@ -247,8 +313,8 @@ function fightGunman(e, p, room, dt, events, bullets, K, dx, dy, dist) {
     tryHop(room, e, K);
     if (ground ? safeAhead(room, e, e.facing, dy > 12) : e.hopping) tv = e.facing * K.run;
   }
-  if (e.cool <= 0 && los && dist < 260 && ground && !e.offscreen) { // never fires from off screen
-    e.act = 'aim'; e.actT = K.aim;
+  if (e.cool <= 0 && los && dist < K.range && ground && !e.offscreen) { // never fires from off screen
+    e.act = 'aim'; e.actT = K.aim; e.pump = 0;
     const ax = tx - s.x, ay = ty - s.y, n = Math.hypot(ax, ay) || 1;
     e.aimDir = { x: ax / n, y: ay / n };
     events.push({ type: 'aim', e });
@@ -257,25 +323,167 @@ function fightGunman(e, p, room, dt, events, bullets, K, dx, dy, dist) {
   return tv;
 }
 
+// Lookout turret: no notice beat, no movement. Sees Kit in range (front half for a wall mount, below for a ceiling
+// mount), lasers for K.aim, fires once, cools down. A breaker sets e.disabled. Killed only by a slash.
+function updateTurret(e, p, room, dt, events, bullets) {
+  const K = ENEMY_KINDS.turret;
+  if (!e.mount) { e.mount = solidAtPx(room, e.x0, e.y0 - 2) ? 'ceiling' : 'wall'; placeTurret(e); }
+  if (e.dead) { e.koT += dt; return; }
+  e.cool -= dt;
+  if (e.disabled) { e.aim = null; e.act = null; return; }
+  const s = shoulder(e), tx = p.x, ty = p.y - 8, ax = tx - s.x, ay = ty - s.y, d = Math.hypot(ax, ay) || 1;
+  const inArc = e.mount === 'ceiling' ? ay > -4 : ax * e.facing > 0;
+  const canSee = !p.caught && !(p.graceT > 0) && !e.offscreen && d < K.range && inArc && clearLine(room, s.x, s.y, tx, ty);
+  if (e.act === 'aim') {
+    e.actT -= dt;
+    if (e.actT > K.lock) {
+      if (!canSee) { e.act = null; e.aim = null; e.cool = 0.4; return; }
+      e.aimDir = { x: ax / d, y: ay / d };
+    }
+    const m = muzzle(e);
+    e.aim = raycast(room, m.x, m.y, e.aimDir.x, e.aimDir.y);
+    if (e.actT <= 0) { fire(e, K, bullets, events); e.act = null; e.aim = null; e.cool = K.cool; }
+    return;
+  }
+  e.aim = null;
+  if (!e.aimDir) e.aimDir = e.mount === 'ceiling' ? { x: e.facing * 0.5, y: 0.87 } : { x: e.facing, y: 0 };
+  if (e.cool <= 0 && canSee) { e.act = 'aim'; e.actT = K.aim; e.aimDir = { x: ax / d, y: ay / d }; events.push({ type: 'aim', e }); }
+}
+
 // ---------------------------------------------------------------------------------------------------------------
-// Knockout
-export function killEnemy(e, dx, dy, events) {
+// Guards: which slashes bounce off. Kit is "in front" when he is on the side the enemy faces (directly overhead
+// counts as behind, so jumping over a brute works).
+function inFront(e, p) {
+  const dx = p.x - e.x;
+  if (Math.abs(dx) < 3 && p.y < e.y - e.h + 4) return false;
+  return dx * e.facing >= -1;
+}
+// -> 'parry' | 'block' | null (null = the slash lands).
+export function slashBlockedBy(e, p) {
+  if (!e || e.dead) return null;
+  if (e.kind === 'parry') return e.act === 'recover' || e.staggerT > 0 || !inFront(e, p) ? null : 'parry';
+  if (e.kind === 'brute') return e.staggerT > 0 || !inFront(e, p) ? null : 'block';
+  return null;
+}
+// Kit's slash bounced: shove him PARRY_PUSH px away, stagger him PARRY_STAGGER s (player.js freeze), end the slash.
+export function knockBack(p, e, room) {
+  const d = sign(p.x - e.x) || -e.facing;
+  if (p.slash) p.slash.t = p.slash.dur; // spent (kept as an object so main's code after the kill loop still reads it)
+  p.dashT = 0; p.vx = 0; p.vy = Math.min(p.vy, 0);
+  if (room) moveX(room, p, d * ET.PARRY_PUSH); else p.x += d * ET.PARRY_PUSH;
+  p.freeze = Math.max(p.freeze || 0, ET.PARRY_STAGGER); p.staggerT = ET.PARRY_STAGGER;
+  p.slashCD = Math.max(p.slashCD || 0, ET.PARRY_STAGGER);
+}
+// The whole slash-vs-enemies step for main (replaces its kill loop): kills with a cut, or bounces off a guard.
+// hitFn as in player.slashHit. Pushes 'parry' / 'block' events { e, x, y } on a bounce.
+export function slashEnemies(enemies, p, hitFn, room, events) {
+  for (const e of enemies) {
+    if (e.dead || p.slash.hit.has(e) || !enemyHitBy(e, hitFn)) continue;
+    p.slash.hit.add(e);
+    const g = slashBlockedBy(e, p);
+    if (g) {
+      events.push({ type: g, e, x: e.x + e.facing * 5, y: e.y - e.h * 0.6 });
+      if (g === 'parry') { e.act = 'guard'; e.actT = ENEMY_KINDS.parry.guard; e.parryT = 0.2; e.facing = sign(p.x - e.x) || e.facing; }
+      else { e.parryT = 0.2; if (e.state !== 'fight') { e.state = 'fight'; e.act = 'chase'; } }
+      knockBack(p, e, room);
+      return; // the slash is spent
+    }
+    killEnemy(e, p.slash.dx, p.slash.dy, events, { cut: e.kind !== 'turret' });
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Knockout. opts.cut (slash kills only): the body splits at the waist. The lower half ragdolls as e itself; the
+// upper half is e.upper { x, y (its centre), vx, vy, rot, spin, rest }, launched along the slash, faster. Both push
+// 'bleed' events { x, y, dx, dy } every BLEED_EVERY s of world time while flying and BLEED_AFTER s after resting.
+// Throws, doors, bullets and props stay whole kills (knocked out, dizzy).
+export function killEnemy(e, dx, dy, events, opts) {
   if (e.dead) return false;
   const n = Math.hypot(dx, dy) || 1, nx = n ? dx / n : 0, ny = n ? dy / n : 0;
   const cx = e.x, cy = e.y - e.h / 2;
-  e.dead = true; e.state = 'dead'; e.act = null; e.aim = null; e.rest = false; e.koT = 0;
+  e.dead = true; e.state = 'dead'; e.act = null; e.aim = null; e.rest = false; e.koT = 0; e.staggerT = 0;
+  if (e.kind === 'turret') { // a mount doesn't fall: it breaks, sparks, and stays
+    e.vx = 0; e.vy = 0; e.rest = true;
+    if (events) events.push({ type: 'enemyDown', e, x: cx, y: cy, dx: nx, dy: ny }, { type: 'spark', x: cx, y: cy });
+    return true;
+  }
+  const cut = !!(opts && opts.cut);
+  const R = RIG[e.kind], fullH = e.h;
   e.vx = nx * ET.KO_SPEED; e.vy = ny * ET.KO_SPEED - ET.KO_UP;
   e.spin = (sign(nx) || (e.seed & 1 ? 1 : -1)) * (11 + (e.seed % 5));
   e.rot = 0;
   e.facing = -(sign(nx) || e.facing); // knocked back: falls away from the hit, facing it
   e.h = 10; // ragdoll body: short box at the feet, so the tumble never sticks in ceilings
   e.drop = { x: cx + e.facing * 4, y: cy - 4, vx: nx * 120 + (e.seed % 40) - 20, vy: -170, rot: 0, spin: 16 * (sign(nx) || 1), rest: false };
-  if (events) events.push({ type: 'enemyDown', e, x: cx, y: cy, dx: nx, dy: ny });
+  if (cut) {
+    e.cut = true;
+    // the legs only stagger back a little; the top half takes the slash
+    e.vx = nx * ET.KO_SPEED * 0.3; e.vy = -40; e.spin = (sign(nx) || 1) * 4;
+    const upY = e.y + (R.hip + R.sh) / 2 - 6; // centre of the upper half (waist up, head included)
+    e.upper = {
+      x: e.x, y: upY, vx: nx * ET.CUT_SPEED, vy: ny * ET.CUT_SPEED - ET.CUT_UP,
+      rot: 0, spin: (sign(nx) || 1) * (9 + (e.seed % 4)), rest: false, restT: 0, bleedT: 0,
+    };
+    e.bleedT = 0; e.restT = 0;
+    if (events) events.push({ type: 'bleed', x: e.x, y: e.y + R.hip, dx: nx, dy: ny - 0.5 });
+  }
+  if (events) events.push({ type: 'enemyDown', e, x: cx, y: cy, dx: nx, dy: ny, cut, h: fullH });
   return true;
+}
+
+// The cut ends in world space (for bleed events and the stump art).
+function cutEnds(e) {
+  const R = RIG[e.kind], f = e.facing || 1;
+  const pivotY = R.hip / 2, lift = lowerLift(e);
+  const v = (R.hip + 1) - pivotY, s = Math.sin(e.rot), c = Math.cos(e.rot);
+  const lower = { x: e.x - v * s * f, y: e.y - lift + v * c, dx: -s * f, dy: c * -1 };
+  const u = e.upper, uv = (R.hip) - upperPivot(e), us = Math.sin(u.rot), uc = Math.cos(u.rot);
+  const upper = { x: u.x - uv * us * f, y: u.y + uv * uc, dx: -us * f, dy: uc };
+  return { lower, upper };
+}
+const upperPivot = (e) => { const R = RIG[e.kind]; return (R.hip + R.sh) / 2 - 6; };
+function lowerLift(e) {
+  const R = RIG[e.kind], a = Math.abs(Math.sin(e.rot)), b = Math.abs(Math.cos(e.rot));
+  return b * (-R.hip / 2) + a * (R.half - 1);
+}
+
+function updateUpper(e, room, dt, events) {
+  const u = e.upper;
+  if (!u.rest) {
+    u.vy = Math.min(u.vy + ET.KO_GRAVITY * dt, 380);
+    const nx = u.x + u.vx * dt;
+    if (solidAtPx(room, nx + sign(u.vx) * 4, u.y)) { u.vx *= -0.35; u.spin *= -0.6; if (events && Math.abs(u.vx) > 40) events.push({ type: 'thud', x: u.x, y: u.y, e }); }
+    else u.x = nx;
+    const ny = u.y + u.vy * dt;
+    if (u.vy > 0 && floorAt(room, u.x, ny + 4)) {
+      u.y = Math.floor((ny + 4) / TILE) * TILE - 4;
+      if (u.vy > 90) { u.vy *= -0.3; u.vx *= 0.55; u.spin *= 0.5; if (events) events.push({ type: 'thud', x: u.x, y: u.y, e }); }
+      else { u.vy = 0; u.vx = approach(u.vx, 0, 520 * dt); }
+      const lie = lyingAngle(u.rot);
+      u.rot = approach(u.rot, lie, 12 * dt);
+      if (Math.abs(u.vx) < 5 && u.vy === 0 && Math.abs(u.rot - lie) < 0.02) { u.rest = true; u.rot = lie; }
+    } else if (u.vy < 0 && solidAtPx(room, u.x, ny - 5)) u.vy = 0;
+    else { u.y = ny; u.rot += u.spin * dt; }
+    if (u.y > room.h + 60) u.rest = true;
+  } else u.restT += dt;
+  // bleed from both cut ends
+  const ends = cutEnds(e);
+  u.bleedT += dt;
+  if (u.restT < ET.BLEED_AFTER && u.bleedT >= ET.BLEED_EVERY) {
+    u.bleedT = 0;
+    if (events) events.push({ type: 'bleed', x: ends.upper.x, y: ends.upper.y, dx: ends.upper.dx + u.vx / 400, dy: ends.upper.dy + u.vy / 400 });
+  }
+  if (e.rest) e.restT += dt;
+  e.bleedT += dt;
+  if (e.restT < ET.BLEED_AFTER && e.bleedT >= ET.BLEED_EVERY) {
+    e.bleedT = 0;
+    if (events) events.push({ type: 'bleed', x: ends.lower.x, y: ends.lower.y, dx: ends.lower.dx, dy: Math.min(ends.lower.dy, -0.6) });
+  }
 }
 
 function updateRagdoll(e, room, dt, events) {
   e.koT += dt;
+  if (e.upper) updateUpper(e, room, dt, events);
   const d = e.drop;
   if (d && !d.rest) {
     d.vy = Math.min(d.vy + ET.KO_GRAVITY * dt, 360);
@@ -316,12 +524,18 @@ function lyingAngle(r) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Bullets and thrown items. Bullet: {x,y,vx,vy,owner:'enemy'|'player',t, kind?:'bullet'|'throw', item?}
+// Bullets and thrown items. Bullet: {x,y,vx,vy,owner:'enemy'|'player',t, kind?:'bullet'|'pellet'|'throw', item?,
+// life?, from?}. Pellets (shotgun) kill Kit and can't be slashed back. Rules on hitting enemies:
+// - turret: deflected bullets and throws don't hurt it (only a slash does);
+// - brute: a deflected bullet into his front is stopped by the guard; a thrown item into his front staggers him
+//   (turns to face where it came from, guard down STAGGER s); a throw into his back kills;
+// - parry thug: throws and bullets kill (that's his counter).
 const ITEM_GRAVITY = { bottle: true, brick: true, knife: false };
 
 function bodyHit(e, x, y, r) {
   return x + r > e.x - e.w / 2 && x - r < e.x + e.w / 2 && y + r > e.y - e.h && y - r < e.y;
 }
+const hitsFront = (e, vx) => e.facing * vx < 0; // the shot travels toward his face
 
 export function updateBullets(bullets, enemies, room, p, dt, events) {
   for (let i = bullets.length - 1; i >= 0; i--) {
@@ -342,30 +556,41 @@ export function updateBullets(bullets, enemies, room, p, dt, events) {
       }
       if (b.owner === 'enemy') {
         if (!p.caught && !(p.invuln > 0) && b.x + 1 > p.x - 3 && b.x - 1 < p.x + 3 && b.y + 1 > p.y - 14 && b.y - 1 < p.y) {
-          events.push({ type: 'killPlayer', by: 'bullet' }); gone = true;
+          events.push({ type: 'killPlayer', by: b.kind === 'pellet' ? 'pellet' : 'bullet' }); gone = true;
         }
       } else {
         const r = thrown ? 3 : 2;
         for (const e of enemies) {
           if (e.dead || !bodyHit(e, b.x, b.y, r)) continue;
+          if (e.kind === 'turret') { if (thrown || b.deflected) { events.push({ type: 'spark', x: b.x, y: b.y, item: b.item }); gone = true; break; } continue; }
+          if (e.kind === 'brute' && !(e.staggerT > 0) && hitsFront(e, b.vx)) {
+            events.push({ type: 'spark', x: b.x, y: b.y, item: b.item }, { type: 'block', e, x: b.x, y: b.y });
+            if (thrown) {
+              e.staggerT = ENEMY_KINDS.brute.stagger; e.act = null; e.aim = null; e.state = 'fight';
+              e.facing = -(sign(b.vx) || -e.facing); // turns toward where it came from
+              events.push({ type: 'stagger', e });
+            }
+            gone = true; break;
+          }
           killEnemy(e, b.vx, b.vy, events);
           if (thrown) events.push({ type: 'spark', x: b.x, y: b.y, item: b.item });
           gone = true; break;
         }
       }
     }
-    const life = thrown ? ET.THROW_LIFE : ET.BULLET_LIFE;
+    const life = b.life || (thrown ? ET.THROW_LIFE : ET.BULLET_LIFE);
     if (!gone && (b.t > life || b.x < -24 || b.x > room.w + 24 || b.y < -80 || b.y > room.h + 24)) gone = true;
     if (gone) bullets.splice(i, 1);
   }
 }
 
 // hitFn(x, y, r) -> true if the point is inside Kit's slash. Returns how many bullets were sent back.
+// Pellets are skipped (too many to deflect, rec 12): roll through a shotgun blast.
 export function deflectBullets(bullets, hitFn, dx, dy, events) {
   const n = Math.hypot(dx, dy) || 1, nx = dx / n, ny = dy / n;
   let count = 0;
   for (const b of bullets) {
-    if (b.owner !== 'enemy' || b.kind === 'throw') continue;
+    if (b.owner !== 'enemy' || b.kind === 'throw' || b.kind === 'pellet') continue;
     if (!hitFn(b.x, b.y, 2)) continue;
     const sp = Math.hypot(b.vx, b.vy) * ET.DEFLECT_MULT;
     b.vx = nx * sp; b.vy = ny * sp; b.owner = 'player'; b.t = 0; b.deflected = true;
@@ -373,6 +598,11 @@ export function deflectBullets(bullets, hitFn, dx, dy, events) {
     count++;
   }
   return count;
+}
+
+// Remove the bullets a dead shooter left in flight (fairness, rec 6). Main can call it on every enemyDown.
+export function dropShooterBullets(bullets, e) {
+  for (let i = bullets.length - 1; i >= 0; i--) if (bullets[i].from === e && bullets[i].owner === 'enemy') bullets.splice(i, 1);
 }
 
 export function enemyHitBy(e, hitFn) {
@@ -478,6 +708,18 @@ export function populateItems(room, seed) {
 // Lights (world space). Keep it to one small rim light per live enemy plus brief action lights.
 export function enemyLights(e, time) {
   const out = [];
+  if (e.kind === 'turret') {
+    if (e.dead || e.disabled) return out;
+    const s = shoulder(e);
+    out.push({ x: s.x + e.facing * 3, y: s.y - 2, radius: 12, r: 0.9, g: 0.08, b: 0.1, haze: 0.4, shadow: false, flash: true }); // red eye
+    if (e.aim) {
+      const m = muzzle(e);
+      out.push({ x: m.x, y: m.y, radius: 20, r: 2.2, g: 0.1, b: 0.16, haze: 0.9, shadow: false, flash: true });
+      out.push({ x: e.aim.x, y: e.aim.y, radius: 16, r: 2.2, g: 0.12, b: 0.2, haze: 0.6, shadow: false, flash: true });
+    }
+    if (e.flashT > 0) { const m = muzzle(e); out.push({ x: m.x, y: m.y, radius: 80, r: 2.8, g: 2.0, b: 1.0, haze: 1.5, shadow: false, flash: true }); }
+    return out;
+  }
   if (e.dead) return out;
   const big = e.kind === 'brute';
   out.push({ x: e.x - e.facing * 3, y: e.y - e.h * 0.6, radius: big ? 30 : 24, r: 0.55, g: 0.5, b: 0.95, haze: 0.35, shadow: false, flash: true });
@@ -486,6 +728,10 @@ export function enemyLights(e, time) {
     const g = 0.6 + 1.6 * k;
     out.push({ x: e.x - e.facing * 3, y: e.y - e.h - 4, radius: 22 + 14 * k, r: 2.0 * g, g: 0.55 * g, b: 0.6 * g, haze: 0.8, shadow: false, flash: true });
   }
+  if (e.kind === 'shotgunner' && e.act === 'aim') { // the pump: a red glow building at the gun
+    const m = muzzle(e), g = 0.5 + 1.6 * e.pump;
+    out.push({ x: m.x, y: m.y, radius: 18 + 14 * e.pump, r: 2.0 * g, g: 0.3 * g, b: 0.25 * g, haze: 0.9, shadow: false, flash: true });
+  }
   if (e.aim) {
     const m = muzzle(e);
     out.push({ x: m.x, y: m.y, radius: 18, r: 2.0, g: 0.1, b: 0.18, haze: 0.9, shadow: false, flash: true });
@@ -493,7 +739,7 @@ export function enemyLights(e, time) {
   }
   if (e.flashT > 0) {
     const m = muzzle(e);
-    out.push({ x: m.x + (e.aimDir ? e.aimDir.x * 4 : 0), y: m.y, radius: 90, r: 2.8, g: 2.0, b: 1.0, haze: 1.5, shadow: false, flash: true });
+    out.push({ x: m.x + (e.aimDir ? e.aimDir.x * 4 : 0), y: m.y, radius: e.kind === 'shotgunner' ? 110 : 90, r: 2.8, g: 2.0, b: 1.0, haze: 1.5, shadow: false, flash: true });
   }
   return out;
 }
@@ -502,7 +748,9 @@ export function enemyLights(e, time) {
 // Art. Each enemy is posed on a small rig (hips, shoulders, two-bone arms and legs) and painted into a local sprite
 // buffer, outlined with a neon rim, then flipped and rotated onto the layer. Original designs: a street gang in a
 // rainy neon city. Thug: hood up, red bandana, track pants, cleaver. Gunman: black suit, red tie, shades, pistol.
-// Brute: bald with a topknot, jade vest and tattoos, gold chain, taped steel pipe.
+// Brute: bald with a topknot, jade vest and tattoos, gold chain, taped steel pipe. Shotgunner: the gunman's build in
+// an olive bomber, knit beanie and stubble, a long pump gun in both hands. Parry thug: lean, flat cap, white tee under
+// an open shirt, a short taped bat held across his chest. Turret: a small grey camera-gun box with a red eye.
 const BW = 80, BH = 80, OX = 40, OY = 64;
 const bufC = new Array(BW * BH).fill(null), bufE = new Uint8Array(BW * BH), bufA = new Uint8Array(BW * BH);
 let touched = [];
@@ -533,6 +781,13 @@ const PAL = {
   boot: hex('#17131b'), bootL: hex('#3e3746'), wrap: hex('#c02a30'),
   pipe: hex('#7e8698'), pipeS: hex('#4a5060'), pipeL: hex('#cdd5e4'), rust: hex('#8a5030'),
   star: [255, 228, 90], star2: [140, 240, 255], bang: [255, 60, 60],
+  bomber: hex('#3c4231'), bomberS: hex('#262a1f'), bomberL: hex('#5a6443'), beanie: hex('#7a1f2a'), beanieL: hex('#a8404a'),
+  cargo: hex('#2e2c28'), cargoS: hex('#1d1b18'), stubble: hex('#3a2a24'),
+  tee: hex('#d8d4c8'), teeS: hex('#a09c90'), flannel: hex('#283c5e'), flannelS: hex('#1a2640'), flannelL: hex('#a83040'),
+  cap: hex('#2c2834'), capL: hex('#4a4456'), jeans: hex('#2a3448'), jeansS: hex('#1a2030'),
+  bat: hex('#8a5a30'), batL: hex('#c08850'), batTape: hex('#e4dccc'),
+  stump: [150, 14, 28], stumpHot: [225, 40, 56], meat: [240, 120, 130],
+  tur: hex('#50545e'), turS: hex('#2c2f36'), turL: hex('#9097a6'), turEye: [255, 40, 50], turOff: hex('#3a1a1e'),
 };
 
 // Stamp an ASCII sprite. ox, oy: local position of the stamp's top-left.
@@ -572,6 +827,9 @@ const RIG = {
   thug: { hip: -12, sh: -22, thigh: 6.5, shin: 6.5, up: 5, fore: 5, limb: 2, top: 3.4, bot: 3, belly: 0, half: 4 },
   gunman: { hip: -13, sh: -22, thigh: 7, shin: 6.5, up: 5, fore: 5, limb: 2, top: 3.4, bot: 2.8, belly: 0, half: 4 },
   brute: { hip: -15, sh: -29, thigh: 8, shin: 7.5, up: 7, fore: 7, limb: 3, top: 6.4, bot: 5.4, belly: 1.6, half: 7 },
+  shotgunner: { hip: -13, sh: -22, thigh: 7, shin: 6.5, up: 5, fore: 5, limb: 2, top: 3.8, bot: 3, belly: 0, half: 4 },
+  parry: { hip: -12, sh: -22, thigh: 6.5, shin: 6.5, up: 5, fore: 5, limb: 2, top: 3, bot: 2.5, belly: 0, half: 4 },
+  turret: { hip: -2, sh: -6, thigh: 1, shin: 1, up: 1, fore: 1, limb: 1, top: 4, bot: 4, belly: 0, half: 4 },
 };
 
 // Compute the pose: hip, shoulder, feet, hands, weapon angle, telegraph glow and smear.
@@ -599,7 +857,7 @@ function computePose(e) {
     pose.footB = [Math.sin(ph + Math.PI) * stride, -Math.max(0, Math.cos(ph + Math.PI)) * lift];
     pose.bob = -Math.round(Math.abs(Math.sin(ph)));
     pose.lean = run ? 2 : 0;
-    if (e.state === 'fight' && e.kind === 'gunman' && sign(e.vx) !== e.facing) pose.lean = -1; // backpedal
+    if (e.state === 'fight' && GUN[e.kind] && sign(e.vx) !== e.facing) pose.lean = -1; // backpedal
   } else {
     pose.bob = Math.sin(e.clock * 2.4 + e.seed) > 0.55 ? 1 : 0; // breathing
     pose.footF = [2.5, 0]; pose.footB = [-2.5, 0];
@@ -608,8 +866,10 @@ function computePose(e) {
   const sw = speed > 4 && !e.air ? Math.sin(ph) * (run ? 4 : 2) : 0;
   pose.handF = [1 - sw + (run ? 2 : 0), R.sh + R.up + R.fore - 2 - (run ? 3 : 0)];
   pose.handB = [-1 + sw, R.sh + R.up + R.fore - 2 - (run ? 3 : 0)];
-  pose.wAng = e.kind === 'gunman' ? Math.PI * 0.45 : e.kind === 'brute' ? Math.PI * 0.4 : Math.PI * 0.3;
-  if (run && e.kind !== 'gunman') { pose.wAng = -Math.PI * 0.15; pose.handF = [4, R.sh + 6]; }
+  pose.wAng = GUN[e.kind] ? Math.PI * 0.45 : e.kind === 'brute' ? Math.PI * 0.4 : Math.PI * 0.3;
+  if (run && !GUN[e.kind]) { pose.wAng = -Math.PI * 0.15; pose.handF = [4, R.sh + 6]; }
+  if (e.kind === 'shotgunner') { pose.handF = [4, R.sh + 8]; pose.handB = [-2, R.sh + 9]; pose.wAng = -Math.PI * 0.12; } // carried in both hands
+  if (e.kind === 'parry' && !run) { pose.handF = [3, R.sh + 6]; pose.handB = [-1, R.sh + 4]; pose.wAng = -Math.PI * 0.82; } // bat across the chest
   if (e.state === 'notice') {
     pose.lean = -1; pose.handF = [3, R.sh + 2]; pose.handB = [-3, R.sh + 3]; pose.wAng = -Math.PI * 0.3;
     pose.bang = 1;
@@ -617,6 +877,18 @@ function computePose(e) {
   if (e.state === 'fight' && e.act === 'move' && e.kind === 'gunman') {
     // gun held ready at chest height
     pose.handF = [5, R.sh + 6]; pose.wAng = Math.PI * 0.12;
+  }
+  if (e.state === 'fight' && e.act === 'move' && e.kind === 'shotgunner') { pose.handF = [6, R.sh + 6]; pose.handB = [0, R.sh + 7]; pose.wAng = Math.PI * 0.05; }
+  if (e.act === 'guard' || e.parryT > 0) { // parry / block: weapon up across the body, braced
+    pose.lean = -1; pose.footF = [4, 0]; pose.footB = [-4, 0];
+    pose.handF = [4, R.sh + 2]; pose.handB = [1, R.sh + 1];
+    pose.wAng = -Math.PI * 0.6;
+    pose.glow = e.parryT > 0 ? 0.9 : 0;
+  }
+  if (e.staggerT > 0) { // reeling: thrown back, arms out, guard down
+    const w = Math.sin(e.clock * 22) * 1.5;
+    pose.lean = -3; pose.footF = [5 + w, 0]; pose.footB = [-3, 0];
+    pose.handF = [6, R.sh - 1 + w]; pose.handB = [-6, R.sh + 1 - w]; pose.wAng = -Math.PI * 0.05;
   }
   if (e.act === 'windup') {
     const k = clamp(1 - e.actT / K.windup, 0, 1), ease = 1 - (1 - k) * (1 - k);
@@ -643,14 +915,21 @@ function computePose(e) {
     pose.handF = [7, R.sh + 9]; pose.handB = e.kind === 'brute' ? [5, R.sh + 9] : [-3, R.sh + 6];
     pose.wAng = Math.PI * 0.38;
   }
-  if (e.kind === 'gunman' && (e.act === 'aim' || e.recoil > 0)) {
+  if (GUN[e.kind] && (e.act === 'aim' || e.recoil > 0)) {
     const d = e.aimDir || { x: e.facing, y: 0 };
     let a = Math.atan2(d.y, d.x * e.facing);
-    if (e.recoil > 0) a -= 0.5 * (e.recoil / 0.16);
+    if (e.recoil > 0) a -= (e.kind === 'shotgunner' ? 0.7 : 0.5) * (e.recoil / (e.kind === 'shotgunner' ? 0.24 : 0.16));
+    if (e.kind === 'shotgunner' && e.act === 'aim') pose.pump = e.pump; // the fore-grip racks back and forward
     pose.gunAng = a;
     const L = 9.5;
     pose.handF = [1 + Math.cos(a) * L, R.sh + 1 + Math.sin(a) * L];
     pose.handB = [1 + Math.cos(a) * (L - 2), R.sh + 2 + Math.sin(a) * (L - 2)]; // two-handed grip while aiming
+    if (e.kind === 'shotgunner') { // stock at the shoulder, the back hand on the fore-grip (racks during the pump)
+      const rack = e.act === 'aim' ? Math.sin(clamp(e.pump * 1.6, 0, 1) * Math.PI) * 3 : 0;
+      pose.handF = [1 + Math.cos(a) * 5, R.sh + 1 + Math.sin(a) * 5];
+      pose.handB = [1 + Math.cos(a) * (11 - rack), R.sh + 2 + Math.sin(a) * (11 - rack)];
+      pose.rack = rack;
+    }
     pose.wAng = a;
     pose.lean = -1;
     pose.footF = [4, 0]; pose.footB = [-4, 0];
@@ -708,7 +987,47 @@ function drawPipe(P, hx, hy, ang, glow) {
   }
   return { x: hx + c * 18, y: hy + s * 18 };
 }
-const weaponLen = { thug: 10, gunman: 7, brute: 18 };
+// Pump gun: wooden stock behind the grip hand, a long double tube forward, a fore-grip that racks. glow = the pump tell.
+function drawShotgun(P, hx, hy, ang, flash, glow = 0, rack = 0) {
+  const c = Math.cos(ang), s = Math.sin(ang), nx = -s, ny = c;
+  for (let t = -5; t <= 0; t += 0.5) for (let k = -0.5; k <= (t < -2.5 ? 1.5 : 1); k += 0.5) P(hx + c * t + nx * k, hy + s * t + ny * k, k < 0 ? PAL.batL : PAL.bat); // stock
+  for (let t = 0; t <= 13; t += 0.5) for (let k = -1; k <= 0.5; k += 0.5) {
+    let col = k < -0.5 ? PAL.gunH : t > 2 && k > 0 ? PAL.gunL : PAL.gun, em = 0;
+    if (glow > 0 && k < -0.5) { col = mix(col, glow > 0.8 ? PAL.teleHot : PAL.tele, glow); em = Math.round(200 * glow); }
+    P(hx + c * t + nx * k, hy + s * t + ny * k, col, em);
+  }
+  const g0 = 7 - rack; // the fore-grip
+  for (let t = g0; t <= g0 + 3; t += 0.5) for (let k = 0.5; k <= 1.5; k += 0.5) P(hx + c * t + nx * k, hy + s * t + ny * k, t > g0 + 2 ? PAL.batL : PAL.bat);
+  const mx = hx + c * 13.5, my = hy + s * 13.5;
+  if (flash > 0) for (let t = 1; t <= 7; t += 0.5) {
+    const w = t < 3 ? 2 : t < 5 ? 3 : 1.5;
+    for (let k = -w; k <= w; k += 0.5) if ((Math.abs(k) + t) % 2 < 1.4) P(mx + c * t + nx * k, my + s * t + ny * k, t < 3 ? [255, 255, 230] : [255, 190, 80], 255);
+  }
+  return { x: mx, y: my };
+}
+// Short bat: taped grip, thick wooden end with a steel band.
+function drawBat(P, hx, hy, ang, glow) {
+  const c = Math.cos(ang), s = Math.sin(ang), nx = -s, ny = c;
+  for (let t = -2; t <= 11; t += 0.5) {
+    const thick = t > 4 ? 1.5 : t > 1 ? 1 : 0.5;
+    for (let k = -thick + 0.5; k <= thick; k += 0.5) {
+      let col = t < 2 ? (Math.floor(t * 2) % 2 ? PAL.batTape : PAL.ink) : k < 0 ? PAL.batL : PAL.bat;
+      if (t >= 8 && t <= 8.5) col = PAL.steel;
+      let em = 0;
+      if (glow > 0 && t >= 2) { col = mix(col, glow > 0.8 ? PAL.teleHot : PAL.tele, (k < 0 ? 1 : 0.5) * glow); em = Math.round((k < 0 ? 255 : 110) * glow); }
+      P(hx + c * t + nx * k, hy + s * t + ny * k, col, em);
+    }
+  }
+  return { x: hx + c * 11, y: hy + s * 11 };
+}
+function drawWeapon(P, kind, hx, hy, ang, glow, flash, rack) {
+  if (kind === 'thug') return drawCleaver(P, hx, hy, ang, glow);
+  if (kind === 'brute') return drawPipe(P, hx - Math.cos(ang) * 2, hy - Math.sin(ang) * 2, ang, glow);
+  if (kind === 'parry') return drawBat(P, hx, hy, ang, glow);
+  if (kind === 'shotgunner') return drawShotgun(P, hx, hy, ang, flash, glow, rack);
+  return drawPistol(P, hx, hy, ang, flash);
+}
+const weaponLen = { thug: 10, gunman: 7, brute: 18, shotgunner: 13, parry: 11 };
 
 // --- heads (facing right; stamp grids, '.' = empty) ---
 const HEAD = {
@@ -732,6 +1051,25 @@ const HEAD = {
     '.ksssssn',
     '..sssMs.',
     '..ssss..',
+  ],
+  shotgunner: [
+    '..bbbb..',
+    '.bBBBBb.',
+    'bbbbbbbb',
+    '.essssss',
+    '.esssEsn',
+    '.ksssssn',
+    '..kkkMk.',
+    '..kkkk..',
+  ],
+  parry: [
+    '.ccccc...',
+    'cCCCCCCC.',
+    '.kksssss.',
+    '.kssEsss.',
+    '.essssn..',
+    '..sssMs..',
+    '..ssss...',
   ],
   brute: [
     '...nn.....',
@@ -765,6 +1103,12 @@ function headMap(e, pal) {
   if (e.kind === 'gunman') return {
     k: PAL.hair, K: PAL.hairL, s: pal.skin, e: pal.skinS, n: pal.skinL, M: pal.skinS, G: PAL.glass,
     g: e.dead ? PAL.glass : [PAL.glint, 160],
+  };
+  if (e.kind === 'shotgunner') return {
+    b: PAL.beanie, B: PAL.beanieL, s: pal.skin, e: pal.skinS, n: pal.skinL, E: eyeC, k: PAL.stubble, M: pal.skinS,
+  };
+  if (e.kind === 'parry') return {
+    c: PAL.cap, C: PAL.capL, k: PAL.hair, s: pal.skin, e: pal.skinS, n: pal.skinL, E: eyeC, M: pal.skinS,
   };
   return {
     s: pal.skin, S: pal.skinL, e: pal.skinS, t: shade(pal.skin, 0.62), E: eyeC, B: PAL.ink, c: mix(pal.skin, [255, 255, 255], 0.35),
@@ -804,10 +1148,11 @@ function paintBody(e, pose) {
   const legLen = R.thigh + R.shin, armL = R.up + R.fore;
   const kind = e.kind;
   // colours per kind
-  const legC = kind === 'thug' ? PAL.pants : kind === 'gunman' ? PAL.suit : PAL.trousers;
-  const legS = kind === 'thug' ? PAL.pantsS : kind === 'gunman' ? PAL.suitS : PAL.trousersS;
-  const armC = kind === 'thug' ? pal.hood[0] : kind === 'gunman' ? PAL.suit : pal.skin;
-  const armS = kind === 'thug' ? pal.hood[1] : kind === 'gunman' ? PAL.suitS : pal.skinS;
+  const legC = { thug: PAL.pants, gunman: PAL.suit, brute: PAL.trousers, shotgunner: PAL.cargo, parry: PAL.jeans }[kind];
+  const legS = { thug: PAL.pantsS, gunman: PAL.suitS, brute: PAL.trousersS, shotgunner: PAL.cargoS, parry: PAL.jeansS }[kind];
+  const armC = { thug: pal.hood[0], gunman: PAL.suit, brute: pal.skin, shotgunner: PAL.bomber, parry: PAL.flannel }[kind];
+  const armS = { thug: pal.hood[1], gunman: PAL.suitS, brute: pal.skinS, shotgunner: PAL.bomberS, parry: PAL.flannelS }[kind];
+  const shoeKind = kind === 'parry' ? 'thug' : kind === 'shotgunner' ? 'brute' : kind;
 
   const leg = (foot, back) => {
     const hx = hipX + (back ? -1 : 1), j = ik(hx, hipY, foot[0], foot[1] - 1, R.thigh, R.shin, 1);
@@ -816,7 +1161,8 @@ function paintBody(e, pose) {
     seg(j.jx, j.jy, j.ex, j.ey, R.limb, c);
     if (kind === 'thug' && !back) { seg(hx + 1, hipY + 1, j.jx + 1, j.jy, 1, PAL.stripe); seg(j.jx + 1, j.jy, j.ex + 1, j.ey - 1, 1, PAL.stripe); }
     if (kind === 'gunman' && !back) seg(j.jx + 1, j.jy, j.ex + 1, j.ey - 1, 1, PAL.suitL); // trouser crease catching light
-    shoe(kind, j.ex, j.ey + 1, back);
+    if (kind === 'shotgunner' && !back) put(j.jx + 1, j.jy + 1, PAL.bomberL); // cargo pocket
+    shoe(shoeKind, j.ex, j.ey + 1, back);
   };
   const arm = (hand, back) => {
     const sx = shX + (back ? -2 : 1), sy = shY + 1 + (kind === 'brute' ? 1 : 0);
@@ -834,6 +1180,8 @@ function paintBody(e, pose) {
     }
     if (kind === 'gunman') put(j.ex - (j.ex - j.jx) * 0.15, j.ey - (j.ey - j.jy) * 0.15, PAL.shirt); // cuff
     if (kind === 'thug') put(j.ex - (j.ex - j.jx) * 0.15, j.ey - (j.ey - j.jy) * 0.15, pal.hood[2]);
+    if (kind === 'shotgunner') put(j.ex - (j.ex - j.jx) * 0.15, j.ey - (j.ey - j.jy) * 0.15, PAL.bomberS); // ribbed cuff
+    if (kind === 'parry') { put(j.ex - (j.ex - j.jx) * 0.2, j.ey - (j.ey - j.jy) * 0.2, pal.skin); put((sx + j.jx) / 2, (sy + j.jy) / 2, PAL.flannelL); } // rolled sleeve, check
     const hs = kind === 'brute' ? 2 : 1;
     for (let i = 0; i <= hs; i++) for (let k = 0; k <= hs - 1 + (kind === 'brute' ? 1 : 0); k++) put(j.ex + i - 0.5, j.ey + k - 0.5, back ? pal.skinS : pal.skin);
     return j;
@@ -854,6 +1202,26 @@ function paintBody(e, pose) {
     const cx = shX + 0.3;
     put(cx + 2, shY + 1, PAL.sneaker); put(cx + 2, shY + 2, PAL.sneaker); put(cx + 1, shY + 3, PAL.sneakerS); put(cx + 2, shY + 4, PAL.sneaker); // drawstrings
     put(cx - 2, shY + 3, PAL.tattoo); put(cx - 1, shY + 3, PAL.tattoo); put(cx - 2, shY + 4, shade(PAL.tattoo, 0.7)); // jade crew patch
+  } else if (kind === 'shotgunner') {
+    torsoRows(R, hipX, hipY, shX, shY, (x, y, u, t, cx) => {
+      let c = u < -0.4 ? PAL.bomberS : u > 0.6 ? PAL.bomberL : PAL.bomber;
+      const rel = x - Math.round(cx);
+      if (t < 0.15) c = PAL.bomberS; // collar
+      if (rel === 2 && t > 0.15 && t < 0.9) c = PAL.gunH; // zip
+      if (y >= hipY - 1) c = PAL.bomberS; // ribbed waistband
+      put(x, y, c);
+    });
+    put(shX - 2, shY + 3, PAL.beanie); put(shX - 1, shY + 3, PAL.beanie); // sleeve patch
+    for (let i = -1; i <= 3; i++) put(shX + i - (i > 1 ? 1 : 0), shY + 2 + i, (i & 1) ? PAL.cargoS : PAL.cargo); // shell strap
+  } else if (kind === 'parry') {
+    torsoRows(R, hipX, hipY, shX, shY, (x, y, u, t, cx) => {
+      const rel = x - cx;
+      let c = u < -0.3 ? PAL.flannelS : PAL.flannel;
+      if ((Math.round(y) + Math.round(x)) % 4 === 0) c = PAL.flannelL; // check pattern
+      if (rel > -0.5 && rel < 3.5) c = u > 0.6 ? PAL.teeS : PAL.tee; // open shirt over a white tee
+      if (y === hipY) c = PAL.ink; // belt
+      put(x, y, c);
+    });
   } else if (kind === 'gunman') {
     torsoRows(R, hipX, hipY, shX, shY, (x, y, u, t, cx) => {
       let c = u < -0.4 ? PAL.suitS : u > 0.65 ? PAL.suitL : PAL.suit;
@@ -899,9 +1267,8 @@ function paintBody(e, pose) {
         for (let r = L - 2; r <= L + 1; r++) put(hx + Math.cos(a) * r, hy + Math.sin(a) * r, mix([200, 210, 255], [255, 255, 255], fall), Math.round(90 + 140 * fall), Math.round(60 + 170 * fall));
       }
     }
-    if (kind === 'thug') tip = drawCleaver(put, hx, hy, pose.wAng, pose.glow);
-    else if (kind === 'brute') tip = drawPipe(put, hx - Math.cos(pose.wAng) * 2, hy - Math.sin(pose.wAng) * 2, pose.wAng, pose.glow);
-    else tip = drawPistol(put, hx, hy, pose.wAng, e.flashT > 0 ? 1 : 0);
+    const glow = kind === 'shotgunner' && e.act === 'aim' ? (e.pump > 0.6 ? (Math.floor(e.clock * 30) % 2 ? 1 : 0.7) : 0.3 + e.pump * 0.6) : pose.glow;
+    tip = drawWeapon(put, kind, hx, hy, pose.wAng, glow, e.flashT > 0 ? 1 : 0, pose.rack || 0);
     if (pose.glow >= 1 && tip) { // the blink star on the edge: the "now dodge" tell
       for (let i = -3; i <= 3; i++) { put(tip.x + i, tip.y, PAL.teleHot, 255); put(tip.x, tip.y + i, PAL.teleHot, 255); }
       put(tip.x + 1, tip.y + 1, PAL.tele, 200); put(tip.x - 1, tip.y - 1, PAL.tele, 200); put(tip.x + 1, tip.y - 1, PAL.tele, 200); put(tip.x - 1, tip.y + 1, PAL.tele, 200);
@@ -915,7 +1282,8 @@ function paintBody(e, pose) {
 function outline(e, pose) {
   const list = touched.slice();
   const add = [];
-  const tele = pose.glow > 0 && e.act === 'windup';
+  const tele = (pose.glow > 0 && e.act === 'windup') || (e.kind === 'shotgunner' && e.act === 'aim' && e.pump > 0.5);
+  if (tele && e.kind === 'shotgunner') pose.glow = e.pump > 0.8 ? 1 : 0.8;
   for (const i of list) {
     if (bufA[i] < 200) continue;
     const x = (i % BW) - OX, y = ((i / BW) | 0) - OY;
@@ -933,8 +1301,9 @@ function outline(e, pose) {
 // in time slow enemies glow a little so the green grade keeps them readable (main sets it)
 let ENEMY_GLOW = 0;
 export function setEnemyGlow(v) { ENEMY_GLOW = v; }
-function blit(D, sx, sy, f, rot, lift, pivotY) {
-  if (!rot) {
+// keepY(ly) (optional) picks which rows of the sprite to draw (a cut half); keep = don't clear the buffer after.
+function blit(D, sx, sy, f, rot, lift, pivotY, keepY, keep) {
+  if (!rot && !keepY) {
     for (const i of touched) {
       const lx = (i % BW) - OX, ly = ((i / BW) | 0) - OY, x = sx + lx * f, y = sy + ly;
       D.px(x, y, bufC[i], bufA[i]);
@@ -942,7 +1311,7 @@ function blit(D, sx, sy, f, rot, lift, pivotY) {
     }
   } else {
     let R = 0;
-    for (const i of touched) { const lx = (i % BW) - OX, ly = ((i / BW) | 0) - OY; R = Math.max(R, Math.hypot(lx, ly - pivotY)); }
+    for (const i of touched) { const lx = (i % BW) - OX, ly = ((i / BW) | 0) - OY; if (!keepY || keepY(ly)) R = Math.max(R, Math.hypot(lx, ly - pivotY)); }
     R = Math.ceil(R) + 1;
     const c = Math.cos(rot), s = Math.sin(rot), cx = sx, cy = Math.round(sy - lift);
     for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
@@ -950,11 +1319,15 @@ function blit(D, sx, sy, f, rot, lift, pivotY) {
       const bx = Math.round(ux * f) + OX, by = Math.round(uy + pivotY) + OY;
       if (bx < 0 || by < 0 || bx >= BW || by >= BH) continue;
       const i = by * BW + bx;
-      if (!bufC[i]) continue;
+      if (!bufC[i] || (keepY && !keepY(by - OY))) continue;
       D.px(cx + dx, cy + dy, bufC[i], bufA[i]);
       if (bufE[i]) D.aux(cx + dx, cy + dy, 0, bufE[i]);
     }
   }
+  if (keep) return;
+  clearBuf();
+}
+function clearBuf() {
   for (const i of touched) { bufC[i] = null; bufE[i] = 0; bufA[i] = 0; }
   touched = [];
 }
@@ -966,8 +1339,55 @@ function bang(D, x, y, time) {
   for (const [px, py] of pts) { D.px(x + px, y + py, py === 0 ? PAL.teleHot : PAL.bang); D.aux(x + px, y + py, 0, 255); }
 }
 
+// A small camera-gun box on a wall plate or a ceiling stem: red eye, short barrel along the aim.
+function drawTurret(D, e, sx, sy, time) {
+  const f = e.facing || 1, dead = e.dead, off = e.disabled || dead;
+  const ceil = e.mount !== 'wall';
+  const P = (x, y, c, em = 0, a = 255) => { D.px(Math.round(x), Math.round(y), c, a); if (em) D.aux(Math.round(x), Math.round(y), 0, em); };
+  const x0 = sx - 5, y0 = sy - 8; // the box, 10 x 8
+  const tilt = dead ? 2 : 0;
+  // mount
+  if (ceil) { for (let y = y0 - 2; y < y0 + 1; y++) { P(sx - 1, y, PAL.turS); P(sx, y, PAL.tur); } P(sx - 2, y0 - 2, PAL.turS); P(sx + 1, y0 - 2, PAL.turS); }
+  else { const wx = f > 0 ? x0 - 1 : x0 + 10; for (let y = y0 - 1; y <= y0 + 8; y++) { P(wx, y, PAL.turS); P(wx - f, y, PAL.ink); } }
+  // box with an ink outline
+  for (let j = -1; j <= 8; j++) for (let i = -1; i <= 10; i++) {
+    const edge = i < 0 || i > 9 || j < 0 || j > 7;
+    const yy = y0 + j + (dead ? Math.round((i - 5) * f * tilt / 10) : 0);
+    if (edge) { P(x0 + i, yy, PAL.ink); continue; }
+    let c = j === 0 ? PAL.turL : j > 5 ? PAL.turS : PAL.tur;
+    if (i === (f > 0 ? 0 : 9)) c = PAL.turS;
+    if (j === 3 && (i === 2 || i === 4)) c = PAL.turS; // vents
+    P(x0 + i, yy, c);
+  }
+  // barrel along the aim (droops when dead)
+  const d = dead ? { x: f * 0.5, y: 0.87 } : e.aimDir || (ceil ? { x: f * 0.5, y: 0.87 } : { x: f, y: 0 });
+  const s = { x: sx, y: ceil ? sy - 3 : sy - 4 };
+  for (let t = 2; t <= 7; t += 0.5) { P(s.x + d.x * t, s.y + d.y * t, PAL.gun); P(s.x + d.x * t - d.y, s.y + d.y * t + d.x * 0.5, PAL.gunL); }
+  // the eye
+  const ex = sx + f * 3, ey = y0 + 2;
+  const hot = !off && (e.act === 'aim' || Math.floor(time * 2 + e.seed) % 3 !== 0);
+  P(ex, ey, off ? PAL.turOff : hot ? [255, 210, 210] : PAL.turEye, off ? 0 : 255);
+  P(ex - f, ey, off ? PAL.turOff : PAL.turEye, off ? 0 : 200);
+  if (e.flashT > 0) for (let t = 7; t <= 11; t++) P(s.x + d.x * t, s.y + d.y * t, [255, 240, 200], 255);
+  // dead: a crack and the odd spark
+  if (dead) {
+    P(x0 + 4, y0 + 1, PAL.ink); P(x0 + 5, y0 + 2, PAL.ink); P(x0 + 5, y0 + 3, PAL.ink); P(x0 + 6, y0 + 4, PAL.ink);
+    if (Math.floor(e.koT * 9) % 5 === 0 && e.koT < 6) P(x0 + 5 + (Math.floor(e.koT * 13) % 3) - 1, y0 + 8 + (Math.floor(e.koT * 9) % 2), [190, 230, 255], 255);
+  }
+}
+
+// Turn the rows at the cut into a red stump on both halves.
+function paintStump(cutY) {
+  for (const i of touched) {
+    if (!bufC[i] || bufA[i] < 200) continue;
+    const ly = ((i / BW) | 0) - OY;
+    if (ly === cutY || ly === cutY - 1) { bufC[i] = (i % 3 === 0) ? PAL.meat : (i % 2 ? PAL.stump : PAL.stumpHot); bufE[i] = 150; }
+  }
+}
+
 export function drawEnemy(D, e, sx, sy, time) {
   sx = Math.round(sx); sy = Math.round(sy);
+  if (e.kind === 'turret') { drawTurret(D, e, sx, sy, time); drawLaser(D, e, sx, sy); return; }
   const pose = computePose(e);
   const R = RIG[e.kind], K = ENEMY_KINDS[e.kind];
   const info = paintBody(e, pose);
@@ -975,6 +1395,20 @@ export function drawEnemy(D, e, sx, sy, time) {
   const f = e.facing || 1;
   if (!e.dead) {
     blit(D, sx, sy, f, 0, 0, 0);
+    if (e.staggerT > 0) { // reeling: two stars over the head
+      for (let i = 0; i < 2; i++) {
+        const an = e.clock * 6 + i * 3.14, x = Math.round(sx + Math.cos(an) * 5), y = Math.round(sy - K.h - 4 + Math.sin(an) * 1.5);
+        D.px(x, y, PAL.star); D.aux(x, y, 0, 220);
+      }
+    }
+  } else if (e.cut && e.upper) {
+    const cutY = R.hip - 1;
+    paintStump(cutY);
+    // lower half: legs and belt, ragdolling as e
+    blit(D, sx, sy, f, e.rot || 0.0001, lowerLift(e), R.hip / 2, (ly) => ly >= cutY, true);
+    // upper half: flying piece
+    const u = e.upper, ux = Math.round(u.x + (sx - e.x)), uy = Math.round(u.y + (sy - e.y));
+    blit(D, ux, uy, f, u.rot || 0.0001, 0, upperPivot(e), (ly) => ly < cutY);
   } else {
     const pivotY = -K.h / 2;
     const a = Math.abs(Math.sin(e.rot)), b = Math.abs(Math.cos(e.rot));
@@ -1000,19 +1434,22 @@ export function drawEnemy(D, e, sx, sy, time) {
     const wx = d.x + ox, wy = d.y + oy - 1;
     const L = weaponLen[e.kind], ca = Math.cos(d.rot), sa = Math.sin(d.rot);
     const bx = wx - ca * L / 2, by = wy - sa * L / 2;
-    if (e.kind === 'thug') drawCleaver(P, bx, by - (d.rest ? 2 : 0), d.rot, 0);
-    else if (e.kind === 'brute') drawPipe(P, bx, by, d.rot, 0);
-    else drawPistol(P, bx, by - (d.rest ? 1 : 0), d.rot, 0);
+    if (e.kind === 'brute') drawPipe(P, bx, by, d.rot, 0);
+    else drawWeapon(P, e.kind, bx, by - (d.rest ? (e.kind === 'thug' ? 2 : 1) : 0), d.rot, 0, 0, 0);
   }
   // notice "!" and the gunman's laser (screen space)
   if (e.state === 'notice') {
     const hop = Math.round(Math.max(0, e.timer / ET.NOTICE) * 2);
     bang(D, sx, sy - K.h - 10 - hop, time);
   }
+  drawLaser(D, e, sx, sy);
+}
+// The aim line (gunman, turret): shimmering while it tracks, solid and bright for the last `lock` seconds.
+function drawLaser(D, e, sx, sy) {
   if (e.aim) {
     const m = muzzle(e), ox = sx - e.x, oy = sy - e.y;
     const x0 = Math.round(m.x + ox), y0 = Math.round(m.y + oy), x1 = Math.round(e.aim.x + ox), y1 = Math.round(e.aim.y + oy);
-    const K2 = ENEMY_KINDS.gunman, locked = e.actT <= K2.lock;
+    const K2 = ENEMY_KINDS[e.kind], locked = e.actT <= K2.lock;
     const n = Math.max(1, Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)));
     const shimmer = Math.floor(e.clock * 40);
     for (let k = 0; k <= n; k++) {

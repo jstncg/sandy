@@ -4,7 +4,7 @@ import { createRenderer, MAX_LIGHTS } from './engine/renderer.js';
 import { createLayer, drawText, textWidth, hex } from './engine/painter.js';
 import { ROOMS } from './game/rooms/index.js';
 import { createPlayer, updatePlayer, drawPlayer, refillDash, slashHit, slashActive } from './game/player.js';
-import { createEnemy, resetEnemy, updateEnemy, drawEnemy, enemyLights, killEnemy, updateBullets, alertNearby, setEnemyGlow, hearNoise, deflectBullets, enemyHitBy, populate, populateItems, drawBullets, drawItem, floorRuns } from './game/enemies.js';
+import { createEnemy, resetEnemy, updateEnemy, drawEnemy, enemyLights, killEnemy, updateBullets, alertNearby, setEnemyGlow, hearNoise, deflectBullets, enemyHitBy, populate, populateItems, drawBullets, drawItem, floorRuns, slashEnemies } from './game/enemies.js';
 import { lightLevel, overlapsSolid, lineOfSight } from './game/world.js';
 import { createAudio } from './game/audio.js';
 import { createBlood, dropAttempt as bloodDrop, keepAttempt as bloodKeep, enterRoom as bloodRoom, spray as bloodSpray, splat as bloodSplat, updateBlood, drawBlood } from './game/blood.js';
@@ -530,18 +530,9 @@ function update(dt) {
     // one hitFn object per slash, so props and the boss can tell slashes apart
     const hitFn = p.slash.hitFn || (p.slash.hitFn = (x, y, r) => slashHit(p, x, y, r || 0));
     const zid = game.zone && game.zone.id;
-    for (const e of game.enemies) {
-      if (e.dead || p.slash.hit.has(e) || (game.floor && e.zone !== zid) || !enemyHitBy(e, hitFn)) continue;
-      p.slash.hit.add(e);
-      const blocked = slashBlockedBy(e, p); // parry thug or brute's shield: Kit bounces back, staggered (spec 4)
-      if (blocked) {
-        const d = Math.sign(p.x - e.x) || -e.facing;
-        p.vx = d * 220; p.vy = Math.min(p.vy, -60); game.staggerT = 0.35; p.slash.t = 99;
-        events.push({ type: 'deflect', x: (p.x + e.x) / 2, y: p.y - 10, parry: blocked });
-        break;
-      }
-      killEnemy(e, p.slash.dx, p.slash.dy, events, { cut: true });
-    }
+    // kill, or bounce off a parry thug / brute shield (enemies.js slashEnemies: Kit is knocked back, the slash is spent)
+    slashEnemies(game.floor ? game.enemies.filter((e) => e.zone === zid) : game.enemies, p, hitFn, room, events);
+    if (p.slash.t >= 99 || events.some((ev) => ev.type === 'parry' || ev.type === 'block')) p.slash.t = 99;
     if (slashActive(p)) {
       deflectBullets(game.bullets, hitFn, p.slash.dx, p.slash.dy, events);
       for (const l of game.lanterns) if (l.cool <= 0 && hitFn(l.x, l.y, 6)) useLantern(l, p);
@@ -598,6 +589,7 @@ function update(dt) {
     if (ev.type === 'alert') { audio.alert(); if (ev.e) alertNearby(game.enemies, ev.e, room, events); }
     if (ev.type === 'shoot') { if (audio.gunshot) audio.gunshot(); game.shake = Math.max(game.shake, 1.5); for (const e of game.enemies) hearNoise(e, ev.x, ev.y, 160); }
     if (ev.type === 'deflect') { if (audio.deflect) audio.deflect(); if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.05); game.shake = Math.max(game.shake, 2); sparks(ev.x, ev.y, 8, [255, 240, 160]); }
+    if (ev.type === 'parry' || ev.type === 'block') { if (audio.deflect) audio.deflect(); game.shake = Math.max(game.shake, 2.5); sparks(ev.x ?? p.x, ev.y ?? p.y - 10, 10, ev.type === 'parry' ? [255, 220, 120] : [200, 220, 255]); game.staggerT = Math.max(game.staggerT || 0, 0.35); }
     if (ev.type === 'propKill' && ev.e) killEnemy(ev.e, ev.dx || 0, ev.dy || 0, events);
     if (ev.type === 'noise') for (const e of game.enemies) if (!e.dead && (!game.floor || e.zone === game.zone.id)) hearNoise(e, ev.x, ev.y, ev.r || 140);
     if (ev.type === 'shake') game.shake = Math.max(game.shake, ev.amount || 3);
