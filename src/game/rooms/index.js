@@ -5,6 +5,7 @@ import { buildRoofs } from './roofs.js';
 import { buildBackroom } from './backroom.js';
 import { KOWSEO } from './kowseo.js';
 import { buildBossArena } from './boss-arena.js';
+import { buildSewer } from './sewer.js';
 
 export const ROOMS = {
   market: buildMarket,
@@ -13,4 +14,5 @@ export const ROOMS = {
   backroom: buildBackroom,
   ...KOWSEO, // the new connected world: m1 is the start
   boss: buildBossArena, // floor 5: the Collector's arena (boss.js runs the fight)
+  sewer: buildSewer, // floor 6: the Ronin's sewer (ronin.js runs the fight)
 };

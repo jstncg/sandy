@@ -21,7 +21,6 @@ export const FLOOR = {
       ],
       items: [],
       props: [],
-      prompt: 'CLIMB. SLOW TIME WHEN THEY AIM',
     },
     // 4-2 storey 1, safe intro to the parry thug (new type, template A floor): he faces the entry, three thugs behind
     // him. Solution: a frontal slash bounces, so roll through him (or wait out his swing) and slash his back, then
@@ -40,7 +39,6 @@ export const FLOOR = {
       ],
       items: [],
       props: [],
-      prompt: 'HE PARRIES. ROLL BEHIND HIM',
     },
     // 4-3 storey 2, doors as weapons (template C with shop doors): a brute and a thug stand right behind two doors,
     // a gunman between, a second brute and a gunman on the ledges up to storey 3. Solution: slash each door open into
@@ -63,7 +61,6 @@ export const FLOOR = {
         { kind: 'door', tx: 40, ty: 57, th: 4, face: 1 },
         { kind: 'door', tx: 70, ty: 57, th: 4, face: 1 },
       ],
-      prompt: 'SLASH THE DOOR INTO HIM',
     },
     // 4-4 storey 3, shotgunners and a turret: a ceiling turret covers the middle of the floor, two shotgunners, a
     // thug, and a gunman on the ledge up to storey 4. Solution: slash the breaker by the entry to kill the turret (or
@@ -115,7 +112,6 @@ export const FLOOR = {
       enemies: [],
       items: [],
       props: [],
-      prompt: 'WALL-JUMP UP THE LIFT SHAFT', // breather: say where to go (fun check got lost)
     },
     // 4-7 Jade Hall, table hopping (template E, two routes: over the tables or along the floor): kitchen steam
     // between the first two tables hides Kit from the table gunman. Solution: hop table to table under the steam's
@@ -161,7 +157,6 @@ export const FLOOR = {
       props: [
         { kind: 'door', tx: 121, ty: 28, th: 4, face: 1 },
       ],
-      prompt: 'ALARM! MORE WAIT BEHIND THE FAR DOOR',
     },
   ],
 };

@@ -28,7 +28,7 @@ export const FLOOR = {
       next: { x0: 672, y0: 8, x1: 688, y1: 336 },
       enemies: [T(598, 328, -1), T(640, 328, -1)],
       items: [], props: [],
-      prompt: 'S ROLLS THROUGH A SWING',
+      prompt: 'S ROLLS',
     },
     // 1-3 harder test (template D, light well): cross the wide zap pit with jump + air-slash lunge (the lantern over it
     // refills the lunge), then wall-jump up the shaft between the two stall blocks and cut the two thugs on the
@@ -41,7 +41,7 @@ export const FLOOR = {
       next: { x0: 992, y0: 8, x1: 1008, y1: 328 },
       enemies: [T(790, 96, -1), T(950, 96, 1)], // both face away from the shaft, the way up
       items: [], props: [],
-      prompt: 'TAP W AGAIN AND AGAIN TO CLIMB A WALL',
+      prompt: 'TAP W ON A WALL TO CLIMB',
     },
     // 1-4 new tool (template C, door): slash the low stall shutter and it flings into the two thugs leaning on it;
     // the third thug patrols the far end. (Jumping the shutter works too, but then two thugs face you.)
@@ -78,7 +78,6 @@ export const FLOOR = {
       next: { x0: 888, y0: 8, x1: 904, y1: 384 },
       enemies: [T(640, 240, -1), T(820, 240, 1), T(700, 304, -1), T(760, 384, -1)],
       items: [], props: [],
-      prompt: 'HOP UP THE AWNINGS TO THE ROOF', // fun check: the tester never found the way up
     },
     // 1-7 finale (template B, window gunman): two thugs in the hall under the stall block, then one gunman across the
     // zap pit. Slow time and slash his bullet back (meter full on every try). Crossing the pit under fire also works.
@@ -90,7 +89,6 @@ export const FLOOR = {
       next: { x0: 1536, y0: 8, x1: 1544, y1: 384 },
       enemies: [T(1000, 384, 1), T(1072, 304, -1), { kind: 'gunman', x: 1440, y: 384, face: -1, patrol: null, turnEvery: 0 }],
       items: [], props: [],
-      prompt: 'SLASH THE BULLET BACK',
       meter: 1,
     },
   ],

@@ -6,7 +6,7 @@
 // box; no non-turret enemy within 90 px of the entry; no gunman or shotgunner faces the entry with a clear line;
 // gate tiles inside the room and EMPTY; door prop tiles EMPTY; with the gate solid a flood fill (Kit = 1x2 tiles,
 // flying, so it over-reaches on purpose) from the entry can't touch `next`, and with the gate open it can; and a
-// rough jump model (5-6 tiles up, ~12 across with the air slash lunge, walls climbable) reaches every enemy and item
+// rough jump model (5-6 tiles up, 8 across on plain jumps, no slash lunge, walls climbable) reaches every enemy and item
 // with the gate closed and `next` with it open. Exit code 1 on any error. Warnings don't fail.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -44,7 +44,7 @@ if (args[0] === '--gaps') {
 
 const dir = path.join(root, 'src/game/floors');
 const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^floor\d+\.js$/.test(f)) : [];
-const wanted = args.length ? new Set(args.map(Number)) : null;
+const nums = args.filter((a) => !a.startsWith('--')), wanted = nums.length ? new Set(nums.map(Number)) : null;
 let errors = 0, warnings = 0;
 
 for (const f of files.sort((a, b) => parseInt(a.slice(5)) - parseInt(b.slice(5)))) {
@@ -91,7 +91,7 @@ function checkZone(z, room, E, W, nextZone) {
   if (box.x0 < 0 || box.y0 < 0 || box.x1 > room.w || box.y1 > room.h) E(`box ${JSON.stringify(box)} leaves the room (${room.w}x${room.h})`);
   if (box.x1 - box.x0 > 720 || box.y1 - box.y0 > 420) W(`box is ${box.x1 - box.x0}x${box.y1 - box.y0} px (more than 1.5 screens)`);
   if ((z.enemies || []).some((e) => e.kind !== 'turret') && !g) E('zone has enemies but no gate');
-  if (!z.next && !z.boss) E('zone has no next rect'); // a boss zone ends on the boss's death
+  if (!z.next && !z.boss && !z.ronin) E('zone has no next rect'); // a boss zone ends on the boss's death, the sewers on the Ronin leaving
 
   // ---- standing spots
   const standOn = (what, x, y) => {
@@ -180,7 +180,9 @@ function checkZone(z, room, E, W, nextZone) {
   }
   // rough platformer reach: up to UP tiles of rise and SIDE half-tiles of drift per airtime; falling refunds drift;
   // standing on a floor or touching a wall resets both (walls can be scaled by repeated wall jumps).
-  const UP = 6, SIDE = 24;
+  // Justin, Dec 3: the slash lunge is opt-in, so every route must work on plain jumps. A running jump covers ~10 tiles on
+  // the flat (JUMP 290, GRAVITY 860, RUN 128); the model allows 8 for margin. SIDE=<half-tiles> overrides it.
+  const UP = 6, SIDE = +process.env.SIDE || 16;
   function jump(shut, rects) {
     const NU = UP + 2, NS = SIDE + 1; // up 0..UP, UP+1 = falling
     const seen = new Uint8Array(tw * H * NU * NS);

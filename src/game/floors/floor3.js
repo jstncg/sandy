@@ -20,7 +20,6 @@ export const FLOOR = {
       ],
       items: [{ kind: 'bottle', x: 1672, y: 408 }],
       props: [],
-      prompt: 'ONE BOTTLE, ONE THUG',
     },
     // 3-2 first test, the first brute (one enemy, new type): he faces Kit across the low roof and blocks frontal
     // slashes. Solution: throw the bottle past him so he turns to the noise (or hit him to stagger him), then jump
@@ -36,7 +35,6 @@ export const FLOOR = {
       ],
       items: [{ kind: 'bottle', x: 1184, y: 416 }],
       props: [],
-      prompt: 'HE BLOCKS. GET BEHIND HIM',
     },
     // 3-3 throw to lure (window-gunman shape, template B): Kit starts on the step under the block lip, out of sight;
     // two gunmen on the block top face his way. Solution: lob the bottle over them so both turn to the noise, then
@@ -73,7 +71,6 @@ export const FLOOR = {
         { kind: 'zap', id: 'w34', x0: 592, x1: 640, y: 272 },
         { kind: 'breaker', x: 416, y: 272, links: ['w34'] },
       ],
-      prompt: 'SLASH THE BREAKER TO CUT THE POWER',
     },
     // 3-5 cable into the puddle (new combination of known tools): two brutes stand in a rain puddle under the hanging
     // pillar; a live cable hangs from the pillar's corner. Solution: slash the cable while both stand in the water;
@@ -110,7 +107,6 @@ export const FLOOR = {
       ],
       items: [],
       props: [{ kind: 'sign', x: 756, y: 100, w: 26, h: 12 }],
-      prompt: 'PELLETS DONT DEFLECT. ROLL',
     },
     // 3-7 set piece, power cut (dark: the engine dims room lights, only neon reads): Kit restarts on the end of the
     // upper jib above four enemies on the lower beam. A neon sign hangs over the middle pair. Solution: drop the sign

@@ -60,20 +60,22 @@ async function open(q) {
     __step(70); // grace over
     const [a] = __zoneEnemies(); a.x += 30; // move things so a reset must put them back
     p.x = a.x - 20; p.y = a.y; let steps = 0;
-    for (let i = 0; i < 300 && g.state !== 'rewind'; i++) __step(1);
-    const died = g.state === 'rewind';
-    while (g.state !== 'play' && steps < 120) { __step(1); steps++; }
+    for (let i = 0; i < 300 && g.state !== 'dead'; i++) __step(1);
+    const died = g.state === 'dead', gore = !!g.kitDeath && g.kitDeath.cause, noMark = !g.deathMark;
+    __step(29); // the body comes apart; the centred prompt is up by now
+    const prompt = g.state === 'dead' && g.deadT > 0.45;
+    while (g.state !== 'play' && steps < 200) { __step(1); steps++; }
     const es = __zoneEnemies();
     return {
       died, steps, ms: Math.round(steps * 1000 / 60), caught: p.caught, at: [p.x, p.y], entry: [z.entry.x, z.entry.y],
       enemies: es.map((e) => [e.x, e.y, e.dead]), defs: z.enemies.map((d) => [d.x, d.y]), deaths: g.floor.deaths, bullets: g.bullets.length,
-      meter: g.slow.meter, grace: +p.graceT.toFixed(2), mark: g.deathMark && { label: g.deathMark.label, t: +g.deathMark.t.toFixed(2), killerFar: Math.hypot(g.deathMark.kx - g.deathMark.x, g.deathMark.ky - g.deathMark.y) },
+      meter: g.slow.meter, grace: +p.graceT.toFixed(2), gore, noMark, prompt,
     };
   });
   await page.screenshot({ path: path.join(out, '1b-death-cause.png') });
-  check('after a death the cause stays on screen: label names the thug, marker on the killer, gone within 0.9 s of the new try', !!r1.mark && r1.mark.label === 'CUT DOWN BY A THUG' && r1.mark.t > 0.5 && r1.mark.t <= 0.9 && r1.mark.killerFar > 4, r1.mark);
+  check('a thug cuts Kit in two (slice gore), no death label or marker, then the centred restart prompt', r1.gore === 'slice' && r1.noMark && r1.prompt, r1);
   check('a thug kills Kit and the zone rewinds', r1.died && r1.deaths === 1, r1);
-  check('death to control under 0.3 s', r1.died && r1.ms < 300 && !r1.caught, { ms: r1.ms });
+  check('restart (auto in test mode) rewinds the tape to control within 1.5 s', r1.died && r1.ms < 1500 && !r1.caught, { ms: r1.ms });
   check('restart puts Kit at the entry and respawns the zone enemies at their def positions', r1.at[0] === r1.entry[0] && r1.at[1] === r1.entry[1]
     && r1.enemies.length === r1.defs.length && r1.enemies.every((e, i) => e[0] === r1.defs[i][0] && e[1] === r1.defs[i][1] && !e[2]) && r1.bullets === 0 && r1.meter === 1 && r1.grace > 0.9, r1);
 
@@ -90,7 +92,7 @@ async function open(q) {
     const killedB = __slashKill(b); __step(2);
     return { killed, afterKill: +afterKill.toFixed(3), afterAct: +afterAct.toFixed(4), on, k: +k.toFixed(2), gateBefore, killedB, gateAfter: __gateTiles(), cleared: g.zone.cleared, pop: g.clearPop > 0 };
   });
-  check('a kill adds 0.2 to the meter', r2.killed && r2.afterKill >= 0.49 && r2.afterKill <= 0.51, r2);
+  check('a kill gives the Sandevistan nothing back (Justin, Dec 3)', r2.killed && r2.afterKill >= 0.29 && r2.afterKill <= 0.31, r2);
   check('slow engages the frame Shift goes down and costs 0.05', r2.on && r2.k <= 0.21 && r2.afterAct > 0.5 - 0.05 - 0.005 && r2.afterAct < 0.5 - 0.05 + 0.0001, r2);
   check('gate SOLID before clear, EMPTY after, with the CLEAR pop', r2.gateBefore.every((t) => t === 1) && r2.killedB && r2.gateAfter.every((t) => t === 0) && r2.cleared && r2.pop, r2);
   await page.evaluate(() => { const p = __game.player; p.x = 470; p.y = 328; __step(20); });
@@ -136,22 +138,39 @@ async function open(q) {
     return { start, cleared, res, results };
   });
   await page.screenshot({ path: path.join(out, '2a-results.png') });
-  // replay (rec 28): R on the results card plays the clearing try back, with a held impact frame on each kill
+  // replay (rec 28): R on the results card plays the clearing try back; no impact frames (Justin, Dec 3)
   const rp = await ev(() => {
     const g = __game, before = { room: g.roomId, x: g.player.x, n: g.enemies.length };
     __tap('KeyR'); const st = g.state, frames = g.replay ? g.replay.segs.reduce((a, s) => a + s.frames.length, 0) : 0;
-    let i = 0; while (g.replay && !(g.replay.hold > 0) && i++ < 4000) __step(1);
-    const flash = +g.hitFlash.toFixed(2), ray = !!g.hitRay;
-    __step(12); // into the held frame
-    return { st, frames, cuts: g.replay && g.replay.cuts, held: !!g.replay && g.replay.hold > 0 && g.hitFlash === 0, flash, ray, before };
+    let i = 0, held = false, maxFlash = 0; while (g.replay && !(g.replay.cuts >= 1) && i++ < 4000) { __step(1); held = held || g.replay.hold > 0; maxFlash = Math.max(maxFlash, g.hitFlash); }
+    const fi0 = g.replay && g.replay.fi; __step(12); const moved = g.replay ? g.replay.fi !== fi0 || g.replay.si > 0 : true;
+    held = held || (g.replay && g.replay.hold > 0);
+    return { st, frames, cuts: g.replay && g.replay.cuts, held, flash: +maxFlash.toFixed(2), moved, before };
   });
-  await page.screenshot({ path: path.join(out, '2b-replay-impact.png') });
+  await page.screenshot({ path: path.join(out, '2b-replay-kill.png') });
   const rp2 = await ev((before) => {
-    const g = __game; __tap('KeyX'); __step(2);
-    return { st: g.state, back: g.roomId === before.room && g.player.x === before.x && g.enemies.length === before.n, ghost: !!__blood.ghost };
+    const g = __game; while (g.replay && g.replay.t < 1.05) __step(1); // the first beat ignores input
+    __tap('KeyX'); __step(2); const closing = g.state === 'replay' && g.replay.offT != null; __step(40);
+    return { closing, st: g.state, back: g.roomId === before.room && g.player.x === before.x && g.enemies.length === before.n, ghost: !!__blood.ghost };
   }, rp.before);
-  check('R on the results card plays the replay and freezes on an inverted cut frame at a kill', rp.st === 'replay' && rp.frames > 10 && rp.cuts >= 1 && rp.flash >= 0.85 && rp.ray && rp.held, rp);
-  check('any key skips the replay back to the untouched results card', rp2.st === 'results' && rp2.back && !rp2.ghost, rp2);
+  check('R on the results card plays the replay straight through a kill (no impact frame, no freeze)', rp.st === 'replay' && rp.frames > 10 && rp.cuts >= 1 && rp.flash < 0.5 && !rp.held && rp.moved, rp);
+  check('a key after the first beat switches the replay off (TV close) and goes back to the untouched results card', rp2.closing && rp2.st === 'results' && rp2.back && !rp2.ghost, rp2);
+  const rp3 = await ev(() => { // an early key (still slashing from the fight) does not skip it
+    const g = __game; __tap('KeyR'); __step(3); __tap('KeyX'); g.player && __step(10); const st = g.state, loops0 = g.replay && g.replay.loops;
+    while (g.replay && g.replay.t < 1.05) __step(1); __tap('KeyX'); __step(50);
+    return { early: st, after: g.state, revealed: g.revealT === 0 };
+  });
+  check('an early key does not skip the replay; it waits for the first beat', rp3.early === 'replay' && rp3.after === 'results', rp3);
+  const rp4 = await ev(() => { // J / L: 1x 2x 4x and rewind, never a skip
+    const g = __game; __tap('KeyR'); __step(40); const R = g.replay, sp0 = R.sp;
+    const T = R.segs.reduce((a, sg) => a + sg.frames.length, 0), pos = () => R.loops * T + R.segs.slice(0, R.si).reduce((a, sg) => a + sg.frames.length, 0) + R.fi;
+    __tap('KeyL'); __tap('KeyL'); const fast = R.sp; const p1 = pos(); __step(10); const adv4 = pos() - p1;
+    __tap('KeyJ'); __tap('KeyJ'); __tap('KeyJ'); __tap('KeyJ'); __step(1); const p2 = pos(); __step(4); const back = pos() - p2;
+    const still = g.state === 'replay';
+    while (g.replay && g.replay.t < 1.05) __step(1); __tap('KeyX'); __step(50);
+    return { sp0, fast, adv4, back, still, after: g.state };
+  });
+  check('J / L change the replay speed (4x forward, rewind) without skipping it', rp4.sp0 === 3 && rp4.fast === 4 && rp4.adv4 >= 30 && rp4.back < 0 && rp4.still && rp4.after === 'results', rp4);
   const r2 = await ev(() => {
     const g = __game;
     __tap('Space'); __step(2);

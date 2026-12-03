@@ -15,6 +15,36 @@ only) passes.
 
 ## Log
 
+## Dec 3 ~18:35-19:00Z: Justin's replay / control batch
+
+- Sandevistan back to green (Justin asked; the blue/aqua grade was reverted).
+- Slash lunge is opt-in: it fires only with a direction held toward the aim (or Up when aiming up); a plain click
+  slashes in place. `check-floors` now models plain jumps (8 tiles across, measured ~11 in game) and passes.
+- Replays: one per stage after it is cleared (all clearing runs back to back, looping), CRT switch-on, input ignored
+  for the first 1 s, click switches the set off and the next stage opens from a line. J/L: rewind 2x/1x, 1x, 2x, 4x
+  (starts at 2x). No impact frames. Frames Kit spent in the Sandevistan are cut out (static burst), no slow grade.
+- Ready beat: every scene/stage start plants Kit for 0.5 s and ignores keys held across the start until re-pressed
+  (off in step tests unless `&ready`; `tools/e2e-ready.mjs`).
+- Level Select opens every stage and the Ronin from the start.
+- Ronin art: more detail (shading, folds, woven hat, wrapped hilt), Justin's exact palette, our own silhouette.
+
+## Dec 3 ~18:00-18:40Z: secret Ronin fight, main menu, blue/aqua time slow
+
+- Secret boss "The Ronin" (`src/game/ronin.js`, `tools/e2e-ronin.mjs` 9/9): Kit's moves (dash, roll, wall kick), his
+  own time slow with a 0.14 s tell, nonstop attacks, one cut per opening, a cut during Kit's slow throws Kit back and
+  snaps the slow off, 5 cuts -> his line -> he runs off -> end card. Reached from the end card ("FIGHT THE SECRET
+  BOSS") or Level Select after the ending.
+- Art is our own (`tools/ronin-art.mjs`: kasa hat, long coat), in Justin's palette (black, white collar and belt,
+  maroon scabbard, gold trim). His Aside sheets were not used: they matched Zero's look and the brief was "Zero 1:1",
+  which CLAUDE.md rules out. Colors are fine; the silhouette stays ours.
+- Main menu (`tools/e2e-menu.mjs` 11/11): Continue / New Game / Level Select (beaten stages + the next) / Settings
+  (master, music, SFX, shake, hit-pause, fullscreen) / Controls. Esc backs out; Esc on the title no longer opens pause.
+  The menu's backdrop floor no longer counts as a save.
+- Time slow regraded from green to night blue -> aqua, aqua chromatic fringe, aqua/blue/violet afterimages, aqua meter.
+- Lesson: after adding a protection (idleGrace) rerun every suite that sets Kit up by hand; e2e-boss's __setup needed
+  `p.idleGrace = 0`.
+
+
 - 2026-12-02 19:40-19:46 UTC: references made in Aside (GPT Image 2.6 Flare) on Justin's Mac: 4 anchor candidates
   (about 10 s for all 4 in parallel), then 15 more from the locked anchor (3 each for Kit, enforcer, market, rooftops,
   back room; about 15 s). Picked and locked by Claude; reasons in `refs/LOCKED.md`. Flare only outputs 1024x1024, so
@@ -270,3 +300,63 @@ only) passes.
 - Track wired in (Dec 3, 16:20Z): Justin's mp3 ("Blade X into The Void (Best Part + Perfect)", 1:31, 64 kbps) is at
   music/track.mp3 and ships as dist/music/track.mp3. Measured output RMS: 0.17 at first (drowned the sfx), now 0.097
   with TRACK_VOL 0.55 vs 0.063 for the synth loop. It is someone else's song: fine for his build, swap before any wide share.
+
+## Dec 3 (afternoon): Justin's voice batch (enemies, deaths, sounds, boss, menus)
+- Enemies: gunman aim 0.22 s + 0.1 s lock with a white glint at the muzzle; shotgunner 0.3 s; turret 0.4 s; thugs run
+  150 with a 0.2 s wind-up; sight 320 px ahead, 190 behind, notice 0.07 s; one enemy hit or killed aggroes the rest
+  ("!" pips). Brute: no front opening at all (no guard drop after a swing, a thrown item staggers but his front still
+  blocks): slide under him and cut his back.
+- Kit has 1 HP; zap water, cables, pits and hazards kill. Enemies that touch a hazard die and count as kills.
+- Death: a gory death by cause (cut in two, smashed, zapped, fall), then LEFT CLICK TO RESTART in the middle; the tape
+  rewinds to the start of the zone. No red box, no death text. A death in the boss fight restarts the whole fight.
+- Scene replays play at 2x when a zone is cleared.
+- No hints and no numbers anywhere: score, combo, $, damage, floor numbers, Collector tips all gone.
+- Sounds: sharp shing slash, slice + gore gush on a kill (no ding), louder gunshots, heavy metal clang on a deflect, an
+  impact hit on room clear, sfx bus at 1.35.
+- Sandevistan: fixed bar, top centre (under the boss bar in the fight); kills, lanterns and boss phases no longer
+  refill it; it recharges only after Shift is let go; walking into the next zone keeps what's left.
+- The Collector: phase 1 charge into the wall, dazed, cut his back x3 (deflected bullets bounce off). Phases 2-3:
+  homing missiles, one at a time, 520 px/s (bullets 330-500); a slash sends one back and it homes into him. One hit per
+  opening ever: a missile hit ends the salvo and the rest fizzle. Phase 3 adds catwalk leaps and drop slams, 0.4 s
+  breathers. The 9th hit blows him apart (no finisher). Coins, greed and phase 2-3 door waves removed.
+- End card: THANKS FOR PLAYING, RETURN TO MENU / SECRET BOSS: SOON. Pause (H/Esc): RESUME, RESTART STAGE (floor start),
+  QUIT TO MENU, with controls and settings beside it.
+- Secret boss: Justin asked for a near 1:1 copy of Zero (Katana Zero). Declined (CLAUDE.md: nothing copies an existing
+  game's characters or art). Building an original rival with his mechanics next (his moves, his own time slow with a
+  tiny tell, 5 slashes, bounce apart, "we can continue this another time..", runs off, game ends).
+- Bugs found on the way: two edits put code after a `//` comment on the same line (a pickup brace and the HUD draw
+  calls), which broke the module; caught by `node --check` on a copy. Lesson: never append a comment mid-line before
+  more code; run `node --check` on every edited module before a test run.
+
+## Dec 3 (~19:15-20:30Z): the Ronin rebuild and the sewers (Justin's voice message, 2:09 PM Toronto)
+- Kit's slash lunge is gone entirely: a slash never moves Kit (e2e-combat checks it). Levels already pass check-floors
+  on plain jumps.
+- New floor 6, THE SEWERS (src/game/rooms/sewer.js, floors/floor6.js): after the Collector, Kit drops into a dark
+  vaulted sewer (sodium cage lamps, a cold beam down the manhole, a green-lit channel, catwalks at 40 px steps, a solid
+  shelf on each wall). Level Select lists it as a normal stage; the old SECRET BOSS entry is gone.
+- The Ronin (src/game/ronin.js, rewritten): never parks. He keeps a shifting gap, routes up to Kit's perch step by step
+  (arena.perches), wall-kicks, drops through catwalks, and attacks with the slash lunge Kit lost: plain lunges, hop
+  into an air cut, vault over Kit and cut back down, roll through Kit, hop back. He reads Kit's swings: every third one
+  he rolls through Kit, the rest he blocks. Kit can't hurt him in normal time.
+- His Sandevistan: 0.24 s tell (eyes and a ring, in his own time), then the world runs at 0.1x. If Kit's Sandevistan is
+  off, Kit crawls too and gets cut down. If it's on, both run in real time; Kit parries the strike (slash at the glint)
+  or rolls through it, which opens him for exactly one cut (0.5 s); the cut throws them apart and snaps Kit's slow off.
+  5 cuts: they part, his line, he leaves up the manhole, the game ends. A death restarts the fight.
+- Art stays our own design (kasa hat, long coat, Justin's palette); the ponytail / open kimono from his sheets is Zero's
+  look and is declined per CLAUDE.md.
+- Tests: tools/e2e-ronin.mjs rewritten (16 checks); e2e-combat lunge checks now assert no lunge; e2e-menu expects
+  floors 1-6 and no secret entry; e2e-solve roll-then-cut bots cut out of the roll or step in (no lunge).
+- Bug found: Kit's Sandevistan slowed the Ronin's tell 5x (the tell ran on world time). The tell now runs on his time.
+- Justin's follow-ups (2:38-2:43 PM): timing much tighter. Kit's Sandevistan must go ON within the window after the
+  tell starts (0.45 s for the first, then 0.38, 0.33, 0.30, 0.30: never below reaction time plus input lag; holding it from before doesn't count). Miss it and
+  Kit never sees him move: he blinks through Kit (afterimage line) and Kit dies at ~0.3 s. His Sandevistans come on a
+  fixed pattern of 4-6.5 s gaps, not a countable beat. Wind-ups tighter (lunge 0.14 s, Sandevistan strike 0.13 s).
+  New moves: air dashes (up to 2 chained, then a cut), a leap into dashes, a slide under Kit into a pop-up cut, and a
+  real parry of Kit's swing (Kit staggers 0.15 s, he counter-cuts after 0.2 s). Kit's meter refills in 5.5 s in this
+  fight (7 elsewhere): a duel costs about a third of the bar.
+- Opening after a dodge is 0.75 s (Kit has to turn and run back); after a parry 0.5 s (he's right there).
+- CRASH FIX (Justin, 2:53 PM: "the level just crashes when the level ends"): since dd5a5e5 every stage end threw
+  `Cannot read properties of null (reading 'def')`. nextZone() on the last zone starts the stage replay, which sets
+  game.zone = null, and the very next line read game.zone.def. No test saw it because ?test runs turn stage replays
+  off. New gate: tools/e2e-stages.mjs clears all 5 stages on the BUILT bundle with replays on and checks the next
+  stage (and the sewers after 5) starts. Lesson: any flow that ?test switches off needs one test that switches it on.

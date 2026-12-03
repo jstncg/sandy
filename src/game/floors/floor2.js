@@ -19,7 +19,7 @@ export const FLOOR = {
       next: { x0: 216, y0: 8, x1: 232, y1: 512 },
       enemies: [G(170, 472, 1)],
       items: [], props: [],
-      prompt: 'HOLD SHIFT TO SLOW TIME',
+      prompt: 'HOLD SHIFT: SANDEVISTAN SLOWS TIME',
     },
     // 2-2 first test (template A, two floors): one gunman on a fire-escape landing, one on the street ahead. They fire
     // in turn; slow time, deflect one shot into the other gunman, then deal with the last.
@@ -57,7 +57,6 @@ export const FLOOR = {
         T(840, 160, -1), T(890, 160, 1), T(930, 160, -1),
       ],
       items: [], props: [{ kind: 'sign', x: 900, y: 330, w: 14, h: 30 }], // a tall neon sign so the dark right half reads at the start
-      prompt: 'SLASH THE TURRET SHOT BACK, THEN CLIMB',
     },
     // 2-5 breather (template G): no enemies. Walk the tower tops in the rain toward the roofline gap and the canyon
     // above; jump up through it.
@@ -67,7 +66,6 @@ export const FLOOR = {
       entry: { x: 650, y: 64 },
       next: { x0: 320, y0: -32, x1: 400, y1: 26 }, // any hop into or beside the gap counts (fun check: never left the zone)
       enemies: [], items: [], props: [],
-      prompt: 'CROSS THE ROOFS, THEN JUMP UP AND OUT', // breather: say where to go (fun check got lost)
     },
     // 2-6 combination (template A, zig-zag landings): three thugs rush on the canyon floor and the landings while two
     // gunmen cover from the landings above. Kill the gunmen first under slow time, or use the thugs as cover. Then
@@ -80,7 +78,6 @@ export const FLOOR = {
       next: { x0: 8, y0: 528, x1: 408, y1: 560 },
       enemies: [T(400, 1056, 1), T(560, 1056, -1), T(330, 920, -1), G(200, 880, 1), G(470, 976, 1)],
       items: [], props: [{ kind: 'sign', x: 388, y: 1000, w: 28, h: 12 }],
-      prompt: 'SLASH A SIGN DOWN ONTO THEM',
     },
     // 2-7 set piece (template D at full height): the open canyon climb. Three gunmen on the wall steps and a ledge
     // fire across while Kit wall-climbs; one thug waits at the top step. Slow time on each exposed jump; the lantern
