@@ -28,7 +28,7 @@ for (const f of FLOORS) for (const z of f.zones) {
   try {
     await page.waitForFunction(() => window.__step && window.__game && window.__game.zone, null, { timeout: 8000 });
     const r = await page.evaluate(() => { const g = __game; __step(60); const a = { zone: g.zone.id, room: g.roomId, state: g.state, grounded: g.player.grounded, deaths: g.floor.deaths, enemies: g.enemies.filter((e) => e.zone === g.zone.id && !e.dead).length }; __step(60); a.deaths2 = g.floor.deaths; return a; });
-    const ok = !errors.length && r.zone === z.id && r.deaths === 0;
+    const ok = !errors.length && r.zone === z.id && r.deaths === 0 && r.deaths2 === 0; // idle Kit survives 2 s at every spawn
     if (!ok) bad++;
     console.log(`${ok ? 'ok  ' : 'BAD '} ${z.id} ${JSON.stringify(r)} ${errors.slice(0, 2).join(' | ')}`);
     if (process.env.SHOTS) { await page.evaluate(() => { __game.titleCard = null; __game.msgT = 0; __step(2); }); await page.screenshot({ path: path.join(process.env.SHOTS, z.id + '.png') }); } // SHOTS=<dir>: one frame per zone for a contact sheet

@@ -761,7 +761,7 @@ function update(dt) {
     const hitting = slashActive(p) || p.roll > 0 || p.invuln > 0;
     updateDoors(room, { ...p, dashT: hitting ? 1 : 0, w: p.w + (slashActive(p) ? 16 : 0) }, () => { say('CRASH!', 1); audio.land(); game.flash = 0.25; game.shake = Math.max(game.shake, 3); });
   }
-  if (game.time > 1) hint('move', 'CLICK SLASHES TOWARD THE CURSOR. A SLASH IN THE AIR LUNGES. HOLD SHIFT TO SLOW TIME.', 5);
+  if (game.time > 1 && !game.floor) hint('move', 'CLICK SLASHES TOWARD THE CURSOR. A SLASH IN THE AIR LUNGES. HOLD SHIFT TO SLOW TIME.', 5);
 
   // throw: right click picks up an item at Kit's feet, or throws the one in hand toward the cursor
   const aim = aimDir(p);

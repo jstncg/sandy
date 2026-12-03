@@ -25,7 +25,7 @@ export const ENEMY_KINDS = {
 export const ENEMY_TUNE = {
   SEE_FRONT: 230, SEE_BACK: 110, SEE_DY: 100, NOTICE: 0.12, LOSE_DIST: 320, LOSE_TIME: 3,
   GRAVITY: 830, MAX_FALL: 330, ACCEL: 700,
-  KO_SPEED: 260, KO_UP: 120, KO_GRAVITY: 700, BULLET_LIFE: 3, THROW_LIFE: 4, THROW_GRAVITY: 300, DEFLECT_MULT: 1.6,
+  KO_SPEED: 260, KO_UP: 120, KO_GRAVITY: 700, BULLET_LIFE: 3, THROW_LIFE: 4, THROW_GRAVITY: 300, THROW_STRAIGHT: 0.5, DEFLECT_MULT: 1.6,
   PARRY_PUSH: 30, PARRY_STAGGER: 0.35, // Kit after a parried / blocked slash
   CUT_SPEED: 330, CUT_UP: 150, BLEED_EVERY: 0.05, BLEED_AFTER: 0.6, // slash kills: the upper half flies, both bleed
 };
@@ -542,7 +542,8 @@ export function updateBullets(bullets, enemies, room, p, dt, events) {
     const b = bullets[i];
     b.t = (b.t || 0) + dt;
     const thrown = b.kind === 'throw';
-    if (thrown && ITEM_GRAVITY[b.item] !== false) b.vy += ET.THROW_GRAVITY * dt;
+    // a hard throw flies where the cursor points for its first THROW_STRAIGHT s (~170 px, most of a screen), then drops
+    if (thrown && ITEM_GRAVITY[b.item] !== false && b.t > ET.THROW_STRAIGHT) b.vy += ET.THROW_GRAVITY * dt;
     if (thrown) b.rot = (b.rot || 0) + (b.spin ?? (b.item === 'knife' ? 22 : 14) * (sign(b.vx) || 1)) * dt;
     b.px = b.x; b.py = b.y;
     const speed = Math.hypot(b.vx, b.vy), steps = Math.max(1, Math.ceil(speed * dt / 2.5));

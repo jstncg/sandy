@@ -9,7 +9,7 @@ const out = path.resolve(process.argv[2] || 'test-results/solve'); fs.mkdirSync(
 const server = http.createServer((req, res) => { const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(p)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(p).pipe(res); }).listen(0);
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-let fails = 0, checks = 0; const MIN_CHECKS = 5;
+let fails = 0, checks = 0; const MIN_CHECKS = 8;
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 const HELPERS = () => {
   window.__key = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code }));
@@ -64,6 +64,39 @@ async function open(zone) {
   });
   check('3-2 control: a frontal slash on the brute is blocked', !r.dead, r);
   await page.close();
+}
+{ // 3-1: pick up the bottle, walk toward the tank, throw it at the thug on top
+  const { page, ev } = await open('3-1');
+  const r = await ev(() => {
+    const g = __game, p = g.player, t = g.enemies.find((e) => e.kind === 'thug'); let f = 0;
+    const press = (k) => { __key(k, true); __step(1); __key(k, false); };
+    __key('KeyA', true); __step(3); __key('KeyA', false); press('KeyK'); const held = p.held;
+    __key('KeyA', true); while (f++ < 300 && p.x > t.x + 220 && !p.caught) __step(1); __key('KeyA', false);
+    __aim(t.x, t.y - 20); press('KeyK'); __step(60);
+    return { held, dead: t.dead, alive: !p.caught, deaths: g.floor.deaths, dist: Math.round(p.x - t.x) };
+  });
+  check('3-1: one bottle thrown from the roof (aimed at him, no arc to judge) knocks out the thug on the tank', r.held === 'bottle' && r.dead && r.alive, r);
+  await page.close();
+}
+{ // 4-2: stop short of the parry thug, roll through his swing (early or late in the wind-up), cut him in recovery
+  for (const lead of [0.05, 0.2]) {
+    const { page, ev } = await open('4-2');
+    const r = await ev((lead) => {
+      const g = __game, p = g.player, e = g.enemies.find((q) => q.kind === 'parry'); let f = 0, rolled = -1, slashed = -1;
+      __key('KeyD', true);
+      for (; f < 600 && !p.caught && !e.dead; f++) {
+        if (rolled < 0 && Math.abs(e.x - p.x) < 34) __key('KeyD', false);
+        if (rolled < 0 && e.act === 'windup' && e.actT < lead) { __key('KeyD', true); __key('KeyS', true); __step(1); __key('KeyS', false); __key('KeyD', false); rolled = f; continue; }
+        if (rolled >= 0 && slashed < 0 && !(p.roll > 0)) { slashed = f; __click(e.x, e.y - 12); }
+        if (slashed >= 0 && f > slashed + 20) break;
+        __step(1);
+      }
+      __key('KeyD', false);
+      return { lead, dead: e.dead, alive: !p.caught, deaths: g.floor.deaths };
+    }, lead);
+    check(`4-2: roll through the parry thug's swing (${lead} s before it) and cut him in recovery`, r.dead && r.alive && r.deaths === 0, r);
+    await page.close();
+  }
 }
 { // 5-1: the boss's first volley: slow time near the first shot and slash it back = a hit
   const { page, ev } = await open('5-1');
