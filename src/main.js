@@ -7,6 +7,7 @@ import { createPlayer, updatePlayer, drawPlayer, refillDash, slashHit, slashActi
 import { createEnemy, resetEnemy, updateEnemy, drawEnemy, enemyLights, killEnemy, updateBullets, alertNearby, setEnemyGlow, hearNoise, deflectBullets, enemyHitBy, populate, populateItems, drawBullets, drawItem, floorRuns } from './game/enemies.js';
 import { lightLevel, overlapsSolid, lineOfSight } from './game/world.js';
 import { createAudio } from './game/audio.js';
+import { createBlood, enterRoom as bloodRoom, spray as bloodSpray, splat as bloodSplat, updateBlood, drawBlood } from './game/blood.js';
 import { T } from './game/tuning.js';
 import { updateDoors } from './game/blockout.js';
 
@@ -23,6 +24,7 @@ const input = createInput(canvas);
 const audio = createAudio();
 const dyn = createLayer(W, H), hud = createLayer(W, H);
 const R = rng(99);
+const blood = createBlood(); window.__blood = blood;
 
 const game = {
   state: params.has('play') ? 'play' : 'title', time: 0, room: null, player: null, enemies: [], pickups: [],
@@ -59,6 +61,7 @@ const api = {
 function loadRoom(room, entry) {
   const keep = game.player ? game.player.abilities : null;
   game.room = room;
+  bloodRoom(blood, room.id || room.name);
   renderer.setRoom(room);
   const at = (entry && room.entries && room.entries[entry]) || room.start;
   game.player = createPlayer(at.x, at.y);
@@ -360,6 +363,7 @@ function update(dt) {
       const ex = ev.x ?? ev.e.x, ey = ev.y ?? ev.e.y - 16, loot = 5 + ((game.kills * 7) % 11);
       game.coins += loot; game.popups.push({ x: ex, y: ey - 14, s: '+$' + loot, t: 1.0 });
       sparks(ex, ey, 16, [170, 230, 255]); coinBurst(ex, ey, ev.dx || 0, 6);
+      bloodSpray(blood, ex, ey, ev.dx || p.facing, ev.dy || 0, ev.e && ev.e.kind === 'brute' ? 110 : 80);
       // Katana Zero-style kill: a cut line across the screen along the slash, a 1-frame bleach, an impact ring
       const kdx = ev.dx || p.facing, kdy = ev.dy || 0;
       game.hitRay = { x: ex, y: ey, dx: kdx, dy: kdy, t: 0.15 }; game.hitFlash = 1;
@@ -368,11 +372,17 @@ function update(dt) {
     if (ev.type === 'walljump' || ev.type === 'roll') game.used[ev.type] = (game.used[ev.type] || 0) + 1;
     if ((ev.type === 'die' || ev.type === 'killPlayer') && game.state === 'play' && !p.caught) {
       game.state = 'caught'; game.caughtT = ev.type === 'die' ? 0.5 : 0.9; game.flash = 0.45; game.flashCol = [0.6, 0.05, 0.12];
+      bloodSpray(blood, p.x, p.y - 8, ev.by ? Math.sign(p.x - ev.by.x) || 1 : 0, ev.by ? -0.3 : -1, 40, 0.8);
       p.caught = true; game.shake = 4; game.slow.on = false; game.deaths = (game.deaths || 0) + 1;
       if (audio.death) audio.death(); else audio.caught();
       if (ev.why) say(ev.why, 0.6); else if (ev.type === 'killPlayer') say('DEAD', 1.0);
     }
   }
+  for (const ev of events) {
+    if (ev.type === 'thud' && ev.e && ev.e.koT < 1.2) bloodSplat(blood, ev.x, ev.y, 6);
+    if (ev.type === 'bleed') bloodSpray(blood, ev.x, ev.y, ev.dx || 0, ev.dy || -1, 5, 0.5); // a cut body piece spurting
+  }
+  updateBlood(blood, room, wdt, game.enemies);
   game.prompts = computePrompts(p, room);
   updateParticles(dt);
   updateCamera(dt);
@@ -657,6 +667,7 @@ function render() {
   for (const it of game.items) drawItem(dyn, it, it.x - cam.x, it.y - cam.y, game.time);
   for (const e of game.enemies) drawEnemy(dyn, e, e.x - cam.x, e.y - cam.y, game.wtime);
   if (game.state !== 'title') { drawGuides(cam); drawLanterns(cam); }
+  drawBlood(blood, dyn, cam);
   if (game.state !== 'title') drawPlayer(dyn, game.player, game.player.x - cam.x, game.player.y - cam.y, game.time);
   drawBullets(dyn, game.bullets, cam);
   for (const r of game.rings) { // impact ring: expands fast, thins, white-blue
