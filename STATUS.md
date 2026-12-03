@@ -237,13 +237,14 @@ only) passes.
 
 ## Loop 19 (Dec 3, floor 2 re-check)
 - Fresh player: 0 deaths through 2-1..2-6; best moment a jump-slash through two stacked enemies (3X, AIR +50).
-- Bug found: the 2-5 exit was unreachable. The exit rect ended at y 6 but the roof tiles above the gap are solid, so
-  Kit's head stopped at y 8. Rect now ends at y 26; new e2e-solve bot jumps from the clothesline and leaves (23 checks).
+- 2-5 exit: the tester jumped from the clothesline and never left. Measured afterwards: a jump under the gap does
+  reach the old rect (apex y 0.3), so the exit was reachable but tight (only an apex inside the 64 px gap counted).
+  Root cause not proven; likely the tester jumped from beside the gap. The rect now reaches down to y 26 and 16 px past
+  the gap, so any hop into or beside it counts. New e2e-solve bot (23 checks).
 - A breather (no gate) has no fail state, so a long fall lost whole zones silently. Now landing 48 px below a
   breather's box puts Kit back at its entry with BACK UP. TRY THAT AGAIN.
 - Slow time: Kit gets a full 1 px ink outline while the green grade is up (he was "nearly invisible").
 - Left open: 2-6 after clear and the right half of 2-7 are too dark to find the climb (needs rim light on climbable
   edges); 2-2 background shutters read as platforms.
-- One-level-up check worth building: for every zone, a BFS from the entry that must reach the next rect with Kit's
-  real jump height and body box (check-floors seals gates but never proved the exit is reachable; this bug would
-  have failed it).
+- Correction: check-floors already has a jump-model reach test for every next rect, and 2-5 passed it, which fits
+  the measurement above.
