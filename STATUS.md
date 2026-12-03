@@ -172,3 +172,7 @@ only) passes.
   gunmen rarely shoot.
   1-6 follow-up: a bot confirmed the roof is reachable only by the awning stairs on the left (344 -> 304 -> 272 ->
   roof); hopping right from the gallery bonks the slab. 1-6 now prompts "HOP UP THE AWNINGS TO THE ROOF".
+- Loop 10 (~10:30-11:00Z): the floor title fades by opacity over a dark band (was dark on dark); slow time keeps
+  actors' own colours with a 1 px ink outline (3 of 5 fun checks called a mob "green blobs"). Stopped at 34% weekly
+  usage with the main fun-check findings fixed; all suites pass (solve 18, combat 15, zones 23, props 22, boss 20,
+  smoke 32/32 + bundle).
