@@ -1,0 +1,471 @@
+// Zone props (ZONES-SPEC section 3, study recs 19 to 23): the rainy city as a weapon.
+//   door    { tx, ty, th, face }        a metal shop shutter, tile-aligned, th tiles tall. SOLID in room.tiles while
+//                                       closed. A slash flings it open along the slash; the flying panel kills enemies
+//                                       within 40 px on the far side (propKill); noise r 140.
+//   breaker { x, y, links: [ids] }      a grey box on a wall (centre x, y), red lever light. Slash it: every linked
+//                                       cable / zap goes dead and every linked turret (enemy def id) is disabled.
+//   cable   { id, x0, y0, x1, y1 }      a live cable sagging between two anchors. Touching it kills anyone. A slash
+//                                       cuts it: both ends swing down; a live end that lands in a puddle makes that
+//                                       puddle live for 1.0 s, killing everyone standing in it.
+//   zap     { id, x0, x1, y }           a live floor strip on the floor top y; kills Kit and enemies standing on it.
+//   puddle  { x0, x1, y }               rain water on the floor top y.
+//   sign    { x, y, w, h, color? }      a neon sign, box top-left x, y, hung from a bracket just above it. Slash the
+//                                       bracket (or the sign): it drops and kills enemies it lands on. noise r 160.
+//   steam   { x, y, w, h, on, off, phase? }  food-stall steam, rect top-left x, y. On for `on` s, off for `off` s
+//                                       (phase = start offset, s). Blocks sight and aim lines while on.
+// Everything runs on WORLD dt (updateProps), so time slow slows it. Deterministic: no Math.random.
+// createProps installs room.propLos (steam) and room.propHazard (live zaps / puddles) for enemies.js.
+import { TILE, sign, clamp, hash2 } from '../engine/core.js';
+import { solidAtPx, tileAt, SOLID, ONEWAY, EMPTY } from './world.js';
+
+const W = 480, H = 270;
+const DOOR_KILL = 40, DOOR_NOISE = 140, SIGN_NOISE = 160, PUDDLE_LIVE = 1.0, GRAV = 700;
+const SIGN_COLORS = [[255, 70, 190], [255, 170, 60], [255, 64, 80], [190, 110, 255]]; // never teal (rec 24)
+
+// ---------------------------------------------------------------------------------------------------------------
+// Lifecycle
+export function createProps(defs, room) {
+  const state = { room, defs: defs || [], list: [], cut: new Set(), t: 0 };
+  room.propLos = (x0, y0, x1, y1) => losBlocked(state, x0, y0, x1, y1);
+  room.propHazard = (x, y, pad = 0) => hazardAt(state, x, y, pad);
+  resetProps(state);
+  return state;
+}
+
+export function resetProps(state) {
+  const room = state.room;
+  // reopen tiles of doors from the previous run first (a door def may move between resets in tests)
+  for (const p of state.list) if (p.kind === 'door') setDoorTiles(room, p, EMPTY);
+  state.cut = new Set(); state.t = 0;
+  state.list = state.defs.map((d, i) => build(d, i));
+  for (const p of state.list) if (p.kind === 'door') setDoorTiles(room, p, SOLID);
+  room.propLos = (x0, y0, x1, y1) => losBlocked(state, x0, y0, x1, y1);
+  room.propHazard = (x, y, pad = 0) => hazardAt(state, x, y, pad);
+}
+
+function build(d, i) {
+  const p = { ...d, idx: i };
+  switch (d.kind) {
+    case 'door': Object.assign(p, { th: d.th || 3, face: d.face || 1, open: false, panel: null, killT: 0, dir: 0 }); break;
+    case 'breaker': Object.assign(p, { on: true, flick: 0 }); break;
+    case 'cable': Object.assign(p, { live: true, cutAt: null, strands: [] }); break;
+    case 'zap': Object.assign(p, { live: true }); break;
+    case 'puddle': Object.assign(p, { liveT: 0 }); break;
+    case 'sign': Object.assign(p, { hanging: true, dy: 0, vy: 0, rest: false, brokenT: 0, col: colorOf(d) }); break;
+    case 'steam': { // starts already at its phase's density, so a zone restart is identical from frame one
+      Object.assign(p, { on: d.on ?? 1.5, off: d.off ?? 1.5, phase: d.phase || 0 });
+      const cyc = p.on + p.off; p.dens = ((p.phase % cyc) + cyc) % cyc < p.on ? 1 : 0;
+      break;
+    }
+    default: break;
+  }
+  return p;
+}
+function colorOf(d) {
+  if (Array.isArray(d.color)) return d.color;
+  const named = { pink: SIGN_COLORS[0], amber: SIGN_COLORS[1], red: SIGN_COLORS[2], violet: SIGN_COLORS[3] };
+  return named[d.color] || SIGN_COLORS[Math.floor(hash2(d.x | 0, d.y | 0) * SIGN_COLORS.length)];
+}
+function setDoorTiles(room, p, v) {
+  for (let j = 0; j < p.th; j++) {
+    const tx = p.tx, ty = p.ty + j;
+    if (tx < 0 || ty < 0 || tx >= room.tw || ty >= room.th) continue;
+    room.tiles[ty * room.tw + tx] = v;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Geometry helpers
+const floorAt = (room, x, y) => { const t = tileAt(room, Math.floor(x / TILE), Math.floor(y / TILE)); return t === SOLID || t === ONEWAY; };
+function cablePoint(p, t) {
+  const len = Math.hypot(p.x1 - p.x0, p.y1 - p.y0), sag = 4 + len * 0.1;
+  return { x: p.x0 + (p.x1 - p.x0) * t, y: p.y0 + (p.y1 - p.y0) * t + sag * 4 * t * (1 - t) };
+}
+// Points along whatever is live and touchable of a cable (whole, or its two hanging strands).
+function cableSamples(p) {
+  const out = [];
+  if (!p.cutAt) {
+    const n = Math.max(4, Math.ceil(Math.hypot(p.x1 - p.x0, p.y1 - p.y0) / 3));
+    for (let k = 0; k <= n; k++) out.push(cablePoint(p, k / n));
+  } else for (const s of p.strands) {
+    const n = Math.max(2, Math.ceil(s.len / 3));
+    for (let k = 1; k <= n; k++) out.push(strandPoint(s, k / n));
+  }
+  return out;
+}
+function strandPoint(s, t) { // a hanging strand: anchor to tip, with a little slack sag when the tip is near
+  const d = Math.hypot(s.x - s.ax, s.y - s.ay), slack = Math.max(0, s.len - d) * 0.5;
+  return { x: s.ax + (s.x - s.ax) * t, y: s.ay + (s.y - s.ay) * t + slack * 4 * t * (1 - t) };
+}
+const inBody = (e, x, y, pad = 1) => x > e.x - e.w / 2 - pad && x < e.x + e.w / 2 + pad && y > e.y - e.h - pad && y < e.y + pad;
+const inKit = (pl, x, y) => x > pl.x - 3.5 && x < pl.x + 3.5 && y > pl.y - 14 && y < pl.y + 0.5;
+const standsOn = (a, x0, x1, y) => a.x + (a.w || 6) / 2 > x0 && a.x - (a.w || 6) / 2 < x1 && Math.abs(a.y - y) <= 2;
+const alive = (e) => !e.dead && e.kind !== 'turret';
+
+function segRect(x0, y0, x1, y1, rx0, ry0, rx1, ry1) { // Liang-Barsky
+  let t0 = 0, t1 = 1;
+  const dx = x1 - x0, dy = y1 - y0;
+  for (const [pp, q] of [[-dx, x0 - rx0], [dx, rx1 - x0], [-dy, y0 - ry0], [dy, ry1 - y0]]) {
+    if (pp === 0) { if (q < 0) return false; continue; }
+    const r = q / pp;
+    if (pp < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; }
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Sight and hazards (installed on the room for enemies.js)
+export function losBlocked(state, x0, y0, x1, y1) {
+  for (const p of state.list) if (p.kind === 'steam' && p.dens > 0.5 && segRect(x0, y0, x1, y1, p.x, p.y, p.x + p.w, p.y + p.h)) return true;
+  return false;
+}
+function hazardAt(state, x, y, pad) {
+  for (const p of state.list) {
+    if (p.kind === 'zap' && p.live && x >= p.x0 - pad && x <= p.x1 + pad && y >= p.y - 6 - pad && y <= p.y + pad) return true;
+    if (p.kind === 'puddle' && p.liveT > 0 && x >= p.x0 - pad && x <= p.x1 + pad && y >= p.y - 6 - pad && y <= p.y + pad) return true;
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Update. ctx = { room, player, enemies, bullets, wtime }. dt = WORLD dt.
+export function updateProps(state, ctx, dt, events) {
+  const room = ctx.room || state.room, pl = ctx.player, enemies = ctx.enemies || [];
+  state.t += dt;
+  const killKit = (by) => { if (pl && !pl.caught && !(pl.graceT > 0)) events.push({ type: 'killPlayer', by }); };
+  // breakers: keep linked turrets switched off
+  if (state.cut.size) for (const e of enemies) if (e.kind === 'turret' && e.id != null && state.cut.has(e.id)) e.disabled = true;
+  for (const p of state.list) {
+    switch (p.kind) {
+      case 'door': {
+        if (!p.panel) break;
+        const pn = p.panel;
+        if (!pn.rest) {
+          pn.vy += GRAV * dt; pn.x += pn.vx * dt; pn.y += pn.vy * dt; pn.rot += pn.spin * dt;
+          if (solidAtPx(room, pn.x + sign(pn.vx) * 4, pn.y)) { pn.vx *= -0.3; pn.spin *= -0.5; }
+          if (pn.vy > 0 && floorAt(room, pn.x, pn.y + 3)) {
+            pn.y = Math.floor((pn.y + 3) / TILE) * TILE - 3;
+            if (pn.vy > 120) { pn.vy *= -0.25; pn.vx *= 0.5; } else { pn.vy = 0; pn.vx = 0; pn.rest = true; pn.rot = Math.PI / 2; }
+          }
+          if (pn.y > room.h + 40) pn.rest = true;
+        }
+        if (p.killT > 0) { // the panel sweeps the doorway's far side
+          p.killT -= dt;
+          const dx0 = p.tx * TILE + TILE / 2, top = p.ty * TILE, bot = (p.ty + p.th) * TILE;
+          for (const e of enemies) {
+            if (!alive(e)) continue;
+            const far = (e.x - dx0) * p.dir;
+            if (far > 0 && far <= DOOR_KILL + e.w / 2 && e.y > top && e.y - e.h < bot) events.push({ type: 'propKill', e, dx: p.dir, dy: -0.25, by: 'door' });
+          }
+        }
+        break;
+      }
+      case 'breaker': if (p.flick > 0) p.flick -= dt; break;
+      case 'cable': {
+        if (p.cutAt) for (const s of p.strands) stepStrand(s, room, dt, state, p, events);
+        if (!p.live) break;
+        for (const q of cableSamples(p)) {
+          if (pl && inKit(pl, q.x, q.y)) { killKit('cable'); break; }
+        }
+        for (const e of enemies) if (alive(e) && cableSamples(p).some((q) => inBody(e, q.x, q.y))) events.push({ type: 'propKill', e, dx: 0, dy: -1, by: 'cable' });
+        break;
+      }
+      case 'zap':
+        if (!p.live) break;
+        if (pl && !pl.caught && standsOn(pl, p.x0, p.x1, p.y)) killKit('zap');
+        for (const e of enemies) if (alive(e) && standsOn(e, p.x0, p.x1, p.y)) events.push({ type: 'propKill', e, dx: 0, dy: -1, by: 'zap' });
+        break;
+      case 'puddle':
+        if (p.liveT <= 0) break;
+        p.liveT -= dt;
+        if (pl && !pl.caught && standsOn(pl, p.x0, p.x1, p.y)) killKit('puddle');
+        for (const e of enemies) if (alive(e) && standsOn(e, p.x0, p.x1, p.y)) events.push({ type: 'propKill', e, dx: 0, dy: -1, by: 'puddle' });
+        break;
+      case 'sign': {
+        if (p.hanging) break;
+        if (p.brokenT > 0) p.brokenT -= dt;
+        if (p.rest) break;
+        p.vy += GRAV * dt; p.dy += p.vy * dt;
+        const x0 = p.x, x1 = p.x + p.w, y0 = p.y + p.dy, y1 = y0 + p.h;
+        for (const e of enemies) if (alive(e) && e.x + e.w / 2 > x0 && e.x - e.w / 2 < x1 && e.y > y0 && e.y - e.h < y1) events.push({ type: 'propKill', e, dx: 0, dy: 1, by: 'sign' });
+        let landed = false;
+        for (let x = x0 + 1; x < x1; x += 3) if (floorAt(room, x, y1)) landed = true;
+        if (landed || y1 > room.h + 20) {
+          p.dy = Math.floor(y1 / TILE) * TILE - p.h - p.y; p.vy = 0; p.rest = true; p.brokenT = 0.5;
+          events.push({ type: 'noise', x: p.x + p.w / 2, y: y1, r: SIGN_NOISE }, { type: 'spark', x: p.x + p.w / 2, y: y1 - 2 }, { type: 'shake', v: 3 });
+        }
+        break;
+      }
+      case 'steam': {
+        const cyc = p.on + p.off, ph = ((state.t + p.phase) % cyc + cyc) % cyc;
+        const want = ph < p.on ? 1 : 0;
+        p.dens = clamp(p.dens + (want ? dt / 0.15 : -dt / 0.25), 0, 1);
+        break;
+      }
+      default: break;
+    }
+  }
+}
+
+function stepStrand(s, room, dt, state, cable, events) {
+  if (s.rest) return;
+  const vx = (s.x - s.px) * 0.995, vy = (s.y - s.py) * 0.995;
+  s.px = s.x; s.py = s.y;
+  s.x += vx; s.y += vy + GRAV * dt * dt;
+  // rope constraint
+  const dx = s.x - s.ax, dy = s.y - s.ay, d = Math.hypot(dx, dy);
+  if (d > s.len) { s.x = s.ax + dx / d * s.len; s.y = s.ay + dy / d * s.len; }
+  // floor
+  if (floorAt(room, s.x, s.y)) { s.y = Math.floor(s.y / TILE) * TILE - 0.5; s.py = s.y; s.px = s.x - (s.x - s.px) * 0.3; s.ground = true; }
+  s.t += dt;
+  if (s.t > 4 && Math.hypot(s.x - s.px, s.y - s.py) < 0.02) s.rest = true;
+  // a live end in a puddle electrifies it (once per strand)
+  if (cable.live && !s.dunked) for (const q of state.list) {
+    if (q.kind !== 'puddle' || s.x < q.x0 - 1 || s.x > q.x1 + 1 || Math.abs(s.y - q.y) > 3) continue;
+    s.dunked = true; q.liveT = PUDDLE_LIVE;
+    events.push({ type: 'spark', x: s.x, y: q.y - 1 }, { type: 'noise', x: s.x, y: q.y, r: 120 });
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Slash: called once per active slash frame. hitFn(x, y, r) as in player.slashHit; dx, dy = slash direction.
+// Returns true if it hit any prop (main may use it for feedback).
+export function slashProps(state, hitFn, dx, dy, events) {
+  let any = false;
+  for (const p of state.list) {
+    switch (p.kind) {
+      case 'door': {
+        if (p.open) break;
+        const cx = p.tx * TILE + TILE / 2;
+        let hit = false;
+        for (let j = 0; j < p.th && !hit; j++) hit = hitFn(cx, (p.ty + j) * TILE + TILE / 2, 4);
+        if (!hit) break;
+        p.open = true; p.dir = sign(dx) || p.face || 1; p.killT = 0.14;
+        setDoorTiles(state.room, p, EMPTY);
+        const cy = (p.ty + p.th / 2) * TILE;
+        p.panel = { x: cx, y: cy, vx: p.dir * 260, vy: -60 + dy * 80, rot: 0, spin: p.dir * 9, rest: false };
+        events.push({ type: 'noise', x: cx, y: cy, r: DOOR_NOISE }, { type: 'spark', x: cx + p.dir * 4, y: cy }, { type: 'shake', v: 3 }, { type: 'door', x: cx, y: cy });
+        any = true; break;
+      }
+      case 'breaker': {
+        if (!p.on || !hitFn(p.x, p.y, 5)) break;
+        p.on = false; p.flick = 0.3;
+        for (const id of p.links || []) state.cut.add(id);
+        for (const q of state.list) if ((q.kind === 'cable' || q.kind === 'zap') && q.id != null && state.cut.has(q.id)) q.live = false;
+        events.push({ type: 'spark', x: p.x, y: p.y }, { type: 'breaker', x: p.x, y: p.y });
+        any = true; break;
+      }
+      case 'cable': {
+        if (p.cutAt) break;
+        const n = Math.max(4, Math.ceil(Math.hypot(p.x1 - p.x0, p.y1 - p.y0) / 3));
+        for (let k = 1; k < n; k++) {
+          const t = k / n, q = cablePoint(p, t);
+          if (!hitFn(q.x, q.y, 2)) continue;
+          const total = arcLen(p);
+          p.cutAt = { x: q.x, y: q.y, t };
+          const mk = (ax, ay, len, kick) => ({ ax, ay, len, x: q.x, y: q.y, px: q.x - kick, py: q.y, t: 0, rest: false, dunked: false });
+          p.strands = [mk(p.x0, p.y0, total * t, -sign(dx) * 0.6), mk(p.x1, p.y1, total * (1 - t), -sign(dx) * 0.6)];
+          events.push({ type: 'spark', x: q.x, y: q.y }, { type: 'cut', x: q.x, y: q.y });
+          any = true; break;
+        }
+        break;
+      }
+      case 'sign': {
+        if (!p.hanging) break;
+        const bx = p.x + p.w / 2, by = p.y - 4;
+        if (!(hitFn(bx, by, 5) || hitFn(p.x + 1, by, 3) || hitFn(p.x + p.w - 1, by, 3) || hitFn(bx, p.y + p.h / 2, Math.min(p.w, p.h) / 2))) break;
+        p.hanging = false; p.vy = 30;
+        events.push({ type: 'spark', x: bx, y: by }, { type: 'snap', x: bx, y: by });
+        any = true; break;
+      }
+      default: break;
+    }
+  }
+  return any;
+}
+function arcLen(p) {
+  let L = 0, a = cablePoint(p, 0);
+  for (let k = 1; k <= 20; k++) { const b = cablePoint(p, k / 20); L += Math.hypot(b.x - a.x, b.y - a.y); a = b; }
+  return L;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Draw (dyn layer, same calls as main's drawLanterns: px(x, y, c, a), aux(x, y, 0, emissive), rect)
+const C = {
+  ink: [8, 7, 12], shut: [66, 70, 82], shutL: [104, 110, 126], shutS: [40, 42, 52], rust: [110, 70, 50], lock: [160, 150, 120],
+  box: [86, 88, 96], boxL: [130, 134, 144], boxS: [52, 54, 60], lever: [30, 30, 34], red: [255, 50, 60], dead: [70, 30, 34],
+  wire: [14, 14, 18], wireL: [44, 46, 56], spark: [140, 210, 255], sparkHot: [235, 250, 255],
+  water: [26, 34, 52], waterL: [70, 90, 120], steam: [196, 190, 184], vent: [40, 40, 46], bracket: [58, 56, 64],
+};
+export function drawProps(state, D, cam, t) {
+  const P = (x, y, c, em = 0, a = 255) => {
+    x = Math.round(x - cam.x); y = Math.round(y - cam.y);
+    if (x < -2 || y < -2 || x > W + 2 || y > H + 2) return;
+    D.px(x, y, c, a); if (em) D.aux(x, y, 0, em);
+  };
+  // back to front: puddles and zaps (floor), steam last (it covers things)
+  for (const p of state.list) if (p.kind === 'puddle') drawPuddle(p, P, t);
+  for (const p of state.list) if (p.kind === 'zap') drawZap(p, P, t);
+  for (const p of state.list) {
+    if (p.kind === 'door') drawDoor(p, P, t);
+    else if (p.kind === 'breaker') drawBreaker(p, P, t);
+    else if (p.kind === 'cable') drawCable(p, P, t);
+    else if (p.kind === 'sign') drawSign(p, P, t);
+  }
+  for (const p of state.list) if (p.kind === 'steam') drawSteam(p, P, t);
+}
+
+function drawDoor(p, P, t) {
+  const x0 = p.tx * TILE, y0 = p.ty * TILE, h = p.th * TILE;
+  if (!p.open) { // a roll-down shutter: horizontal ribs, a bottom bar with a padlock
+    for (let y = 0; y < h; y++) for (let x = 0; x < TILE; x++) {
+      let c = y % 3 === 0 ? C.shutS : y % 3 === 1 ? C.shutL : C.shut;
+      if (x === 0 || x === TILE - 1) c = C.ink;
+      if ((x * 7 + y * 3) % 23 === 0) c = C.rust;
+      if (y >= h - 2) c = y === h - 1 ? C.ink : C.shutS;
+      P(x0 + x, y0 + y, c);
+    }
+    P(x0 + 3, y0 + h - 4, C.lock); P(x0 + 4, y0 + h - 4, C.lock); P(x0 + 3, y0 + h - 3, C.lock); P(x0 + 4, y0 + h - 3, [90, 80, 60]);
+    for (let x = -1; x <= TILE; x++) P(x0 + x, y0 - 1, C.ink); // housing
+    return;
+  }
+  // flung panel: a bent sheet tumbling, then lying flat
+  const pn = p.panel; if (!pn) return;
+  const c = Math.cos(pn.rot), s = Math.sin(pn.rot);
+  for (let v = -h / 2; v < h / 2; v += 0.5) for (let u = -1.5; u <= 1.5; u += 0.5) {
+    const x = pn.x + u * c - v * s, y = pn.y + u * s + v * c;
+    P(x, y, Math.round(v) % 3 === 0 ? C.shutS : Math.abs(u) > 1 ? C.ink : C.shut);
+  }
+  // the empty housing stays
+  for (let x = -1; x <= TILE; x++) P(x0 + x, y0 - 1, C.ink);
+}
+
+function drawBreaker(p, P, t) {
+  const x0 = Math.round(p.x) - 4, y0 = Math.round(p.y) - 5;
+  for (let j = -1; j <= 10; j++) for (let i = -1; i <= 8; i++) {
+    const edge = i < 0 || i > 7 || j < 0 || j > 9;
+    P(x0 + i, y0 + j, edge ? C.ink : j === 0 ? C.boxL : i === 7 || j === 9 ? C.boxS : C.box);
+  }
+  // hazard stripe and the lever
+  for (let i = 0; i < 8; i++) P(x0 + i, y0 + 8, i % 2 ? [200, 170, 40] : C.ink);
+  const up = p.on;
+  P(x0 + 5, y0 + 4, C.boxS); for (let k = 1; k <= 3; k++) P(x0 + 5, y0 + 4 + (up ? -k : k), C.lever);
+  P(x0 + 5, y0 + 4 + (up ? -3 : 3), up ? C.red : C.boxL, up ? 120 : 0);
+  // the red light
+  const blink = up && Math.floor(t * 2.5) % 2 === 0;
+  P(x0 + 2, y0 + 2, up ? (blink ? [255, 150, 150] : C.red) : C.dead, up ? 255 : 0);
+  P(x0 + 2, y0 + 3, up ? C.red : C.dead, up ? 160 : 0);
+  // conduit up to the ceiling
+  for (let y = y0 - 8; y < y0 - 1; y++) P(x0 + 3, y, C.boxS);
+  if (p.flick > 0) for (let k = 0; k < 4; k++) P(x0 + 4 + ((k * 5) % 7) - 3, y0 - 1 - k, C.sparkHot, 255);
+}
+
+function drawCable(p, P, t) {
+  const live = p.live;
+  const dot = (q, k) => {
+    P(q.x, q.y, C.wire); P(q.x, q.y - 1, C.wireL, 0, 120);
+    if (live && (Math.floor(t * 20) + k * 7) % 41 === 0) { P(q.x, q.y, C.sparkHot, 255); P(q.x + 1, q.y - 1, C.spark, 220); P(q.x - 1, q.y + 1, C.spark, 200); }
+  };
+  if (!p.cutAt) {
+    const n = Math.max(4, Math.ceil(Math.hypot(p.x1 - p.x0, p.y1 - p.y0)));
+    for (let k = 0; k <= n; k++) dot(cablePoint(p, k / n), k);
+    // a travelling blue spark so the cable reads as live from across the screen
+    if (live) {
+      const q = cablePoint(p, (t * 0.7 + p.idx * 0.37) % 1);
+      P(q.x, q.y, C.sparkHot, 255); P(q.x, q.y - 1, C.spark, 200); P(q.x + 1, q.y, C.spark, 200); P(q.x - 1, q.y, C.spark, 200);
+    }
+  } else for (const s of p.strands) {
+    const n = Math.max(2, Math.ceil(s.len));
+    for (let k = 0; k <= n; k++) dot(strandPoint(s, k / n), k);
+    if (live) { // the cut end fizzes
+      const f = Math.floor(t * 30) % 3;
+      P(s.x, s.y, C.sparkHot, 255); P(s.x + (f - 1), s.y - 1, C.spark, 230); P(s.x - (f - 1), s.y + 1, C.spark, 200);
+    }
+  }
+  // anchors (insulators)
+  for (const [x, y] of [[p.x0, p.y0], [p.x1, p.y1]]) { P(x, y, [150, 140, 120]); P(x, y - 1, [90, 84, 70]); }
+}
+
+function drawZap(p, P, t) {
+  for (let x = p.x0; x <= p.x1; x++) {
+    P(x, p.y - 1, p.live ? [40, 70, 110] : [34, 36, 44]);
+    if (!p.live) continue;
+    const k = (x * 13 + Math.floor(t * 24) * 7) % 11;
+    if (k < 3) { P(x, p.y - 2 - (k === 0 ? 1 : 0), k === 0 ? C.sparkHot : C.spark, 230); }
+    else P(x, p.y - 1, [70, 140, 220], 120);
+  }
+}
+
+function drawPuddle(p, P, t) {
+  const live = p.liveT > 0;
+  for (let x = p.x0; x <= p.x1; x++) {
+    const ripple = Math.sin(x * 0.7 + t * 3) > 0.85;
+    P(x, p.y - 1, live ? [90, 180, 255] : ripple ? C.waterL : C.water, live ? 200 : 0, live ? 255 : 220);
+    if (live && (x * 7 + Math.floor(t * 30) * 5) % 9 < 2) P(x, p.y - 2 - ((x + Math.floor(t * 30)) % 3), C.sparkHot, 255);
+  }
+}
+
+function drawSign(p, P, t) {
+  const x0 = Math.round(p.x), y0 = Math.round(p.y + p.dy), w = p.w, h = p.h;
+  // bracket (stays on the wall)
+  const by = Math.round(p.y) - 4;
+  for (let x = x0 - 1; x <= x0 + w; x++) P(x, by, C.bracket);
+  for (let y = by - 4; y < by; y++) P(x0 + Math.round(w / 2), y, C.bracket);
+  if (p.hanging) for (const cx of [x0 + 1, x0 + w - 2]) for (let y = by + 1; y < y0; y++) P(cx, y, (y & 1) ? C.bracket : C.ink);
+  const lit = p.hanging || (p.brokenT > 0 && Math.floor(t * 25) % 3 === 0);
+  const col = p.col, dim = [Math.round(col[0] * 0.25), Math.round(col[1] * 0.25), Math.round(col[2] * 0.25)];
+  // box: dark frame, tube glyphs inside (our own made-up shop glyphs, from the sign's position hash)
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const edge = i === 0 || j === 0 || i === w - 1 || j === h - 1;
+    if (edge) { P(x0 + i, y0 + j, lit ? dim : C.ink); continue; }
+    const gi = Math.floor((i - 1) / 4), gx = (i - 1) % 4, gy = j - 1;
+    const g = hash2((p.x | 0) + gi * 31, (p.y | 0) + 7);
+    let on = false;
+    if (gx < 3 && gy >= 0 && gy < h - 2) {
+      const mid = Math.floor((h - 2) / 2);
+      on = (g < 0.5 && gx === 1) || (g >= 0.25 && gy === mid) || (g > 0.6 && gy === 0) || (g < 0.3 && gy === h - 3) || (g > 0.8 && gx === 0);
+    }
+    if (p.rest && (i + j) % 5 === 0) on = false; // smashed
+    P(x0 + i, y0 + j, on ? (lit ? col : dim) : [16, 14, 20], on && lit ? 230 : 0);
+  }
+}
+
+function drawSteam(p, P, t) {
+  // the vent grate at the bottom
+  for (let x = p.x + 1; x < p.x + p.w - 1; x++) P(x, p.y + p.h - 1, (x & 1) ? C.vent : C.ink);
+  if (p.dens <= 0.02) return;
+  const n = Math.round(p.w * p.h / 9);
+  for (let i = 0; i < n; i++) {
+    const r1 = hash2(i * 13 + (p.x | 0), 5), r2 = hash2(i * 7, 11 + (p.y | 0)), r3 = hash2(i, 23);
+    const rise = ((t * (14 + r3 * 18) + r2 * p.h) % p.h);
+    const y = p.y + p.h - 1 - rise, k = rise / p.h;
+    const x = p.x + r1 * p.w + Math.sin(t * 1.7 + i) * 2 * k;
+    const a = Math.round(p.dens * (1 - k * 0.5) * (150 + r3 * 90));
+    const sz = 1 + (k > 0.3 ? 1 : 0) + (k > 0.7 ? 1 : 0);
+    // faintly self-lit so it reads in a dark street (it catches the stall lights in the fiction)
+    for (let dy = 0; dy < sz; dy++) for (let dx = 0; dx < sz + 1; dx++) P(x + dx, y + dy, C.steam, Math.round(70 * p.dens), Math.min(255, a));
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Lights (world space, same shape as main's allLights entries). Only what is near the screen.
+export function propLights(state, cam) {
+  const out = [];
+  const near = (x, y) => !cam || (x > cam.x - 60 && x < cam.x + W + 60 && y > cam.y - 60 && y < cam.y + H + 60);
+  for (const p of state.list) {
+    if (p.kind === 'sign') {
+      const lit = p.hanging || (p.brokenT > 0 && Math.floor(state.t * 25) % 3 === 0);
+      const x = p.x + p.w / 2, y = p.y + p.dy + p.h / 2;
+      if (lit && near(x, y)) { const c = p.col; out.push({ x, y, radius: Math.max(p.w, p.h) + 34, r: c[0] / 140, g: c[1] / 140, b: c[2] / 140, haze: 0.8, shadow: false }); }
+    } else if (p.kind === 'breaker' && p.on && near(p.x, p.y)) {
+      out.push({ x: p.x - 2, y: p.y - 3, radius: 12, r: 1.4, g: 0.1, b: 0.15, haze: 0.3, shadow: false, flash: true });
+    } else if (p.kind === 'puddle' && p.liveT > 0 && near((p.x0 + p.x1) / 2, p.y)) {
+      out.push({ x: (p.x0 + p.x1) / 2, y: p.y - 4, radius: (p.x1 - p.x0) / 2 + 30, r: 0.6, g: 1.4, b: 2.4, haze: 1.0, shadow: false, flash: true });
+    } else if (p.kind === 'zap' && p.live && near((p.x0 + p.x1) / 2, p.y)) {
+      out.push({ x: (p.x0 + p.x1) / 2, y: p.y - 4, radius: (p.x1 - p.x0) / 2 + 16, r: 0.3, g: 0.7, b: 1.4, haze: 0.5, shadow: false });
+    } else if (p.kind === 'cable' && p.live && p.cutAt) {
+      for (const s of p.strands) if (near(s.x, s.y)) out.push({ x: s.x, y: s.y, radius: 18, r: 0.6, g: 1.2, b: 2.0, haze: 0.6, shadow: false, flash: true });
+    }
+  }
+  return out;
+}
