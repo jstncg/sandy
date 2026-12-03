@@ -840,7 +840,7 @@ function update(dt) {
     if (ev.type === 'slash') { audio.slash ? audio.slash() : audio.slide(); game.used.slash = (game.used.slash || 0) + 1; }
     if (ev.type === 'alert') { audio.alert(); if (ev.e) alertNearby(game.enemies, ev.e, room, events); }
     if (ev.type === 'shoot') { if (audio.gunshot) audio.gunshot(); game.shake = Math.max(game.shake, 1.5); for (const e of game.enemies) hearNoise(e, ev.x, ev.y, 160); }
-    if (ev.type === 'deflect') { game.hitFlash = 1; /* impact frame */ recEvent('deflect', ev.x ?? p.x, ev.y ?? p.y - 10, ev.dx ?? p.facing, ev.dy ?? 0); if (audio.deflect) audio.deflect(); if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.05); game.shake = Math.max(game.shake, 2); sparks(ev.x, ev.y, 8, [255, 240, 160]); }
+    if (ev.type === 'deflect') { game.hitFlash = 1; /* impact frame */ recEvent('deflect', ev.x ?? p.x, ev.y ?? p.y - 10, ev.dx ?? p.facing, ev.dy ?? 0); game.popups.push({ x: ev.x ?? p.x, y: (ev.y ?? p.y - 10) - 12, s: 'RETURNED', t: 0.7, c: [140, 230, 255] }); game.rings.push({ x: ev.x ?? p.x, y: ev.y ?? p.y - 10, t: 0.22 }); if (audio.deflect) audio.deflect(); if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.05); game.shake = Math.max(game.shake, 2); sparks(ev.x, ev.y, 8, [255, 240, 160]); }
     if (ev.type === 'parry' || ev.type === 'block') { game.hitFlash = 0.8; if (audio.deflect) audio.deflect(); game.shake = Math.max(game.shake, 2.5); sparks(ev.x ?? p.x, ev.y ?? p.y - 10, 10, ev.type === 'parry' ? [255, 220, 120] : [200, 220, 255]); game.staggerT = Math.max(game.staggerT || 0, 0.35); }
     if (ev.type === 'propKill' && ev.e) ev.e.styleTag = 'ENVIRONMENT';
     if (ev.type === 'propKill' && ev.e) killEnemy(ev.e, ev.dx || 0, ev.dy || 0, events);

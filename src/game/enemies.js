@@ -14,7 +14,7 @@ import { hex, mix, shade } from '../engine/painter.js';
 export const ENEMY_KINDS = {
   thug: { w: 8, h: 30, walk: 34, run: 130, windup: 0.3, swing: 0.1, recover: 0.24, reach: 20, swingReach: 23, lunge: 70, hop: 250 },
   gunman: { w: 8, h: 30, walk: 30, run: 95, aim: 0.4, lock: 0.12, cool: 0.85, near: 90, far: 190, range: 260, bullet: 420, hop: 250 },
-  brute: { w: 12, h: 38, walk: 24, run: 80, windup: 0.6, swing: 0.14, recover: 0.42, reach: 20, swingReach: 24, lunge: 40, hop: 230, block: true, stagger: 0.6 },
+  brute: { w: 12, h: 38, walk: 24, run: 80, windup: 0.6, swing: 0.14, recover: 0.42, reach: 20, swingReach: 24, lunge: 40, hop: 230, block: true, stagger: 0.6, seeBack: 24 }, // slow and heavy: feels Kit only at his shoulder, so sneaking up behind him works
   // pump 0.5 s (aim tracks, the last `lock` it holds still), then 5 pellets in a fan. Short range.
   shotgunner: { w: 8, h: 30, walk: 28, run: 92, aim: 0.5, lock: 0.18, cool: 1.3, near: 36, far: 110, range: 150, bullet: 330, pellets: 5, spread: 0.13, pelletLife: 0.45, hop: 250 },
   // swings like a thug; parries a frontal slash; `guard` = the beat after a parry before he winds up
@@ -88,7 +88,7 @@ export function sees(e, p, room) {
   const o = eye(e), dx = p.x - o.x, dy = (p.y - 7) - o.y;
   if (Math.abs(dy) > ET.SEE_DY) return false;
   const front = dx * e.facing >= 0, d = Math.hypot(dx, dy);
-  if (d > (front ? ET.SEE_FRONT : ET.SEE_BACK)) return false;
+  if (d > (front ? ET.SEE_FRONT : (ENEMY_KINDS[e.kind] && ENEMY_KINDS[e.kind].seeBack) || ET.SEE_BACK)) return false;
   return clearLine(room, o.x, o.y, p.x, p.y - 9);
 }
 

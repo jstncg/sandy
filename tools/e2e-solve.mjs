@@ -1,0 +1,84 @@
+// Solvability bots: scripted, step-exact runs of the zones that fresh players found unfair, proving the intended answer
+// works with human timing (no frame-perfect input). Cheaper and more reliable than a cold player at 10 fps.
+// Usage: PW=... node tools/e2e-solve.mjs <outDir>
+import { createRequire } from 'node:module';
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
+const { chromium } = createRequire(import.meta.url)(process.env.PW || 'playwright');
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const out = path.resolve(process.argv[2] || 'test-results/solve'); fs.mkdirSync(out, { recursive: true });
+const server = http.createServer((req, res) => { const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(p)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(p).pipe(res); }).listen(0);
+const base = `http://localhost:${server.address().port}/`;
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+let fails = 0, checks = 0; const MIN_CHECKS = 5;
+const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
+const HELPERS = () => {
+  window.__key = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code }));
+  window.__aim = (wx, wy) => { const c = document.getElementById('game'), r = c.getBoundingClientRect(), g = __game; c.dispatchEvent(new MouseEvent('mousemove', { clientX: r.left + (wx - g.cam.x) / 480 * r.width, clientY: r.top + (wy - g.cam.y) / 270 * r.height, bubbles: true })); };
+  window.__click = (wx, wy) => { __aim(wx, wy); const c = document.getElementById('game'), r = c.getBoundingClientRect(), g = __game, o = { clientX: r.left + (wx - g.cam.x) / 480 * r.width, clientY: r.top + (wy - g.cam.y) / 270 * r.height, button: 0, bubbles: true }; c.dispatchEvent(new MouseEvent('mousedown', o)); window.dispatchEvent(new MouseEvent('mouseup', o)); };
+};
+async function open(zone) {
+  const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+  const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`${base}?play&test&zone=${zone}`);
+  await page.waitForFunction(() => window.__step && window.__game && window.__game.zone);
+  await page.evaluate(HELPERS);
+  return { page, errors, ev: (fn, a) => page.evaluate(fn, a) };
+}
+{ // 2-4: stand still, watch the turret's laser, slow time when its shot is ~40 px away, slash it back
+  const { page, ev } = await open('2-4');
+  const r = await ev(() => {
+    const g = __game, p = g.player; let seenAim = -1, f = 0, deflected = false;
+    for (; f < 400 && !p.caught && g.state === 'play'; f++) {
+      const t = g.enemies.find((e) => e.kind === 'turret');
+      if (seenAim < 0 && t && t.aim) seenAim = f;
+      const b = g.bullets.find((q) => q.owner === 'enemy');
+      if (b && Math.hypot(b.x - p.x, b.y - (p.y - 8)) < 40 && !g.slow.on) { __key('ShiftLeft', true); __step(1); __click(b.x, b.y); }
+      if (g.bullets.some((q) => q.owner === 'player')) { deflected = true; break; }
+      __step(1);
+    }
+    __key('ShiftLeft', false); __step(1);
+    return { seenAimAt: +(seenAim / 60).toFixed(2), deflected, alive: !p.caught && g.state === 'play', deaths: g.floor.deaths };
+  });
+  check('2-4: the turret holds its laser at least 1.2 s after a (re)start, before any shot', r.seenAimAt >= 1.2, r);
+  check('2-4: slow time + a slash when the shot is 40 px away sends it back, Kit alive', r.deflected && r.alive && r.deaths === 0, r);
+  await page.screenshot({ path: path.join(out, '2-4-deflect.png') }); await page.close();
+}
+{ // 3-2: walk straight at the brute's back and slash him
+  const { page, ev } = await open('3-2');
+  const r = await ev(() => {
+    const g = __game, p = g.player, b = g.enemies.find((e) => e.kind === 'brute');
+    __key('KeyA', true); let f = 0;
+    while (f++ < 240 && p.x > b.x + 28 && !p.caught) __step(1);
+    __key('KeyA', false); __click(b.x, b.y - 14); __step(20);
+    return { frames: f, dead: b.dead, alive: !p.caught && g.state === 'play', deaths: g.floor.deaths };
+  });
+  check('3-2: walking up to the brute from behind and slashing kills him, Kit alive', r.dead && r.alive && r.deaths === 0, r);
+  await page.close();
+}
+{ // 3-2 control: the same slash from his front bounces off the guard (the block is still the lesson)
+  const { page, ev } = await open('3-2');
+  const r = await ev(() => {
+    const g = __game, p = g.player, b = g.enemies.find((e) => e.kind === 'brute');
+    b.facing = 1; b.turnT = 99; p.x = b.x + 26; __step(1); __click(b.x, b.y - 14); __step(20);
+    return { dead: b.dead, staggered: p.staggerT > 0 || p.x > b.x + 30 };
+  });
+  check('3-2 control: a frontal slash on the brute is blocked', !r.dead, r);
+  await page.close();
+}
+{ // 5-1: the boss's first volley: slow time near the first shot and slash it back = a hit
+  const { page, ev } = await open('5-1');
+  const r = await ev(() => {
+    const g = __game, p = g.player, B = g.boss; let f = 0;
+    for (; f < 900 && !p.caught && B.hits === 0; f++) {
+      const b = g.bullets.find((q) => q.owner === 'enemy');
+      if (b && Math.hypot(b.x - p.x, b.y - (p.y - 8)) < 40) { __key('ShiftLeft', true); __step(1); __click(b.x, b.y); __step(1); __key('ShiftLeft', false); }
+      __step(1);
+    }
+    return { secs: +(f / 60).toFixed(2), hits: B.hits, alive: !p.caught, deaths: g.floor.deaths, state: B.state };
+  });
+  check('5-1: deflecting a volley shot lands a hit on the Collector', r.hits >= 1, r);
+  await page.close();
+}
+if (checks < MIN_CHECKS) { fails++; console.log(`FAIL  vacuous run: ${checks} checks < ${MIN_CHECKS}`); }
+console.log(fails ? `${fails} FAILED` : `ALL PASS (${checks} checks)`);
+await browser.close(); server.close(); process.exit(fails ? 1 : 0);
