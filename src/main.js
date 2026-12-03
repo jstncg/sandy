@@ -266,7 +266,7 @@ function computePrompts(p, room) {
   const teach = (id) => (game.used[id] || 0) < 3;
   if (p.abilities.dash && teach('steal') && game.enemies.some((e) => e.loot > 0 && !(e.dazed > 0) && e.state !== 'chase' && Math.abs(e.x - p.x) < 46 && Math.abs(e.y - p.y) < 14 && lineOfSight(room, p.x, p.y - 7, e.x, e.y - 7)))
     out.push({ id: 'steal', x: p.x, y: p.y - 24, keys: ['SHIFT'], text: 'DASH THROUGH TO SWIPE' });
-  if (p.abilities.walljump && !p.grounded && (p.wallDir || p.wallCoyote > 0) && teach('walljump'))
+  if (p.abilities.walljump && !p.grounded && !p.grapple && (p.wallDir || p.wallCoyote > 0) && teach('walljump'))
     out.push({ id: 'walljump', x: p.x, y: p.y - 24, keys: ['SPACE'], text: 'WALL JUMP' });
   if (p.abilities.grapple && p.aimTarget && !p.grapple && teach('grapple')) {
     const t = p.aimTarget;

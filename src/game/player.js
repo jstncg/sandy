@@ -175,6 +175,16 @@ export function updatePlayer(p, input, room, dt, events, cam) {
     else if (mouse && mouse.clicked && cam) events.push({ type: 'hookMiss', x: mouse.x + cam.x, y: mouse.y + cam.y });
     else if (keyPressed) { const kt = keyTarget(p, room); if (kt) attachGrapple(p, kt, 'key', events); else events.push({ type: 'hookMiss', x: p.x + p.facing * 30, y: p.y - 30 }); }
   }
+  // a click on a ring while on the rope: hook that ring if it is in reach, say so if not; only a click away from rings lets go
+  if (p.grapple && p.grapple.t > 0.05 && mouse && mouse.clicked && cam && room.grapplePoints) {
+    const wx = mouse.x + cam.x, wy = mouse.y + cam.y;
+    const near = room.grapplePoints.filter((g) => g !== p.grapple.point && Math.hypot(g.x - wx, g.y - wy) < 26);
+    if (near.length) {
+      const ok = near.find((g) => reachable(p, room).includes(g));
+      if (ok) attachGrapple(p, ok, 'mouse', events); else events.push({ type: 'hookMiss', x: wx, y: wy });
+      mouse.clicked = false;
+    }
+  }
   if (p.grapple && updateGrapple(p, input, room, dt, events, dir)) {
     p.anim += Math.abs(p.vx) * dt * 0.05;
     p.landT = Math.max(0, p.landT - dt);
