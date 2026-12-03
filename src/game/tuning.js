@@ -1,14 +1,27 @@
 // Every game-feel number in one place (the critics tune these, not the code).
 export const T = {
-  HIT_W: 6, HIT_H: 14, SLIDE_H: 6,
-  RUN: 128, SNEAK: 42, ACCEL: 1300, DECEL: 1600, TURN: 2200, AIR_MULT: 0.8,
-  GRAVITY: 860, MAX_FALL: 300, JUMP: 268, JUMP_CUT: 0.45, COYOTE: 0.12, BUFFER: 0.13, CORNER: 4,
-  WALL_SLIDE_MAX: 42, WALL_JUMP_VX: 140, WALL_JUMP_VY: 255, WALL_JUMP_LOCK: 0.14, WALL_COYOTE: 0.09,
-  SLIDE_SPEED: 170, SLIDE_TIME: 0.42, SLIDE_MIN: 70, SLIDE_COOLDOWN: 0.25,
-  // dash (Dash Boots): 8 directions, one in the air, refills on ground, wall or hook
-  DASH_SPEED: 260, DASH_TIME: 0.15, DASH_KEEP: 0.62, DASH_FREEZE: 0.035,
-  CLIMB: 48, STAMINA: 2.4,
-  GRAPPLE_RANGE: 160, GRAPPLE_PULL: 520, GRAPPLE_SWING: 340,
+  HIT_W: 6, HIT_H: 14, SLIDE_H: 6, // SLIDE_H = the low (rolling) hitbox height
+  RUN: 128, WALK: 46, SNEAK: 46, ACCEL: 1400, DECEL: 1700, TURN: 2400, AIR_MULT: 0.95,
+  // jump (forgiving): higher jump, long coyote and buffer, strong apex hang while Jump is held
+  GRAVITY: 860, MAX_FALL: 280, FAST_FALL: 430, FAST_FALL_G: 1.7,
+  JUMP: 290, JUMP_CUT: 0.45, COYOTE: 0.16, BUFFER: 0.16, CORNER: 5, APEX_V: 60, APEX_G: 0.5,
+  // wall: slide + wall jump only. A wall jump while holding toward the wall (or nothing) comes back to the same wall,
+  // so one wall can be scaled by repeated wall jumps. Holding away kicks further out. Wall jumps are fixed height.
+  WALL_SLIDE_MAX: 34, WALL_JUMP_VX: 120, WALL_JUMP_AWAY_VX: 185, WALL_JUMP_VY: 280, WALL_JUMP_LOCK: 0.08,
+  WALL_COYOTE: 0.12,
+  CARRY_DRAG: 300, // air speed above a run (after a lunge) fades this fast (px/s^2)
+  // slash (left click / J) toward the aim, full 360 degrees
+  SLASH_COOLDOWN: 0.32, SLASH_TIME: 0.18, SLASH_ACTIVE: 0.11, SLASH_RANGE: 30, SLASH_HALF_ANGLE: 75,
+  SLASH_SMEAR: 0.07, SLASH_CONTROL: 0.25, ACTION_BUFFER: 0.08,
+  // the first slash of each airtime (or a slash aimed up from the ground) is a strong lunge: the air mobility.
+  // Restored by landing, wall contact, a kill or a lantern (refillDash).
+  SLASH_BOOST: 290, LUNGE_TIME: 0.12, LUNGE_FREEZE: 0.025, LUNGE_KEEP: 0.65, LUNGE_KEEP_UP: 0.5, LUNGE_INVULN: 0.12,
+  SLASH_LAUNCH_DY: 0.45, // ground slash aimed above this (dy < -0.45) launches; else a ground lunge
+  SLASH_GROUND_LUNGE: 170, SLASH_PUSH: 90, SLASH_AIR_FLOAT: 0.6,
+  // dodge roll (S / Down on the ground): invulnerable the whole roll, low hitbox
+  ROLL_TIME: 0.35, ROLL_SPEED: 215, ROLL_END_SPEED: 110, ROLL_COOLDOWN: 0.12,
+  // Sandevistan afterimages (time slow and lunges)
+  GHOST_EVERY: 0.035, GHOST_LIFE: 0.5, GHOST_MAX: 16,
   STEAL_TIME: 0.3, STEAL_REACH: 20,
   // stealth
   SEE_BASE: 44, SEE_LIGHT: 110, SEE_DY: 30, SNEAK_SEE_MULT: 0.65, HIDDEN_SEE: 10,

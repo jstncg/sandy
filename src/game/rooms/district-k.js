@@ -4,7 +4,7 @@
 // screen, everything else falls to near-black, a lit wet lip on every surface Kit can stand on, live wires that crackle.
 import { TILE, W, H, rng, hash2 } from '../../engine/core.js';
 import { createLayer, hex, shade, mix, bayer } from '../../engine/painter.js';
-import { C } from './market.js';
+import { C, poster, drainPipe, acBox, slatCrate, plasticCrate, hangulSyllable, hanzi, scribble, streak, cardboard, styroBox } from './market.js';
 
 const px = (t) => t * TILE;
 
@@ -257,6 +257,90 @@ function tenementWindow(L, wx, fy, isLit, seed) {
   }
 }
 
+// ---------- wall clutter (Dec 3 detail pass: every wall carries small readable things) ----------
+
+// A cluster of 2 to 4 overlapping posters and stickers, peeling, some with invented Hangul in faded ink.
+function posterCluster(L, x, y, seed) {
+  const r = rng(seed * 17 + 9), n = r.int(2, 4);
+  for (let k = 0; k < n; k++) {
+    const w = r.int(6, 10), h = r.int(8, 13), ox = x + r.int(-2, 8), oy = y + r.int(-2, 6);
+    if (r() < 0.55) poster(L, ox, oy, w, h, seed * 7 + k);
+    else {
+      const col = r.pick([hex('#5a2a2c'), hex('#6e6650'), hex('#2a3e52'), hex('#6a5a2a'), hex('#5a4a5a')]);
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (!(j === h - 1 && hash2(ox + i, oy) < 0.4)) L.px(ox + i, oy + j, shade(col, 0.62 + hash2(ox + i, oy + j) * 0.14));
+      hangulSyllable((px_, py_) => L.px(px_, py_, shade(hex('#d8ccb0'), 0.42), 220), ox + 1, oy + 1, w - 2, Math.min(h - 3, 8), seed + k * 5);
+      if (h > 11) scribble(L, ox + 1, oy + h - 3, w - 2, 1, shade(hex('#d8ccb0'), 0.35), seed + k, 200);
+    }
+  }
+  for (let k = 0; k < 3; k++) { // stickers
+    const sx = x + r.int(-4, 14), sy = y + r.int(-4, 16), c = r.pick([hex('#8a3a3a'), hex('#3a6a6a'), hex('#8a8050'), hex('#6a6a70')]);
+    L.rect(sx, sy, 3, 2, shade(c, 0.6)); L.px(sx, sy, shade(c, 0.85));
+  }
+}
+// Spray-paint tag: a looping stroke with a drip or two, in muted paint (reads in the dark only as texture).
+function tag(L, x, y, w, seed, a = 150) {
+  const r = rng(seed * 3 + 1), c = r.pick([hex('#6a3a6a'), hex('#3a5a6a'), hex('#6a3a3a'), hex('#5a5a3a'), hex('#a8a090')]);
+  for (let k = 0; k < w; k++) {
+    const yy = y + Math.round(Math.sin(k * 0.7 + seed) * 3 + Math.sin(k * 1.9 + seed) * 1.4);
+    L.px(x + k, yy, c, a); L.px(x + k, yy + 1, c, a * 0.6);
+    if (k % 6 === 3) L.line(x + k, yy, x + k + 2, yy - 5, c, a * 0.9);
+    if (r() < 0.07) for (let j = 2; j < r.int(4, 9); j++) L.px(x + k, yy + j, c, a * 0.5);
+  }
+}
+// Rust and grime bleeding down from a ledge.
+function ledgeDrips(L, x0, x1, y, seed) {
+  for (let x = x0; x < x1; x++) {
+    const n = hash2(x, seed);
+    if (n < 0.16) streak(L, x, y, 4 + Math.floor(hash2(seed, x) * 18), 90, n < 0.05 ? C.rust : hex('#141218'));
+  }
+}
+// A hanging blade sign on a bracket: a dim box with invented characters; lit ones glow (emissive, not a light).
+function bladeSign(L, x, y, w, h, seed, kind = null) {
+  const n = kind ? NEON[kind] : null, panel = n ? shade(n.glow, 0.5) : hex('#1e1a22');
+  L.rect(x - 4, y + 2, 4, 1, shade(R.metal, 1.2)); L.rect(x - 4, y + h - 4, 4, 1, shade(R.metal, 1.2)); // wall arms
+  L.rect(x - 1, y - 1, w + 2, h + 2, hex('#121016'));
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { L.px(x + i, y + j, shade(panel, 0.85 + hash2(x + i, y + j) * 0.2)); if (n) L.aux(x + i, y + j, 0, 40); }
+  const ink = n ? n.tube : hex('#4a3e48');
+  for (let c = 0; c * 9 + 9 <= h; c++) hangulSyllable((px_, py_) => { L.px(px_, py_, ink); if (n) L.aux(px_, py_, 0, 230); }, x + Math.floor((w - 7) / 2), y + 2 + c * 9, 7, 7, seed * 11 + c);
+  L.wet(x - 1, y - 1, w + 2, 1, 160);
+  if (n) for (const [rx, ry, rw, rh] of [[x - 1, y - 1, w + 2, 1], [x - 1, y + h, w + 2, 1]]) { L.rect(rx, ry, rw, rh, shade(n.tube, 0.6)); L.emit(rx, ry, rw, rh, 180); }
+}
+// A small rooftop shack wall: corrugated sheet with rust, a stencilled number.
+function corrugated(L, x, y, w, h, col = hex('#3a3a44')) {
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const rib = (i % 4 === 0) ? 1.25 : (i % 4 === 2 ? 0.75 : 1);
+    L.px(x + i, y + j, shade(col, rib * (0.82 + hash2(x + i, y + j) * 0.14)));
+    if (hash2(x + i >> 1, y + j >> 2) < 0.08) L.px(x + i, y + j, C.rust, 170);
+  }
+  L.rect(x, y, w, 1, shade(col, 1.5)); L.wet(x, y, w, 1, 180);
+}
+// A stack of crates and boxes on a roof (low, dark, never a platform).
+function roofJunk(L, x, base, seed) {
+  const r = rng(seed * 5 + 3);
+  let cx = x;
+  for (let k = 0; k < r.int(2, 4); k++) {
+    const roll = r(), w = r.int(9, 15), h = r.int(6, 9);
+    if (roll < 0.35) slatCrate(L, cx, base - h, w, h, seed + k);
+    else if (roll < 0.6) plasticCrate(L, cx, base - h, w, h, r.pick([hex('#244c72'), hex('#6e2a2c'), hex('#2c5a40')]));
+    else if (roll < 0.8) cardboard(L, cx, base - h, w, h, seed + k);
+    else styroBox(L, cx, base - 6, w, 6, seed + k);
+    if (r() < 0.4 && k === 0) { const w2 = Math.max(6, w - 3); cardboard(L, cx + 1, base - h - 5, w2, 5, seed + 9); }
+    stain(L, cx, w, base);
+    cx += w + r.int(0, 2);
+  }
+  return cx;
+}
+// A wire (and a little bracket) from an anchor down to where main.js hangs the neon lantern (its own wire starts
+// 16 px above the lantern's centre). No ring, no hook: just a line someone strung up.
+function lanternWire(L, g, ax, ay) {
+  const tx = Math.round(g.x), ty = Math.round(g.y) - 16;
+  if (ty <= ay + 1) return; // the lantern's own wire already reaches the anchor
+  if (Math.abs(ax - tx) < 2) L.rect(tx, ay, 1, ty - ay, hex('#2a2830'));
+  else L.cable(ax, ay, tx, ty, Math.max(2, Math.round(Math.abs(ax - tx) * 0.12)), hex('#2a2830'));
+  L.rect(tx - 1, ty - 1, 3, 2, shade(R.metal, 1.2)); // clip the lantern wire ties onto
+  L.rect(ax - 2, ay - 1, 4, 2, shade(R.metal, 1.4)); L.px(ax - 2, ay - 1, shade(R.metal, 1.9));
+}
+
 // ---------- big structures ----------
 
 // Tenement block in pixel bounds [x0,x1) x [top,bottom): stained concrete, floor ledges, windows, ACs, conduit,
@@ -305,16 +389,28 @@ function tenement(L, x0, x1, top, bottom, seed, opts = {}) {
   let wi = 0;
   const wins = [];
   if (w >= 34) for (let fy = winTop; fy < bottom - 18; fy += 38) {
+    let ly = top + 38 * Math.floor((fy - top + 1) / 38) + 37; if (ly < fy) ly += 38; // the floor ledge under this row
     for (let wx = x0 + 10 + (seed % 3) * 4; wx < x1 - 20; wx += 34) {
       wi++;
       const isLit = (opts.lit || []).includes(wi);
       tenementWindow(L, wx, fy, isLit, seed * 100 + wi);
       wins.push({ x: wx, y: fy, lit: isLit, i: wi });
       const roll = rnd();
-      if (roll < 0.28 && wx + 30 < x1) wallAC(L, wx + 16, fy + 3 + rnd.int(0, 6), seed + wi);
-      else if (roll < 0.36 && wx + 24 < x1) notice(L, wx + 16, fy + 4, 6, 8, seed + wi);
+      if (roll < 0.22 && wx + 32 < x1) acBox(L, wx + 16, fy + 2 + rnd.int(0, 4), seed + wi);
+      else if (roll < 0.34 && wx + 30 < x1) wallAC(L, wx + 16, fy + 3 + rnd.int(0, 6), seed + wi);
+      else if (roll < 0.58 && wx + 30 < x1) posterCluster(L, wx + 17, fy + 1, seed * 31 + wi);
+      else if (roll < 0.66 && wx + 24 < x1) notice(L, wx + 16, fy + 4, 6, 8, seed + wi);
+      // the blank band under each floor ledge: tags, stray posters, a breaker box
+      const band = ly + 3, roll2 = rnd();
+      if (band + 14 < bottom && wx + 30 < x1) {
+        if (roll2 < 0.22) tag(L, wx + rnd.int(-2, 8), band + 6, rnd.int(14, 24), seed + wi * 3, 120);
+        else if (roll2 < 0.38) posterCluster(L, wx + rnd.int(0, 14), band + 1, seed * 13 + wi);
+        else if (roll2 < 0.44) { L.rect(wx + 4, band + 2, 8, 10, shade(R.metalDark, 1.2)); L.rect(wx + 4, band + 2, 8, 1, shade(R.metal, 1.3)); L.px(wx + 10, band + 6, hex('#8a3030')); L.rect(wx + 7, band - 8, 1, 10, R.wire); }
+      }
     }
+    ledgeDrips(L, x0 + 2, x1 - 3, ly + 1, seed + fy);
   }
+  if (w >= 90 && bottom - top > 80) drainPipe(L, x0 + 6 + (seed * 37) % Math.max(1, w - 20), top + (opts.slab === false ? 4 : 10), bottom, hex('#3e4246'));
   if (w >= 60 && bottom - top > 40) meters(L, x0 + 8 + (seed * 17) % Math.max(1, w - 60), top + 12, 2 + (seed % 3));
   if (w >= 24 && bottom - top > 40) {
     const pxp = rnd() < 0.5 ? x0 + 4 : x1 - 6;
@@ -485,7 +581,8 @@ function dangerPlate(L, x, y) {
 }
 
 // ---------- background layers (sky, far towers, mid buildings) ----------
-const HAZE = { top: hex('#161520'), band: hex('#463a4e'), fog: hex('#403646'), tower: hex('#24232a'), warm: hex('#5a4044') };
+// darker than the Dec 2 sky (Justin, Dec 3: closer to the refs in detail, but much darker, far fewer lights)
+const HAZE = { top: hex('#100f19'), band: hex('#382e40'), fog: hex('#342b3a'), tower: hex('#18171e'), warm: hex('#4a3438') };
 function hazeAt(y, h) {
   const t = y / h;
   if (t < 0.55) return mix(HAZE.top, HAZE.band, Math.pow(t / 0.55, 1.4));
@@ -493,10 +590,12 @@ function hazeAt(y, h) {
 }
 function farLayerK(w, h, seed, opts = {}) {
   const L = createLayer(w, h);
+  // Dec 3 renderer: far pixels at alpha 255 are sky (x0.1), alpha 250 glow (x1.1, then blurred into bokeh)
+  const SKY = (x, y, c) => L.set(x, y, shade(c, 3.3), 255), GLOW = (x, y, c, k = 0.9) => L.set(x, y, shade(c, k), 250);
   const r = rng(seed);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const yq = Math.floor(y / 6) * 6 + (bayer(x, y) < (y % 6) / 6 ? 6 : 0);
-    L.set(x, y, hazeAt(yq, h), 250);
+    SKY(x, y, hazeAt(yq, h));
   }
   // the moon behind the rain haze: a pale disc with a soft dithered halo
   if (opts.moon) {
@@ -506,15 +605,15 @@ function farLayerK(w, h, seed, opts = {}) {
       const x = mx + i, y = my + j;
       if (x < 0 || y < 0 || x >= w || y >= h) continue;
       const base = hazeAt(y, h);
-      if (d <= 1) L.set(x, y, mix(hex('#d8d0c8'), hex('#b8b0b8'), hash2(x >> 1, y >> 1) * 0.5 + (i + j > 0 ? 0.3 : 0)), 250);
-      else if (bayer(x, y) < Math.pow(Math.max(0, 1 - (d - 1) / 3), 2) * 0.9) L.set(x, y, mix(base, hex('#8a7e90'), 0.5 * Math.max(0, 1 - (d - 1) / 3)), 250);
+      if (d <= 1) GLOW(x, y, mix(hex('#d8d0c8'), hex('#b8b0b8'), hash2(x >> 1, y >> 1) * 0.5 + (i + j > 0 ? 0.3 : 0)), 0.42);
+      else if (bayer(x, y) < Math.pow(Math.max(0, 1 - (d - 1) / 3), 2) * 0.9) SKY(x, y, mix(base, hex('#8a7e90'), 0.5 * Math.max(0, 1 - (d - 1) / 3)));
     }
   }
   for (let k = 0; k < Math.floor(w / 18); k++) {
     const cy = r.int(4, Math.floor(h * 0.6)), cx = r.int(-40, w), cw = r.int(60, 220), ch = r.int(2, 6);
     for (let j = 0; j < ch; j++) for (let i = 0; i < cw; i++) {
       const e = Math.sin((i / cw) * Math.PI) * (1 - Math.abs(j - ch / 2) / ch);
-      if (bayer(cx + i, cy + j) < e * 0.55) L.set(cx + i, cy + j, shade(hazeAt(cy + j, h), 1.18), 250);
+      if (bayer(cx + i, cy + j) < e * 0.55) SKY(cx + i, cy + j, shade(hazeAt(cy + j, h), 1.18));
     }
   }
   const baseY = opts.horizon || h * 0.45; // where the far skyline sits
@@ -528,9 +627,14 @@ function farLayerK(w, h, seed, opts = {}) {
         let k = ((i % 4 === 1) && ((y - top) % 5 > 1)) ? 0.94 : 1;
         if (i > bw * 0.72) k *= 0.95;
         const f = Math.min(1, Math.max(0, (y - baseY - 40) / (h - baseY - 40)) + (bayer(x + i, y) - 0.5) * 0.2);
-        L.set(x + i, y, mix(shade(c, k), hazeAt(y, h), Math.max(0, f)), 250);
+        SKY(x + i, y, mix(shade(c, k), hazeAt(y, h), Math.max(0, f)));
       }
-      if (r2() < 0.3) L.set(x + Math.floor(bw / 2), top - 1, hex('#c03038'), 250);
+      // many tiny dim windows, swallowed by the fog lower down
+      for (let wy = top + 3; wy < h; wy += 3) for (let wx = x + 1; wx < x + bw - 1; wx += 3) {
+        const q = hash2(wx * 3 + seed, wy), f = Math.min(1, Math.max(0, (wy - baseY - 30) / (h - baseY - 30)));
+        if (q < 0.07 && f < 0.85) GLOW(wx, wy, mix(mix(hex('#b88050'), c, 0.55 + q * 3), hazeAt(wy, h), f));
+      }
+      if (r2() < 0.3) GLOW(x + Math.floor(bw / 2), top - 1, hex('#c03038'));
       x += bw + r2.int(0, 10);
     }
   }
@@ -547,21 +651,29 @@ function farLayerK(w, h, seed, opts = {}) {
       else if ((y - top) % 9 > 3 && (i % 6 === 2 || i % 6 === 3) && i > 2 && i < bw - 3) k *= 0.95;
       if (i === 0) k *= 1.12;
       const f = Math.min(1, fogT * 1.1 + (bayer(x + i, y) - 0.5) * 0.25);
-      L.set(x + i, y, mix(shade(c, k), hazeAt(y, h), Math.max(0, f)), 250);
+      SKY(x + i, y, mix(shade(c, k), hazeAt(y, h), Math.max(0, f)));
     }
-    for (let wy = top + 8; wy < Math.min(h - 40, top + 120); wy += 9) for (let wx = x + 4; wx < x + bw - 4; wx += 6)
-      if (r() < 0.012) { L.set(wx, wy, hex('#d09050'), 250); L.set(wx + 1, wy, hex('#d09050'), 250); L.set(wx, wy + 1, hex('#a07040'), 250); L.set(wx + 1, wy + 1, hex('#a07040'), 250); }
-    if (r() < 0.25) { for (let j = 0; j < 10; j++) L.set(x + Math.floor(bw / 2), top - 16 + j, c, 250); L.set(x + Math.floor(bw / 2), top - 17, hex('#ff3040'), 250); }
+    // window grid: most dark, a scatter dimly lit (warm, a few cold), fading into the fog
+    for (let wy = top + 4; wy < h - 10; wy += 5) for (let wx = x + 3; wx < x + bw - 3; wx += 4) {
+      const q = hash2(wx + seed * 7, wy * 3), f = Math.min(1, Math.max(0, (wy - baseY - 30) / (h - baseY - 30)) * 1.1);
+      if (f > 0.9) continue;
+      if (q < 0.1) {
+        const lc = q < 0.012 ? hex('#d09050') : q < 0.02 ? hex('#7a9aa8') : mix(hex('#b07848'), c, 0.45 + q * 3);
+        GLOW(wx, wy, mix(lc, hazeAt(wy, h), f)); GLOW(wx + 1, wy, mix(shade(lc, 0.8), hazeAt(wy, h), f));
+        GLOW(wx, wy + 1, mix(shade(lc, 0.7), hazeAt(wy, h), f)); GLOW(wx + 1, wy + 1, mix(shade(lc, 0.6), hazeAt(wy, h), f));
+      } else if (q < 0.5) SKY(wx, wy, mix(shade(c, 0.78), hazeAt(wy, h), f));
+    }
+    if (r() < 0.25) { for (let j = 0; j < 10; j++) SKY(x + Math.floor(bw / 2), top - 16 + j, c); GLOW(x + Math.floor(bw / 2), top - 17, hex('#ff3040')); }
     if (r() < 0.22) { // a far vertical sign: just a few dim tube pixels
       const sxx = x + r.int(2, bw - 6), syy = top + r.int(6, 30), tube = r.pick([hex('#ff4fc8'), hex('#3fe0d0'), hex('#ffb35c')]);
-      for (let j = 0; j < 14; j++) for (let i = 0; i < 4; i++) if (i === 0 || i === 3 || j === 0 || j === 13 || (j % 5 === 2 && i > 0)) L.set(sxx + i, syy + j, mix(shade(tube, 0.45), c, 0.35), 250);
+      for (let j = 0; j < 14; j++) for (let i = 0; i < 4; i++) if (i === 0 || i === 3 || j === 0 || j === 13 || (j % 5 === 2 && i > 0)) GLOW(sxx + i, syy + j, mix(shade(tube, 0.45), c, 0.35));
     }
     if (opts.crane && r() < 0.18) { // a far tower crane silhouette
       const mx = x + Math.floor(bw / 2), mt = top - r.int(40, 70), jl = r.int(40, 80), dir = r() < 0.5 ? -1 : 1;
-      for (let y = mt; y < top; y++) { L.set(mx, y, c, 250); if ((y - mt) % 4 === 0) L.set(mx + 1, y, c, 250); }
-      for (let i = -12; i <= jl; i++) { L.set(mx + i * dir, mt, c, 250); if (i % 3 === 0) L.set(mx + i * dir, mt + 1, c, 250); }
-      L.set(mx + jl * dir, mt - 1, hex('#ff3040'), 250); L.set(mx, mt - 6, hex('#ff3040'), 250);
-      for (let j = 0; j < 6; j++) L.set(mx, mt - 6 + j, c, 250);
+      for (let y = mt; y < top; y++) { SKY(mx, y, c); if ((y - mt) % 4 === 0) SKY(mx + 1, y, c); }
+      for (let i = -12; i <= jl; i++) { SKY(mx + i * dir, mt, c); if (i % 3 === 0) SKY(mx + i * dir, mt + 1, c); }
+      GLOW(mx + jl * dir, mt - 1, hex('#ff3040')); GLOW(mx, mt - 6, hex('#ff3040'));
+      for (let j = 0; j < 6; j++) SKY(mx, mt - 6 + j, c);
     }
     x += bw + r.int(2, 14);
   }
@@ -575,7 +687,7 @@ function farLayerK(w, h, seed, opts = {}) {
       const c = shade(HAZE.tower, 0.72 + r3() * 0.1);
       const at = (X, y, k) => {
         const f = Math.min(1, Math.max(0, (y - baseY - 60) / (h - baseY - 60)) * 1.2 + (bayer(X, y) - 0.5) * 0.25);
-        L.set(X, y, mix(shade(c, k), hazeAt(y, h), Math.max(0, f)), 250);
+        SKY(X, y, mix(shade(c, k), hazeAt(y, h), Math.max(0, f)));
       };
       for (let y = top; y < h; y++) for (let i = 0; i < bw; i++) {
         let k = i > bw * 0.68 ? 0.86 : 1;
@@ -584,8 +696,12 @@ function farLayerK(w, h, seed, opts = {}) {
         if (i === 0) k *= 1.15;
         at(xx + i, y, k);
       }
-      for (let wy = top + 3; wy < Math.min(h - 50, top + 90); wy += 8) for (let wx = xx + 2; wx < xx + bw - 3; wx += 5)
-        if (r3() < 0.022) { const lc = r3.pick(lit); L.set(wx, wy, lc, 250); L.set(wx + 1, wy, lc, 250); L.set(wx, wy + 1, shade(lc, 0.7), 250); L.set(wx + 1, wy + 1, shade(lc, 0.7), 250); }
+      for (let wy = top + 4; wy < h - 30; wy += 6) for (let wx = xx + 2; wx < xx + bw - 3; wx += 5) {
+        const q = hash2(wx * 5 + seed, wy * 7), f = Math.min(1, Math.max(0, (wy - baseY - 60) / (h - baseY - 60)) * 1.2);
+        if (f > 0.85) continue;
+        if (q < 0.085) { const lc = q < 0.015 ? lit[Math.floor(q * 200) % 3] : mix(lit[0], c, 0.5 + q * 4); for (const [i, j, k] of [[0, 0, 1], [1, 0, 1], [0, 1, 0.7], [1, 1, 0.7]]) GLOW(wx + i, wy + j, mix(shade(lc, k), hazeAt(wy, h), f)); }
+        else if (q < 0.55) for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) at(wx + i, wy + j, 0.78);
+      }
       const roll = r3();
       if (roll < 0.4) {
         const tx = xx + r3.int(2, Math.max(3, bw - 12));
@@ -596,7 +712,7 @@ function farLayerK(w, h, seed, opts = {}) {
         const ax = xx + r3.int(3, bw - 4);
         for (let j = 0; j < 18; j++) at(ax, top - 18 + j, 1.05);
         for (let j = 0; j < 3; j++) for (let i = -3 + j; i <= 3 - j; i++) at(ax + i, top - 14 + j * 4, 1.05);
-        L.set(ax, top - 19, hex('#ff3040'), 250);
+        GLOW(ax, top - 19, hex('#ff3040'));
       }
       if (r3() < 0.6) for (let i = 0; i < bw; i++) { at(xx + i, top - 3, 1.05); if (i % 3 === 0) { at(xx + i, top - 2, 1); at(xx + i, top - 1, 1); } }
       xx += bw + r3.int(1, 12);
@@ -608,17 +724,18 @@ function farLayerK(w, h, seed, opts = {}) {
     for (let y = by; y < Math.min(h, by + bh); y++) for (let X = 0; X < w; X++) {
       const yy = y - Math.round(Math.sin(X * 0.013 + k * 2) * 6 + Math.sin(X * 0.041) * 2);
       const t = 1 - Math.min(1, Math.abs((yy - by) / bh - 0.5) * 2);
-      if (bayer(X, y) < t * 0.32) L.set(X, y, mix(hazeAt(y, h), hex('#5a4c62'), 0.3), 250);
+      if (bayer(X, y) < t * 0.32) SKY(X, y, mix(hazeAt(y, h), hex('#5a4c62'), 0.3));
     }
   }
   return L;
 }
 
-const MIDC = { body: hex('#121219'), fog: hex('#1d1a24'), glass: hex('#2e2a3a') };
+const MIDC = { body: hex('#0e0e14'), fog: hex('#19161f'), glass: hex('#26232f') };
 function midLayerK(w, h, seed, opts = {}) {
   const L = createLayer(w, h);
   const r = rng(seed);
-  const E = (x, y, c) => L.set(x, y, c, 250);
+  // Dec 3 renderer: mid glow pixels are x1.1 (was x0.55); the body stays a dim self-lit silhouette, windows glow
+  const E = (x, y, c) => L.set(x, y, shade(c, 0.5), 250), EW = (x, y, c) => L.set(x, y, shade(c, 0.75), 250);
   const baseY = opts.horizon || h * 0.45;
   let x = 0;
   while (x < w) {
@@ -636,10 +753,12 @@ function midLayerK(w, h, seed, opts = {}) {
       if (fogAt(wy) > 0.85) continue;
       const deep = fogAt(wy) > 0.45;
       for (let wx = x + 6; wx < x + bw - 10; wx += 13) {
-        const lit = r() < (deep ? 0.02 : 0.014), show = lit || r() < (deep ? 0.5 : 0.35);
+        const lr = r(), lit = lr < (deep ? 0.05 : 0.045), show = lit || r() < (deep ? 0.6 : 0.55);
         if (!show) continue;
+        const lc = lr < 0.008 ? hex('#d89a58') : lr < 0.014 ? hex('#6a8a9a') : mix(hex('#b07848'), MIDC.body, 0.5);
+        const curt = r() < 0.5 ? r.int(1, 2) : 0;
         for (let j = 0; j < 7; j++) for (let i = 0; i < 5; i++) {
-          if (lit) E(wx + i, wy + j, mix(shade(hex('#d89a58'), 0.6 + hash2(wx + i, wy + j) * 0.25), MIDC.fog, deep ? 0.5 : 0));
+          if (lit) EW(wx + i, wy + j, mix(shade(i < curt ? mix(lc, hex('#4a2030'), 0.5) : lc, 0.6 + hash2(wx + i, wy + j) * 0.25 - (j > 4 ? 0.15 : 0)), MIDC.fog, deep ? 0.5 : 0));
           else if (deep) { if (j === 0 || i === 0) body(wx + i, wy + j, 0.8); else if (j === 6) body(wx + i, wy + j, 1.15); }
           else if (j === 0) body(wx + i, wy + j, 0.8);
           else L.px(wx + i, wy + j, shade(MIDC.glass, 0.8 + hash2(wx + i, wy + j) * 0.3));
@@ -647,6 +766,14 @@ function midLayerK(w, h, seed, opts = {}) {
       }
     }
     for (let y = top; y < h; y++) { body(x, y, 1.3); body(x + bw - 1, y, 0.7); }
+    // a drain pipe and a few AC boxes per block, as silhouettes with a lit top edge
+    if (bw > 50) { const dx = x + r.int(3, bw - 4); for (let y = top + 4; y < h; y++) { body(dx, y, 1.25); if ((y - top) % 20 === 0) { body(dx - 1, y, 1.3); body(dx + 1, y, 1.3); } } }
+    for (let wy = top + 14; wy < h - 30; wy += 16) {
+      if (fogAt(wy) > 0.55 || r() > 0.3) continue;
+      const ax = x + 4 + r.int(0, Math.max(1, bw - 14));
+      for (let j = 0; j < 4; j++) for (let i = 0; i < 6; i++) body(ax + i, wy + j, j === 0 ? 1.6 : 1.2);
+      body(ax + 1, wy + 4, 1.1); body(ax + 4, wy + 4, 1.1);
+    }
     for (let wy = top + 10; wy < h - 40; wy += 16) {
       if (fogAt(wy) > 0.6) break;
       if (r() < 0.25) { const rx = x + r.int(4, bw - 30), rw = r.int(14, 26); for (let i = 0; i < rw; i++) { body(rx + i, wy + 5, 1.35); if (i % 3 === 0) { body(rx + i, wy + 6, 1.2); body(rx + i, wy + 7, 1.2); } } }
@@ -660,7 +787,7 @@ function midLayerK(w, h, seed, opts = {}) {
       for (let j = 0; j < sh; j++) for (let i = 0; i < 6; i++) {
         const edge = i === 0 || i === 5 || j === 0 || j === sh - 1;
         const stroke = !edge && ((j % 6 === 2 && i > 0 && i < 5) || (i === 2 + (j >> 3) % 2 && j % 6 !== 0));
-        E(sxx + i, syy + j, edge || stroke ? mix(shade(tube, edge ? 0.16 : 0.24), MIDC.fog, 0.25) : mix(shade(tube, 0.06), c, 0.5));
+        EW(sxx + i, syy + j, edge || stroke ? mix(shade(tube, edge ? 0.16 : 0.24), MIDC.fog, 0.25) : mix(shade(tube, 0.06), c, 0.5));
       }
     }
     const k = r(), sil = (x0, y0, rw, rh, kk) => { for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) E(x0 + i, y0 + j, shade(c, kk)); };
@@ -673,7 +800,7 @@ function midLayerK(w, h, seed, opts = {}) {
       const ax = x + r.int(10, bw - 10);
       sil(ax, top - 26, 1, 26, 1.15);
       for (let j = 0; j < 3; j++) sil(ax - 6 + j * 2, top - 22 + j * 5, 13 - j * 4, 1, 1.15);
-      E(ax, top - 27, hex('#c02830'));
+      EW(ax, top - 27, hex('#c02830'));
     }
     if (opts.cranes && r() < 0.3) { // a mid tower crane: lattice mast, jib, counter-jib, hook line, red lights
       const mx = x + Math.floor(bw / 2), mt = top - r.int(70, 120), jl = r.int(70, 140), dir = r() < 0.5 ? -1 : 1;
@@ -683,7 +810,7 @@ function midLayerK(w, h, seed, opts = {}) {
       for (let j = 0; j < 12; j++) sil(mx, mt - 12 + j, 1, 1, 1.2);
       L.line(mx, mt - 12, mx + jl * 0.6 * dir, mt, shade(c, 1.2)); L.line(mx, mt - 12, mx - 24 * dir, mt, shade(c, 1.2));
       const hx = mx + Math.round(jl * 0.7) * dir; for (let j = 0; j < r.int(20, 60); j++) E(hx, mt + 4 + j, shade(c, 1.1));
-      E(mx + jl * dir, mt - 1, hex('#e03040')); E(mx, mt - 13, hex('#e03040'));
+      EW(mx + jl * dir, mt - 1, hex('#e03040')); EW(mx, mt - 13, hex('#e03040'));
     }
     if (r() < 0.6) for (let i = 0; i < bw; i++) { E(x + i, top - 5, shade(c, 1.2)); if (i % 4 === 0) for (let j = -4; j < 0; j++) E(x + i, top + j, shade(c, 1.1)); }
     x += bw + r.int(8, 46);
@@ -716,7 +843,7 @@ function gapFacade(L, gx0, gx1, top, bottom, seed, glow = 1) {
         const isLit = r() < 0.08;
         for (let j = 0; j < 8; j++) for (let i = 0; i < 6; i++) {
           if (i === 3) { P(wx + i, fy + j, R.faceDark); continue; }
-          if (isLit) { P(wx + i, fy + j, shade(R.warm, 0.75 + hash2(wx + i, fy + j) * 0.2)); if (vis(wx + i, fy + j) && wx + i >= gx0 && wx + i < gx1 && fy + j < bottom) L.aux(wx + i, fy + j, 0, 150); }
+          if (isLit) { P(wx + i, fy + j, shade(R.warm, 0.5 + hash2(wx + i, fy + j) * 0.15)); if (vis(wx + i, fy + j) && wx + i >= gx0 && wx + i < gx1 && fy + j < bottom) L.aux(wx + i, fy + j, 0, Math.round(110 * glow)); }
           else P(wx + i, fy + j, shade(C.windowDim, 0.45 + (j % 3 === 0 ? 0.15 : 0)));
         }
       }
@@ -825,25 +952,6 @@ function lampPost(L, x, base, h = 32, dir = 1) {
   L.wet(x - 1, base - h, 2, 1, 200);
   return { x: x + dir * 9, y: base - h + 3 };
 }
-// A hook lamp: crane hook block on a cable with a caged work lamp under it. The grapple bite point is (x, y).
-function hookLamp(L, x, y, cableTop, kind = 'amber', cableX = x) {
-  const n = NEON[kind];
-  L.line(cableX, cableTop, x - 1, y - 12, R.wire); L.line(cableX + 2, cableTop, x + 1, y - 12, hex('#1c1b22'));
-  // sheave block
-  L.rect(x - 5, y - 12, 10, 6, R.crane); L.rect(x - 5, y - 12, 10, 1, shade(R.crane, 1.6)); L.rect(x + 4, y - 12, 1, 6, R.craneDark);
-  for (let i = 0; i < 10; i += 2) L.px(x - 5 + i, y - 7, R.stripeY);
-  L.px(x - 3, y - 10, shade(R.metal, 1.8)); L.px(x + 2, y - 10, shade(R.metal, 1.8));
-  // the hook
-  L.rect(x - 1, y - 6, 2, 3, shade(R.metal, 1.4));
-  for (const [i, j] of [[0, -3], [1, -2], [2, -1], [2, 0], [1, 1], [0, 1], [-1, 0]]) L.px(x + i, y + j, shade(R.metal, 1.6));
-  // caged lamp hung off the hook (tube-colored glass, emissive)
-  L.rect(x - 4, y + 2, 8, 7, hex('#1c1a20'));
-  for (let j = 0; j < 5; j++) for (let i = 0; i < 6; i++) { L.px(x - 3 + i, y + 3 + j, shade(n.tube, 0.75 + (j < 2 ? 0.2 : 0))); L.aux(x - 3 + i, y + 3 + j, 0, 255); }
-  for (let i = 0; i < 6; i += 2) L.px(x - 3 + i, y + 5, hex('#1c1a20'));
-  L.rect(x - 4, y + 9, 8, 1, shade(R.metal, 1.2));
-  L.wet(x - 5, y - 12, 10, 1, 200);
-}
-
 // ======================================================================================================
 // k1 Tank Roofs: roof to roof westward over the alley wires. Moon behind haze, an amber rooftop lamp, wires below.
 // ======================================================================================================
@@ -893,7 +1001,7 @@ function dressK1(room) {
   // flush on the arcade's face (not hanging into the chimney, so it never reads as a hook)
   const chimSign = { x: px(18) + 9, y: px(14), w: 11, h: 42, kind: 'magenta', seed: 71 };
   neonBox(play, chimSign);
-  lights.push({ id: 'chim', x: chimSign.x, y: chimSign.y, radius: 120, ...l3(NEON.magenta), haze: 0.9, flicker: 0.04 });
+  lights.push({ id: 'chim', x: chimSign.x, y: chimSign.y, radius: 92, ...l3(NEON.magenta, 0.8), haze: 0.9, flicker: 0.04 });
   // the top of the chimney: an amber lamp on the tall tenement's roof marks the way up and out
   const topLamp = lampPost(play, px(6), px(8), 22, 1);
   lights.push({ id: 'top', x: topLamp.x, y: topLamp.y, radius: 86, ...LAMP, haze: 0.6 });
@@ -948,14 +1056,14 @@ function dressK1(room) {
   play.line(px(91) + 4, px(20) - 20, px(80) - 4, px(34), R.wire, 150); play.line(px(91) + 4, px(20) - 20, px(104) + 4, px(30), R.wire, 150);
   const mastLamp = { x: px(93) + 4, y: px(36) };
   play.rect(px(93), mastLamp.y - 1, 6, 2, shade(R.metal, 1.3)); play.rect(mastLamp.x - 1, mastLamp.y + 1, 4, 3, hex('#ffd8a0')); play.emit(mastLamp.x - 1, mastLamp.y + 1, 4, 3, 255);
-  lights.push({ id: 'mast', x: mastLamp.x + 1, y: mastLamp.y + 3, radius: 96, ...LAMP, haze: 0.7, cone: 0.1, dirX: 0.2, dirY: 1 });
+  // (Dec 3: the mast lamp no longer lights the drop; the bulb still glows)
 
   // --- the big tenement where the lookout walks, with its step ---
   const bigWins = tenement(play, px(104), px(128), px(30), bottom, 61, { lit: [2, 9] });
   tenement(play, px(128), px(130), px(41), bottom, 62, { edgeL: false });
   const teal = { x: px(104) + 10, y: px(37), w: 11, h: 34, kind: 'teal', seed: 23 }; // flush on the wall, out of the mast gap
   neonBox(play, teal);
-  lights.push({ id: 'teal', x: teal.x, y: teal.y, radius: 118, ...l3(NEON.teal), haze: 0.9 });
+  // the teal sign glows but casts no light (Dec 3 darkness pass)
   fans.push(...[condenser(play, px(106), px(30)), condenser(play, px(106) + 21, px(30))]);
   stairHead(play, px(119), px(30), 30, 26, 12);
   laundry(play, px(110), px(30) - 26, px(119), px(30) - 24, 4, 7);
@@ -999,6 +1107,24 @@ function dressK1(room) {
   // the way out east: a dark doorway in the wall with a caged bulb
   play.rect(w - 8, px(46), 8, px(5), hex('#0a090c'));
 
+  // --- Dec 3 detail: roof junk, dead blade signs, posters on the stair heads, more cables between buildings ---
+  roofJunk(play, px(58), px(34), 3); roofJunk(play, px(70), px(34), 4);
+  roofJunk(play, px(41) + 4, px(40), 5); roofJunk(play, px(19), px(6), 6);
+  roofJunk(play, px(137) + 2, px(52), 7);
+  roofJunk(play, px(181), px(51), 8); roofJunk(play, px(201) + 4, px(51), 9);
+  roofJunk(play, px(112), px(30), 10);
+  bladeSign(play, px(128) - 14, px(36), 10, 30, 3);
+  bladeSign(play, px(80) - 12, px(40), 9, 27, 5);
+  bladeSign(play, px(166) + 2, px(54) - 4, 9, 27, 7, 'amber');
+  bladeSign(play, px(11) - 12, px(14), 9, 36, 9);
+  posterCluster(play, px(36) + 16, px(40) - 22, 41); posterCluster(play, px(196) + 16, px(51) - 20, 43);
+  posterCluster(play, px(119) + 16, px(30) - 20, 45);
+  for (const [x, y] of [[px(31) + 6, px(36)], [px(41), px(42)], [px(13) + 8, px(38) + 2]]) tag(play, x, y, 22, x);
+  corrugated(play, px(144), px(52) - 16, 18, 16, hex('#34343e')); play.rect(px(144) - 2, px(52) - 18, 22, 2, shade(R.metal, 1.3)); play.wet(px(144) - 2, px(52) - 18, 22, 1, 200);
+  play.cable(px(80), px(34) + 6, px(90), px(30), 6, R.wire); play.cable(px(93), px(30) + 8, px(104), px(31) + 4, 5, R.wire);
+  play.cable(px(152), px(52) + 4, px(166), px(48) + 4, 8, R.wire); play.cable(px(180), px(47) + 6, px(190), px(51) + 6, 4, R.wire);
+  play.cable(px(128), px(41) + 3, px(130), px(52) + 2, 3, R.wire);
+
   // live wires along the bottom of everything
   const openAbove = (y) => (x) => room.tiles[(Math.floor(y / TILE) - 1) * room.tw + Math.floor(x / TILE)] !== 1; // core only where it can be seen
   for (const run of hazardRuns(room)) if (run.horiz) wireRun(play, run.x, run.x + run.len, run.y, run.x, openAbove(run.y));
@@ -1018,7 +1144,7 @@ function dressK1(room) {
 
 // ======================================================================================================
 // k2 Sign Forest: magenta and teal signs on scaffolds rising out of the fog, a live-wire roof below, five dead
-// sign-pole stumps to cross, the Kite Hook on the far west roof, then the grapple line back east.
+// sign-pole stumps to cross, the kite shack on the far west roof, then the lantern line back east.
 // ======================================================================================================
 function dressK2(room) {
   const { w, h } = room;
@@ -1079,19 +1205,25 @@ function dressK2(room) {
   neonBox(play, tower);
   lights.push({ id: 'tower', x: tower.x, y: tower.y, radius: 140, ...l3(NEON.amber, 0.7), haze: 0.6 });
 
-  // the grapple signs: hung on arms off their own scaffold towers that rise out of the fog
+  // the lantern posts (Dec 3): each old grapple sign is now a scaffold tower with a sign box bolted to its far side and
+  // an arm reaching out over the gap; main.js hangs a paper lantern off the arm's wire. Signs glow but cast no light.
   const kinds = ['teal', 'magenta', 'teal', 'magenta', 'teal', 'magenta', 'teal', 'magenta', 'amber'];
   const signs = room.grapplePoints.map((g, i) => {
-    const big_ = i % 3 === 0;
-    const s = { x: g.x, y: g.y, w: big_ ? 13 : 11, h: big_ ? 40 : 30, kind: g.y < px(35) ? 'amber' : kinds[i % kinds.length], seed: 40 + i * 7 };
-    const side = i % 2 ? 1 : -1, sx = Math.round(s.x + side * (s.w / 2 + 6)) - (side < 0 ? 8 : 0);
-    scaffold(play, sx, Math.round(s.y - s.h / 2) - 18, floorY - (i % 2 ? 20 : 50), 8);
-    play.rect(Math.min(s.x, sx), Math.round(s.y - s.h / 2) - 4, Math.abs(sx - s.x) + 10, 1, shade(R.pole, 1.4));
-    play.rect(Math.min(s.x, sx), Math.round(s.y + s.h / 2) + 3, Math.abs(sx - s.x) + 10, 1, shade(R.pole, 1.4));
-    play.cable(Math.round(s.x) - 2, Math.round(s.y + s.h / 2) + 3, Math.round(s.x) - 22 * side, Math.round(s.y + s.h / 2) + 46, 5, R.wire);
+    const big_ = i % 3 === 0, side = i % 2 ? 1 : -1;
+    const tx = Math.round(g.x + side * 24) - (side < 0 ? 8 : 0); // scaffold tower x (8 wide)
+    const s = { x: tx + 4 + side * 15, y: g.y + 2, w: big_ ? 13 : 11, h: big_ ? 40 : 30, kind: g.y < px(35) ? 'amber' : kinds[i % kinds.length], seed: 40 + i * 7 };
+    const armY = Math.round(g.y) - 26;
+    scaffold(play, tx, armY - 10, floorY - (i % 2 ? 20 : 50), 8);
+    // the arm: a steel tube with a brace back to the tower
+    const ax0 = Math.min(g.x - 4, tx), ax1 = Math.max(g.x + 4, tx + 8);
+    play.rect(ax0, armY, ax1 - ax0, 2, shade(R.pole, 1.45)); play.rect(ax0, armY, ax1 - ax0, 1, shade(R.metal, 1.5)); play.wet(ax0, armY, ax1 - ax0, 1, 170);
+    play.line(side < 0 ? tx : tx + 8, armY + 12, Math.round(g.x) + side * 6, armY + 2, shade(R.pole, 1.2));
+    lanternWire(play, g, Math.round(g.x), armY + 2);
+    // sign brackets and the box
+    play.rect(Math.min(s.x, tx + 4), Math.round(s.y - s.h / 2) + 3, Math.abs(tx + 4 - s.x) + 1, 1, shade(R.pole, 1.4));
+    play.rect(Math.min(s.x, tx + 4), Math.round(s.y + s.h / 2) - 4, Math.abs(tx + 4 - s.x) + 1, 1, shade(R.pole, 1.4));
+    play.cable(Math.round(s.x), Math.round(s.y + s.h / 2) + 3, Math.round(s.x) + 18 * side, Math.round(s.y + s.h / 2) + 46, 5, R.wire);
     neonBox(play, s);
-    g.w = s.w; g.h = s.h;
-    lights.push({ id: 'sign' + i, x: s.x, y: s.y, radius: 118, ...l3(NEON[s.kind]), haze: 0.6, flicker: i === 3 ? 0.06 : 0 });
     return s;
   });
 
@@ -1152,7 +1284,7 @@ function dressK2(room) {
   play.wet(px(168), floorY, px(12), 1, 200, floorY);
   for (let y = floorY + 6; y < h; y++) for (let x = px(168); x < px(180); x++) play.px(x, y, shade(R.faceDark, 0.4));
 
-  // far west roof: the kite maker's shack where the Kite Hook waits, kites hung to dry, a warm lantern
+  // far west roof: the kite maker's shack, kites hung to dry, a warm lantern
   const kx = px(22), base = floorY;
   for (let y = base - 50; y < base; y++) for (let i = 0; i < 64; i++) play.px(kx + i, y, shade(i % 4 === 0 ? R.metalDark : R.metal, 0.75 + hash2(kx + i, y) * 0.2));
   for (let k = 0; k < 7; k++) { const y = base - 57 + k; for (let i = -8 + (k >> 1); i < 72; i++) play.px(kx + i, y, shade(((i + 40) % 3) === 0 ? R.metalDark : hex('#3a3440'), 0.85 + k * 0.04)); }
@@ -1180,6 +1312,13 @@ function dressK2(room) {
   fans.push(condenser(play, px(186), base)); binBag(play, px(194), base, 9);
   steams.push(pipes(play, px(52), base, 16));
 
+  // Dec 3 detail: junk on the roofs, posters and dead blade signs on the east wall, sagging cables
+  roofJunk(play, px(32) + 4, base, 22);
+  bladeSign(play, px(199) + 10, px(60), 10, 36, 21); bladeSign(play, px(199) + 10, px(30), 10, 27, 22, 'magenta');
+  posterCluster(play, px(203), px(44), 51); posterCluster(play, px(201), px(76), 52); tag(play, px(200), px(86), 24, 53);
+  posterCluster(play, kx + 2, base - 46, 54); tag(play, kx + 4, base - 12, 14, 55);
+  for (let k = 0; k < 6; k++) play.cable(px(2) + k * 300, 40 + (k % 3) * 90, px(2) + k * 300 + 260, 70 + (k % 2) * 110, 30, R.wire);
+
   // front: a low fog bank over the wires and two foreground cables
   gapFog(front, px(56), px(154), floorY - 70, floorY - 2);
   front.cable(200, 300, 430, 330, 20, R.wire); front.cable(900, 220, 1160, 250, 24, R.wire); front.cable(905, 224, 1160, 256, 26, R.wire);
@@ -1192,7 +1331,7 @@ function dressK2(room) {
 }
 
 // ======================================================================================================
-// k3 Crane Yard: two tower cranes over a live-wire yard, hook lamps to swing on, the Stacks roof hole, a gangway
+// k3 Crane Yard: two tower cranes over a live-wire yard, lanterns on trolley lines, the Stacks roof hole, a gangway
 // tower up to the Triad Tower.
 // ======================================================================================================
 function dressK3(room) {
@@ -1205,9 +1344,15 @@ function dressK3(room) {
   // the yard far below: set-back buildings and a half-built frame, sinking into fog over the wires
   gapFacade(play, px(15), px(191), px(46), yardY, 330, 0.3);
   // a concrete frame under construction in the drop: columns and floor slabs, rebar sticking up
-  for (const [fx0, fx1, ft] of [[px(40), px(100), px(50)], [px(150), px(185), px(52)]]) {
-    for (let fy = ft; fy < yardY; fy += 28) { play.rect(fx0, fy, fx1 - fx0, 4, shade(FACE, 0.55)); play.rect(fx0, fy, fx1 - fx0, 1, shade(FACE, 0.8)); }
-    for (let x = fx0; x <= fx1; x += 30) { play.rect(x, ft, 5, yardY - ft, shade(FACE, 0.5)); for (let k = 0; k < 3; k++) play.rect(x + k * 2, ft - 8, 1, 8, shade(R.rust, 0.9)); }
+  // (Dec 3: taller, behind green safety netting so the slabs never read as floors; a hoarding sign on its scaffold)
+  for (const [fx0, fx1, ft, sd] of [[px(40), px(100), px(40), 1], [px(150), px(185), px(44), 2]]) {
+    for (let fy = ft; fy < yardY; fy += 24) { play.rect(fx0, fy, fx1 - fx0, 3, shade(FACE, 0.42)); play.rect(fx0, fy, fx1 - fx0, 1, shade(FACE, 0.6)); }
+    for (let x = fx0; x <= fx1; x += 30) { play.rect(x, ft, 4, yardY - ft, shade(FACE, 0.38)); for (let k = 0; k < 3; k++) play.rect(x + k * 2 - 1, ft - 8, 1, 8, shade(R.rust, 0.8)); }
+    for (let y = ft + 4; y < yardY; y++) for (let x = fx0 + 2; x < fx1; x++) // netting over the frame, torn in places
+      if ((x + y) % 3 === 0 && bayer(x, y) < 0.5 && hash2(x >> 3, y >> 3) > 0.18) play.px(x, y, mix(hex('#1e2a24'), hex('#2a3a2c'), hash2(x, y)), 150);
+    scaffold(play, fx1 - 12, ft - 30, yardY, 10, 200);
+    bladeSign(play, fx1 + 2, ft - 22, 10, 36, 70 + sd, sd === 1 ? 'teal' : null);
+    posterCluster(play, fx0 + 10, yardY - 30, 80 + sd); tag(play, fx0 + 40, yardY - 12, 26, 90 + sd);
   }
 
   // --- crane A: tower 30..33 under jib A (row 20, x 30..100), apex with ties, cab, counterweights ---
@@ -1225,19 +1370,20 @@ function dressK3(room) {
   // counterweight blocks stacked on jib B's west end (behind Kit), stencilled
   for (let k = 0; k < 3; k++) { const cx = px(112) + k * 12; play.rect(cx, px(30) - 10, 11, 10, shade(FACE, 0.8)); play.rect(cx, px(30) - 10, 11, 1, shade(FACE, 1.3)); play.px(cx + 5, px(30) - 6, hex('#8a7428')); }
 
-  // hook lamps (grapple points): on trolleys under the jibs, or on long falls from cranes above the frame
-  const hookKinds = { '104,12': 'magenta', '212,16': 'teal', '90,22': 'amber', '160,38': 'amber', '205,40': 'magenta' };
+  // lantern lines (Dec 3; the old grapple hook lamps are gone): a trolley under a jib, or a line dropped from the
+  // crane apex ties, with a wire down to where main.js hangs its paper lantern. The lanterns bring their own light.
   const hooks = room.grapplePoints.map((g) => {
-    const key = ((g.x - 4) >> 3) + ',' + (g.y >> 3), kind = hookKinds[key] || 'amber';
     let top = 0, cx = g.x;
     if (g.x < px(101) && g.x > px(30) && g.y > px(20)) top = px(21);            // under jib A
     else if (g.x < px(201) && g.x > px(110) && g.y > px(30)) top = px(31);      // under jib B
     else if (g.x > px(200) && g.y > px(30)) { top = px(31); cx = px(200) - 2; } // off jib B's tip
     if (top) { play.rect(cx - 5, top, 10, 4, shade(R.crane, 1.1)); play.rect(cx - 5, top, 10, 1, shade(R.crane, 1.5)); play.px(cx - 3, top + 4, R.craneDark); play.px(cx + 2, top + 4, R.craneDark); } // trolley
-    hookLamp(play, g.x, g.y, top || 0, kind, cx);
-    g.w = 10; g.h = 22;
-    lights.push({ id: 'hook' + key, x: g.x, y: g.y + 6, radius: 112, ...l3(NEON[kind], kind === 'amber' ? 0.85 : 1), haze: 0.9 });
-    return { x: g.x, y: g.y, kind };
+    else { // no jib above: a guy line strung between the room's top and the nearest crane apex, the lantern hangs off it
+      top = Math.max(8, Math.round(g.y) - 60); play.cable(Math.round(g.x) - 70, top - 20, Math.round(g.x) + 70, top - 10, 12, R.wire);
+      top = top - 15 + 12 - 4; // the cable's low point (the wire's clip sits on it)
+    }
+    lanternWire(play, g, Math.round(cx), top + 4);
+    return { x: g.x, y: g.y };
   });
 
   // --- the west arrival roof and its wall ---
@@ -1283,6 +1429,21 @@ function dressK3(room) {
   for (const run of hazardRuns(room)) if (run.horiz) wireRun(play, run.x, run.x + run.len, run.y, run.x + 3);
   for (const x of [px(20), px(90), px(160)]) dangerPlate(play, x, yardY - 14);
   for (let y = yardY + 8; y < h; y++) for (let x = px(15); x < px(191); x++) play.px(x, y, shade(R.faceDark, 0.5 + hash2(x, y) * 0.1));
+
+  // Dec 3 detail: shipping containers and a site hut down in the yard, posters on the hoardings, junk on the roofs
+  for (const [cx0, cw_, ch_, col, lvl] of [[px(18), 48, 20, hex('#3a2a2a'), 0], [px(18) + 6, 40, 20, hex('#24343e'), 1], [px(66), 48, 20, hex('#2e3a2a'), 0],
+    [px(116), 48, 20, hex('#3a3024'), 0], [px(122), 40, 20, hex('#3a2a34'), 1], [px(166), 48, 20, hex('#24303a'), 0]]) {
+    const cy0 = yardY - ch_ * (lvl + 1) - 2;
+    corrugated(play, cx0, cy0, cw_, ch_, col);
+    play.rect(cx0, cy0 + ch_ - 1, cw_, 1, shade(col, 0.5)); play.rect(cx0 + cw_ - 10, cy0 + 2, 1, ch_ - 3, shade(col, 0.5));
+    play.rect(cx0 + cw_ - 6, cy0 + 6, 1, 8, shade(R.metal, 1.4)); play.rect(cx0 + cw_ - 3, cy0 + 6, 1, 8, shade(R.metal, 1.4));
+    glyph(play, GLYPHS5[(cx0 >> 3) % 6], cx0 + 6, cy0 + 7, shade(hex('#c8c0b0'), 0.45), -1, 200);
+  }
+  corrugated(play, px(96), yardY - 22, 30, 20, hex('#3a3a44')); play.rect(px(96) + 4, yardY - 16, 8, 6, hex('#3a2a20')); play.aux(px(96) + 5, yardY - 15, 0, 60);
+  posterCluster(play, px(15) - 30, px(38) + 38, 61); posterCluster(play, px(15) - 22, px(46), 62); tag(play, px(2), px(42), 24, 63);
+  posterCluster(play, px(239) + 6, px(10), 64); bladeSign(play, px(239) + 14, px(14), 10, 36, 65, 'magenta');
+  slatCrate(play, px(7), px(31) - 8, 12, 8, 66); slatCrate(play, px(195), px(60) - 8, 11, 8, 67); plasticCrate(play, px(215), px(60) - 7, 11, 7, hex('#244c72')); cardboard(play, px(216), px(60) - 12, 9, 5, 68);
+  play.cable(px(15), px(31) + 6, px(30), px(36), 10, R.wire); play.cable(px(144), px(40), px(191), px(60) + 4, 18, R.wire);
 
   // front: fog in the yard, cables, a near crane hook block dangling in the foreground
   gapFog(front, px(15), px(191), yardY - 120, yardY);
@@ -1370,7 +1531,7 @@ function gangway(L, x0, x1, top, bottom) {
 const l3 = (n, k = 1) => ({ r: n.light[0] * k, g: n.light[1] * k, b: n.light[2] * k });
 
 // Shared hooks: light culling, live-wire sparks, neon letter drop-outs, blinking red lights, condenser fans, steam,
-// TV flicker, a chaser of bulbs on the tower sign, hook-lamp sway of the cable glint.
+// TV flicker, a chaser of bulbs on the tower sign.
 function finish(room, ly, lights, life) {
   const runs = hazardRuns(room);
   const flick = life.signs.filter((s) => s.cells && s.cells.length > 1);
@@ -1458,11 +1619,6 @@ function finish(room, ly, lights, life) {
             const y = p < ww ? y0 : p < ww + hh ? y0 + (p - ww) : p < 2 * ww + hh ? y0 + hh : y0 + hh - (p - 2 * ww - hh);
             dyn.px(x - cx, y - cy, lit ? [255, 220, 150] : [90, 70, 50]); if (lit) dyn.aux(x - cx, y - cy, 0, 255);
           }
-        }
-        // hook lamps: a warm glint running down each cable
-        for (const hk of life.hooks || []) if (on(hk.x, hk.y, 60)) {
-          const gy = hk.y - 14 - ((t * 40 + hk.x) % 60);
-          dyn.px(hk.x - cx, gy - cy, [200, 170, 130], 120);
         }
       },
     },

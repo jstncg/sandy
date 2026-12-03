@@ -1,5 +1,5 @@
 // Stacks district screenshots: every room at fixed camera spots (frozen camera, test mode, all moves).
-// Usage: PW=... node tools/shots-s.mjs <outDir> [room ids...]
+// Usage: PW=... [NOENEMY=1] node tools/shots-s.mjs <outDir> [room ids...]
 import { createRequire } from 'node:module';
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
 const { chromium } = createRequire(import.meta.url)(process.env.PW || 'playwright');
@@ -24,11 +24,12 @@ for (const [id, spots] of Object.entries(SPOTS)) {
   for (const [name, cx, cy, kx, ky] of spots) {
     await page.goto(base + `?play&test&all&room=${id}&x=${kx}&y=${ky}&cam=${cx},${cy}`);
     await page.waitForFunction(() => window.__step && window.__game && window.__game.room);
-    await page.evaluate(([cx, cy]) => {
+    await page.evaluate(([cx, cy, clear]) => {
+      if (clear) window.__game.enemies.length = 0; // art review: no guards, no alarms
       window.__step(90); const g = window.__game; g.msg = null; g.titleCard = null; g.hints = new Proxy({}, { get: () => true });
       Object.defineProperty(g.cam, 'x', { get: () => cx, set() {} }); Object.defineProperty(g.cam, 'y', { get: () => cy, set() {} });
       window.__step(2);
-    }, [cx, cy]);
+    }, [cx, cy, !!process.env.NOENEMY]);
     await page.screenshot({ path: path.join(out, `${id}-${name}.png`) });
   }
   console.log(id, 'ok');

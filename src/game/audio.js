@@ -1,8 +1,19 @@
 // Procedural Web Audio. No sound files, no libraries: every sound is noise, oscillators and envelopes.
 //
 // Graph:  rain bed + drops + neon hum -> amb (room muffle lowpass) -\
-//         chase loop (drone + pulse)  -> chaseBus -------------------+-> master (volume) -> mute -> limiter -> out
-//         one-shots (steps, splashes, coin, alert ...) -------------/
+//         chase loop (drone + pulse)  -> chaseBus -------------------+-> world -> tapeLP --\
+//         music (drums, bass, arp, pad -> delay, reverb) -> musicOut /                     +-> master -> mute -> limiter
+//         one-shots (steps, slash, kill, gunshot ...) ------------------------------------/
+//
+// Time slow (setTimeScale k): everything on the world bus behaves like a tape slowing down. Tempo and pitch both
+// follow tk = k^0.7 (one ConstantSource drives the detune of every music and ambience oscillator, the rain loops'
+// playbackRate follows tk, the scheduler's step length divides by tk), and tapeLP closes as k drops. One-shots stay
+// at full speed except the gunshot, which is a world sound and pitches down with it.
+//
+// Music: an original dark synthwave loop in D minor at 112 BPM, 16 bars per cycle (i-VI-iv-V with a VI-III-VII-V
+// turn in bars 9-12), four-on-the-floor kick with sidechain pump, snare on 2 and 4 with fills, 16th hats, a galloping
+// saw bass, a square arpeggio through a dotted-eighth delay, and a detuned saw pad through a generated reverb.
+// Odd cycles break the kick down in bars 9-10. While a chase is on, the hats double and the arp filter opens.
 //
 // Rain bed: stereo broadband hiss with slow gusts, a brown-noise rumble, and a scheduler that drops random close
 // "plinks" around the listener. Neon hum: quiet 50/60 Hz buzz with random crackles. Chase loop: a tense low pulse
@@ -29,6 +40,12 @@ export function createAudio() {
   let room = { id: 'market', ...DEFAULT_AMB }, humLevel = null;
   let chase = false, chaseLive = false, nextBeat = 0, beatIdx = 0, nextDrop = 0, nextCrackle = 0;
   let volume = 0.8, muted = false, foot = 1;
+  // tape (time slow) state: kTarget from setTimeScale, kS smoothed in JS for the scheduler, tk = kS^0.7
+  let kTarget = 1, kS = 1, kLast = 0, kSent = 1, tapeNode = null, tapeLP = null, world = null, rainSrcs = [];
+  // music state
+  let musicOn = true, musicOut = null, musicDry = null, duck = null, padBus = null, arpBus = null, bassBus = null, drumBus = null;
+  let snareBus = null, verbSend = null, delayIn = null, delay = null, crunch = null, mStep = 0, nextStep = 0;
+  const MUSIC_VOL = 0.4;
 
   // Per-viewer preference only: mute and volume survive a reload when storage works.
   try {
@@ -38,6 +55,8 @@ export function createAudio() {
   const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify({ volume, muted })); } catch (e) { /* ignore */ } };
 
   const rnd = (a, b) => a + Math.random() * (b - a);
+  const tk = () => Math.pow(kS, 0.7); // tape speed: tempo and pitch factor
+  const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
   const now = () => ctx.currentTime + 0.005;
 
   // ---------- buffers, rendered once ----------
@@ -90,9 +109,12 @@ export function createAudio() {
     s.start(t, rnd(0, 1.7), dur + 0.05);
   }
   // A pitched tone with an envelope and optional glide.
-  function tone({ t = now(), dur, type = 'sine', f0, f1 = f0, vol, pan = 0, out = master, attack = 0.003, lp = 0 }) {
+  // tape: true follows the time-slow pitch (detune driven by tapeNode, or a one-off multiply as a fallback).
+  function tone({ t = now(), dur, type = 'sine', f0, f1 = f0, vol, pan = 0, out = master, attack = 0.003, lp = 0, tape = false }) {
     if (!ctx) return;
+    if (tape && !tapeNode) { const q = tk(); f0 *= q; f1 *= q; }
     const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t);
+    if (tape && tapeNode) tapeNode.connect(o.detune);
     if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
     const g = gain(0);
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack);
@@ -124,21 +146,31 @@ export function createAudio() {
     master = gain(volume);
     chain(master, muteGain, limiter, ctx.destination);
 
+    // world bus: ambience, chase and music. tapeLP closes in time slow. tapeNode is the shared tape detune (cents).
+    tapeLP = filt('lowpass', 20000, 0.9);
+    world = gain(1);
+    chain(world, tapeLP, master);
+    if (ctx.createConstantSource) { tapeNode = ctx.createConstantSource(); tapeNode.offset.value = 0; tapeNode.start(); }
+    crunch = ctx.createWaveShaper();
+    { const n = 1024, c = new Float32Array(n); for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(x * 3.5) / Math.tanh(3.5); } crunch.curve = c; }
+    crunch.connect(master);
+
     // ambience bus: everything here is muffled indoors
     muffle = filt('lowpass', room.muffle, 0.5);
     amb = gain(1);
-    chain(amb, muffle, master);
+    chain(amb, muffle, world);
     rainBus = gain(0);
     rainBus.connect(amb);
 
     // rain layer 1: broadband hiss, stereo (two decorrelated noise loops panned apart), slow gusts
     hissGain = gain(0.055);
     for (const [p, rate, off] of [[-0.6, 1, 0], [0.6, 0.93, 0.8]]) {
-      chain(loopSrc(white, rate, off), filt('highpass', 1200, 0.5), filt('peaking', 4500, 0.8), panner(p), hissGain);
+      const src = loopSrc(white, rate, off); rainSrcs.push({ s: src, rate });
+      chain(src, filt('highpass', 1200, 0.5), filt('peaking', 4500, 0.8), panner(p), hissGain);
     }
     hissGain.connect(rainBus);
     const sheet = gain(0.05); // mid "sheet" of rain on pavement
-    chain(loopSrc(white, 0.71, 0.3), filt('bandpass', 850, 0.6), sheet, rainBus);
+    { const src = loopSrc(white, 0.71, 0.3); rainSrcs.push({ s: src, rate: 0.71 }); chain(src, filt('bandpass', 850, 0.6), sheet, rainBus); }
     const gust = ctx.createOscillator(); gust.frequency.value = 0.07;
     const gustAmt = gain(0.02); chain(gust, gustAmt, hissGain.gain); gust.start();
     const gust2 = ctx.createOscillator(); gust2.frequency.value = 0.113;
@@ -146,7 +178,7 @@ export function createAudio() {
 
     // rain layer 2: low rumble (distant rain, traffic, the city)
     rumbleGain = gain(0.28);
-    chain(loopSrc(brown, 1, 0), filt('lowpass', 160, 0.7), rumbleGain, rainBus);
+    { const src = loopSrc(brown, 1, 0); rainSrcs.push({ s: src, rate: 1 }); chain(src, filt('lowpass', 160, 0.7), rumbleGain, rainBus); }
 
     // neon hum: sawtooth at mains frequency, lowpassed, plus its second harmonic
     humGain = gain(0);
@@ -156,9 +188,10 @@ export function createAudio() {
     chain(humOsc2, gain(0.6), humGain);
     humGain.connect(amb);
     humOsc.start(); humOsc2.start();
+    if (tapeNode) { tapeNode.connect(humOsc.detune); tapeNode.connect(humOsc2.detune); }
 
     // chase loop: minor-second drone (always running, silent until a chase) and a scheduled pulse
-    chaseBus = gain(1); chaseBus.connect(master);
+    chaseBus = gain(1); chaseBus.connect(world);
     droneGain = gain(0);
     droneFilter = filt('lowpass', 180, 4);
     droneA = ctx.createOscillator(); droneA.type = 'sawtooth'; droneA.frequency.value = 55;
@@ -166,9 +199,13 @@ export function createAudio() {
     droneA.connect(droneFilter); droneB.connect(droneFilter);
     chain(droneFilter, droneGain, chaseBus);
     droneA.start(); droneB.start();
+    if (tapeNode) { tapeNode.connect(droneA.detune); tapeNode.connect(droneB.detune); }
+
+    buildMusic();
 
     const t = ctx.currentTime;
-    nextDrop = t + 0.2; nextCrackle = t + 1; nextBeat = t + 0.1;
+    nextDrop = t + 0.2; nextCrackle = t + 1; nextBeat = t + 0.1; nextStep = t + 0.25; mStep = 0;
+    applyTape(true);
     applyRoom(true);
     rainBus.gain.setTargetAtTime(room.rain, t, 1.2); // fade the rain in
     if (chase) setChase(true, true);
@@ -192,12 +229,12 @@ export function createAudio() {
     // close drops: a Poisson process, panned around the listener
     while (nextDrop < ahead) {
       if (room.roofThuds) {
-        drop(nextDrop, rnd(0.04, 0.12), rnd(0.25, 0.45), rnd(-0.5, 0.5));
+        drop(nextDrop, rnd(0.04, 0.12), rnd(0.25, 0.45) * tk(), rnd(-0.5, 0.5));
       } else {
         const close = Math.random() < 0.15; // now and then one lands right next to Kit
-        drop(nextDrop, close ? rnd(0.09, 0.16) : rnd(0.015, 0.06), rnd(0.75, 1.3), rnd(-0.9, 0.9));
+        drop(nextDrop, close ? rnd(0.09, 0.16) : rnd(0.015, 0.06), rnd(0.75, 1.3) * tk(), rnd(-0.9, 0.9));
       }
-      nextDrop += -Math.log(1 - Math.random()) / Math.max(0.5, room.drops);
+      nextDrop += -Math.log(1 - Math.random()) / Math.max(0.5, room.drops * tk());
     }
     // neon crackle: rarer when the hum is quiet; dips the hum like a flicker
     const hl = currentHum();
@@ -210,17 +247,22 @@ export function createAudio() {
       }
       nextCrackle += rnd(0.4, 3.5) / Math.max(0.2, hl);
     }
-    // chase pulse
-    if (chaseLive) {
+    // music
+    if (musicOn) {
+      if (nextStep < ctx.currentTime) nextStep = ctx.currentTime + 0.03;
+      while (nextStep < ahead) { musicStep(mStep, nextStep); nextStep += STEP16 / tk(); mStep++; }
+    }
+    // chase pulse (only without music: with music on, a chase intensifies the music instead)
+    if (chaseLive && !musicOn) {
       if (nextBeat < ctx.currentTime) nextBeat = ctx.currentTime + 0.02;
       while (nextBeat < ahead) {
         const step = PATTERN[beatIdx % PATTERN.length], t = nextBeat;
-        if (step) tone({ t, f0: step === 2 ? 78 : 64, f1: 38, dur: 0.2, vol: step === 2 ? 0.34 : 0.18, out: chaseBus, attack: 0.004 });
+        if (step) tone({ t, f0: step === 2 ? 78 : 64, f1: 38, dur: 0.2, vol: step === 2 ? 0.34 : 0.18, out: chaseBus, attack: 0.004, tape: true });
         burst({ t, dur: 0.03, type: 'highpass', f0: 6500, vol: beatIdx % 2 ? 0.028 : 0.014, pan: beatIdx % 2 ? 0.3 : -0.3, out: chaseBus });
         if (beatIdx % 16 === 0) tone({ t, f0: 233, f1: 220, dur: BEAT * 7, type: 'sawtooth', vol: 0.025, out: chaseBus, attack: 0.05, lp: 900 });
         // drone filter opens on the accents
         if (step === 2) { droneFilter.frequency.setValueAtTime(420, t); droneFilter.frequency.setTargetAtTime(170, t, 0.08); }
-        nextBeat += BEAT; beatIdx++;
+        nextBeat += BEAT / tk(); beatIdx++;
       }
     }
   }
@@ -235,6 +277,159 @@ export function createAudio() {
     humOsc.frequency.setTargetAtTime(room.hz, t, tc);
     humOsc2.frequency.setTargetAtTime(room.hz * 2, t, tc);
     humGain.gain.setTargetAtTime(currentHum() * 0.035, t, tc);
+  }
+
+  // ---------- music ----------
+  const BPM = 112, STEP16 = 60 / BPM / 4;
+  // chords: [root midi (octave 3), third in semitones]. A: i VI iv V (Dm Bb Gm A). B: VI III VII V (Bb F C A).
+  const PROG_A = [[50, 3], [46, 4], [43, 3], [45, 4]];
+  const PROG_B = [[46, 4], [41, 4], [48, 4], [45, 4]];
+  // bass per 16th: 0 rest, 1 root, 2 octave up, 5 fifth, 7 flat seventh (approach)
+  const BASS = [
+    [1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1],
+    [1, 0, 1, 2, 1, 0, 1, 1, 1, 0, 2, 1, 1, 0, 1, 5],
+    [1, 0, 1, 1, 2, 0, 1, 1, 1, 0, 1, 1, 5, 0, 7, 2],
+  ];
+  // arp: indexes into chord tones [root, 3rd, 5th, oct, oct+3rd, oct+5th]
+  const ARP = [
+    [0, 1, 2, 3, 4, 3, 2, 1, 0, 1, 2, 3, 5, 4, 3, 2],
+    [0, 2, 1, 3, 2, 4, 3, 5, 4, 2, 3, 1, 2, 0, 1, 2],
+    [3, 2, 0, 2, 3, 4, 2, 4, 5, 4, 3, 2, 3, 1, 2, 0],
+  ];
+
+  function buildMusic() {
+    musicOut = gain(musicOn ? MUSIC_VOL : 0); musicOut.connect(world);
+    musicDry = gain(1); musicDry.connect(musicOut);
+    duck = gain(1); duck.connect(musicDry); // sidechain pump: dipped on every kick
+    // reverb: generated stereo impulse, 1.8 s exponential tail
+    const sr = ctx.sampleRate, n = Math.floor(sr * 1.8), ir = ctx.createBuffer(2, n, sr);
+    for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3.2); }
+    const verb = ctx.createConvolver(); verb.buffer = ir;
+    verbSend = gain(1); chain(verbSend, filt('highpass', 300, 0.7), verb, gain(0.32), musicOut);
+    // dotted-eighth delay with a darkening feedback loop
+    delay = ctx.createDelay(4); delay.delayTime.value = STEP16 * 3;
+    delayIn = gain(0.28); delayIn.connect(delay);
+    const fb = gain(0.36), fbLP = filt('lowpass', 2400, 0.6);
+    chain(delay, fbLP, fb, delay); chain(delay, gain(0.8), panner(0.35), musicOut);
+    padBus = gain(1); padBus.connect(duck); padBus.connect(verbSend);
+    arpBus = gain(1); arpBus.connect(duck); arpBus.connect(delayIn); chain(arpBus, gain(0.25), verbSend);
+    bassBus = gain(1); bassBus.connect(musicDry);
+    drumBus = gain(1); drumBus.connect(musicDry);
+    snareBus = gain(1); snareBus.connect(drumBus); chain(snareBus, gain(0.45), verbSend);
+  }
+
+  // One synth voice: oscillators -> lowpass (with an envelope) -> amp envelope -> pan -> out. Follows the tape.
+  function voice({ t, midi, dur, types = ['sawtooth'], detunes = [0], vol, lp = 2000, lpEnd = lp, Q = 1, attack = 0.005, release = 0.08, pan = 0, out }) {
+    const f = mtof(midi) * (tapeNode ? 1 : tk());
+    const fl = filt('lowpass', lp, Q);
+    if (lpEnd !== lp) { fl.frequency.setValueAtTime(lp, t); fl.frequency.exponentialRampToValueAtTime(Math.max(40, lpEnd), t + dur); }
+    const g = gain(0);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.setValueAtTime(vol, t + Math.max(attack, dur - release));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    chain(fl, g, panner(pan), out);
+    types.forEach((type, i) => {
+      const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.detune.value = detunes[i] || 0;
+      if (tapeNode) tapeNode.connect(o.detune);
+      o.connect(fl); o.start(t); o.stop(t + dur + 0.05);
+    });
+  }
+
+  function kick(t, S) {
+    const pk = tapeNode ? 1 : tk();
+    const o = ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(150 * pk, t); o.frequency.exponentialRampToValueAtTime(44 * pk, t + 0.11 * S / STEP16);
+    if (tapeNode) tapeNode.connect(o.detune);
+    const g = gain(0); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.75, t + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34 * S / STEP16);
+    chain(o, g, drumBus); o.start(t); o.stop(t + 0.4 * S / STEP16 + 0.05);
+    burst({ t, dur: 0.014, type: 'highpass', f0: 2500 * tk(), vol: 0.09, out: drumBus });
+    duck.gain.setValueAtTime(0.38, t); duck.gain.setTargetAtTime(1, t + 0.01, 0.09 * S / STEP16);
+  }
+  function snare(t, S, v) {
+    const q = tk();
+    burst({ t, dur: 0.17 * S / STEP16, f0: 1900 * q, f1: 1300 * q, Q: 0.7, vol: 0.26 * v, out: snareBus });
+    burst({ t, dur: 0.09 * S / STEP16, type: 'highpass', f0: 5000 * q, vol: 0.08 * v, out: snareBus });
+    tone({ t, f0: 205, f1: 150, dur: 0.09 * S / STEP16, type: 'triangle', vol: 0.16 * v, out: snareBus, tape: true });
+  }
+  function hat(t, S, v, open) {
+    const q = tk();
+    burst({ t, dur: (open ? 0.2 : 0.035) * S / STEP16, type: 'highpass', f0: (open ? 7000 : 8500) * q, vol: (open ? 0.05 : 0.045) * v, pan: open ? 0.15 : -0.15, out: drumBus });
+  }
+
+  function musicStep(n, t) {
+    const S = STEP16 / tk(); // real length of one 16th now
+    const s = n % 16, bar = Math.floor(n / 16), sec = bar % 16, cyc = Math.floor(bar / 16);
+    const prog = sec >= 8 && sec < 12 ? PROG_B : PROG_A;
+    const [root, third] = prog[sec % 4];
+    const intro = cyc === 0 && sec < 2;
+    const breakdown = cyc % 2 === 1 && (sec === 8 || sec === 9);
+    const hot = chase; // a chase doubles the hats and opens the arp
+    // drums
+    if (s % 4 === 0 && !(breakdown && s !== 0) && !(intro && s !== 0)) kick(t, S);
+    if (!intro && !breakdown && (s === 4 || s === 12)) snare(t, S, 1);
+    if (sec === 15 && s >= 12 && s !== 12) snare(t, S, 0.4 + 0.2 * (s - 12)); // roll into the next cycle
+    if (sec === 7 && (s === 14 || s === 15)) snare(t, S, 0.55);
+    if (s % 4 === 2) hat(t, S, intro ? 0.6 : 1, s === 14 && bar % 2 === 1);
+    else if (!intro && (s % 2 === 1 || hot)) hat(t, S, hot ? 0.75 : 0.45, false);
+    // bass
+    const bp = intro ? null : BASS[sec % 4 === 3 ? 2 : bar % 2];
+    if (intro && s === 0) voice({ t, midi: root - 12, dur: S * 15, types: ['sawtooth', 'square'], detunes: [0, 6], vol: 0.11, lp: 300, lpEnd: 900, Q: 3, attack: 0.3, release: 0.4, out: bassBus });
+    const bv = bp && bp[s];
+    if (bv) {
+      const off = bv === 2 ? 12 : bv === 5 ? 7 : bv === 7 ? 10 : 0;
+      voice({ t, midi: root - 12 + off, dur: S * 0.92, types: ['sawtooth', 'square'], detunes: [0, 6], vol: 0.13, lp: 1500, lpEnd: 260, Q: 4, attack: 0.004, release: 0.03, out: bassBus });
+    }
+    // arp: enters after the intro; filter swells over 8 bars
+    if (!intro && !(breakdown && s >= 8)) {
+      const tones = [0, third, 7, 12, 12 + third, 19];
+      const pat = ARP[sec < 8 ? bar % 2 : sec < 12 ? 2 : (bar + 1) % 2];
+      const swell = 0.5 - 0.5 * Math.cos(((bar % 8) + s / 16) / 8 * Math.PI * 2);
+      const cut = (hot ? 1600 : 700) + swell * 2600;
+      voice({ t, midi: root + 12 + tones[pat[s]], dur: S * 1.3, types: ['square'], vol: 0.045, lp: cut, lpEnd: cut * 0.45, Q: 5, attack: 0.003, release: S * 0.6, pan: s % 2 ? 0.3 : -0.3, out: arpBus });
+    }
+    // pad: one detuned saw chord per bar (minor gets a 9th on top in the B section for colour)
+    if (s === 0) {
+      const notes = [root + 12, root + 12 + third, root + 19];
+      if (sec >= 8 && sec < 12 && third === 3) notes.push(root + 26);
+      for (const m of notes) voice({ t, midi: m, dur: S * 16, types: ['sawtooth', 'sawtooth'], detunes: [-9, 9], vol: 0.022, lp: 900, lpEnd: 1500, Q: 0.8, attack: S * 4, release: S * 5, out: padBus });
+    }
+  }
+
+  // ---------- tape (time slow) ----------
+  function applyTape(instant) {
+    if (!ctx) return;
+    const t = ctx.currentTime, down = kTarget < kSent;
+    const tc = instant ? 0.005 : down ? 0.05 : 0.03; // ~0.15 s into the slow, ~0.09 s snapping back
+    const q = Math.pow(kTarget, 0.7);
+    if (tapeNode) tapeNode.offset.setTargetAtTime(1200 * Math.log2(q), t, tc);
+    for (const r of rainSrcs) r.s.playbackRate.setTargetAtTime(r.rate * q, t, tc);
+    // lowpass on the world bus: open at k=1, ~650 Hz at k=0.2
+    const u = Math.max(0, Math.min(1, (kTarget - 0.2) / 0.8));
+    tapeLP.frequency.setTargetAtTime(kTarget >= 0.999 ? 20000 : 650 * Math.pow(18000 / 650, u * u), t, tc);
+    if (delay) delay.delayTime.setTargetAtTime(Math.min(3.9, STEP16 * 3 / q), t, tc * 2);
+    kSent = kTarget;
+  }
+  function setTimeScale(k) {
+    k = Math.max(0.2, Math.min(1, +k || 1));
+    // JS-side smoothing for the scheduler (same time constants as the audio params)
+    const tn = performance.now() / 1000, dt = kLast ? Math.min(0.1, tn - kLast) : 0;
+    kLast = tn;
+    kTarget = k;
+    const tc = k < kS ? 0.05 : 0.03;
+    kS = dt ? kS + (k - kS) * (1 - Math.exp(-dt / tc)) : k;
+    if (Math.abs(kS - k) < 0.002) kS = k;
+    if (ctx && Math.abs(kTarget - kSent) > 0.002) applyTape(false);
+  }
+  function setMusic(on) {
+    on = !!on;
+    if (on === musicOn && (!ctx || musicOut)) return;
+    musicOn = on;
+    if (!ctx || !musicOut) return;
+    const t = ctx.currentTime;
+    musicOut.gain.cancelScheduledValues(t);
+    musicOut.gain.setTargetAtTime(on ? MUSIC_VOL : 0, t, on ? 0.05 : 0.35);
+    if (on) { mStep = 0; nextStep = t + 0.08; }
   }
 
   // ---------- public controls ----------
@@ -285,7 +480,9 @@ export function createAudio() {
   addEventListener('pointerdown', () => { if (!ctx || ctx.state !== 'running') start(); });
 
   const audio = {
-    start, setRoom, setChase, setVolume, setMuted,
+    start, setRoom, setChase, setVolume, setMuted, setTimeScale,
+    // Music on/off (on by default: it starts with start()). Turning it back on restarts the loop from bar 1.
+    music(on = true) { setMusic(on); return musicOn; },
     toggleMute() { setMuted(!muted); return muted; },
     get volume() { return volume; },
     get muted() { return muted; },
@@ -344,19 +541,112 @@ export function createAudio() {
       tone({ t, f0: 440, f1: 470, dur: 0.1, type: 'triangle', vol: 0.06 });
       tone({ t: t + 0.11, f0: 523, f1: 600, dur: 0.16, type: 'triangle', vol: 0.07 });
     },
-    // Alert sting: low boom, a noise hit, and a dissonant stab that closes down.
+    // Alert sting (short): a thump, a noise hit, and a dissonant stab that closes down fast.
     alert() {
       if (!ctx) return;
       const t = now();
-      tone({ t, f0: 85, f1: 34, dur: 0.55, vol: 0.4 });
-      burst({ t, dur: 0.25, type: 'lowpass', f0: 2400, f1: 300, vol: 0.25 });
+      tone({ t, f0: 90, f1: 40, dur: 0.28, vol: 0.32 });
+      burst({ t, dur: 0.14, type: 'lowpass', f0: 2600, f1: 400, vol: 0.2 });
       for (const [f, p] of [[466, -0.3], [494, 0.3], [698, 0]]) {
         const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f;
-        const lp = filt('lowpass', 3500, 2); lp.frequency.setValueAtTime(3500, t); lp.frequency.exponentialRampToValueAtTime(400, t + 0.6);
-        const g = gain(0); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.07, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
-        chain(o, lp, g, panner(p), master); o.start(t); o.stop(t + 0.75);
+        const lp = filt('lowpass', 4000, 2); lp.frequency.setValueAtTime(4000, t); lp.frequency.exponentialRampToValueAtTime(500, t + 0.3);
+        const g = gain(0); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.065, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
+        chain(o, lp, g, panner(p), master); o.start(t); o.stop(t + 0.38);
       }
-      tone({ t: t + 0.02, f0: 2637, f1: 2490, dur: 0.25, type: 'square', vol: 0.025, lp: 5000 });
+      tone({ t: t + 0.015, f0: 2637, f1: 2490, dur: 0.12, type: 'square', vol: 0.022, lp: 5000 });
+    },
+
+    // ---- combat one-shots ----
+    // Slash: a bright air swish sweeping up, a metallic shing on top, a sizzle tail.
+    slash() {
+      if (!ctx) return;
+      const t = now(), p = rnd(-0.25, 0.25), up = rnd(0.95, 1.12);
+      burst({ t, dur: 0.13, f0: 900 * up, f1: 6500 * up, Q: 1.6, vol: 0.26, pan: p, attack: 0.006 });
+      burst({ t: t + 0.02, dur: 0.16, type: 'highpass', f0: 6000, vol: 0.07, pan: -p, attack: 0.01 });
+      tone({ t, f0: 2900 * up, f1: 1700 * up, dur: 0.12, type: 'triangle', vol: 0.05, pan: p, attack: 0.002 });
+      tone({ t, f0: 4300 * up, f1: 3800 * up, dur: 0.07, vol: 0.025, pan: p });
+    },
+    // Kill: a meaty, slightly crunched body hit, a low thump, then a small coin jingle.
+    kill() {
+      if (!ctx) return;
+      const t = now();
+      tone({ t, f0: 130, f1: 38, dur: 0.26, vol: 0.5, attack: 0.002 });
+      tone({ t, f0: 95, f1: 55, dur: 0.11, type: 'square', vol: 0.16, out: crunch, lp: 900 });
+      burst({ t, dur: 0.12, type: 'lowpass', f0: 2200, f1: 350, vol: 0.32, out: crunch, attack: 0.001 });
+      burst({ t, dur: 0.05, type: 'bandpass', f0: 3200, Q: 1.5, vol: 0.12 }); // wet slice
+      burst({ t: t + 0.03, dur: 0.18, f0: 900, f1: 300, Q: 0.8, vol: 0.08 });
+      bell(2349, t + 0.09, 0.05, 0.3, -0.15);
+      bell(3136, t + 0.14, 0.045, 0.4, 0.15);
+      burst({ t: t + 0.09, dur: 0.04, type: 'highpass', f0: 6000, vol: 0.03 });
+    },
+    // Gunshot: a sharp crack, a body boom and a short tail. A world sound, so it pitches down in time slow.
+    gunshot() {
+      if (!ctx) return;
+      const t = now(), q = tk(), L = 1 / Math.sqrt(q), p = rnd(-0.3, 0.3);
+      burst({ t, dur: 0.05 * L, type: 'highpass', f0: 2500 * q, vol: 0.32, pan: p, attack: 0.001 });
+      burst({ t, dur: 0.22 * L, type: 'lowpass', f0: 1800 * q, f1: 200 * q, vol: 0.3, pan: p, out: crunch, attack: 0.001 });
+      tone({ t, f0: 170 * q, f1: 45 * q, dur: 0.18 * L, vol: 0.34, pan: p });
+      burst({ t: t + 0.04 * L, dur: 0.45 * L, f0: 700 * q, f1: 180 * q, Q: 0.6, vol: 0.05, pan: -p, attack: 0.02 }); // room tail
+    },
+    // Deflect: a metallic ping (inharmonic partials) on a hard click, with a rising zing.
+    deflect() {
+      if (!ctx) return;
+      const t = now(), f = rnd(1650, 1850);
+      burst({ t, dur: 0.03, type: 'highpass', f0: 4000, vol: 0.22, attack: 0.001 });
+      for (const [r, v, d] of [[1, 0.1, 0.55], [2.41, 0.06, 0.35], [3.93, 0.04, 0.22], [5.62, 0.025, 0.12]]) {
+        tone({ t, f0: f * r, dur: d, vol: v, attack: 0.001, pan: rnd(-0.2, 0.2) });
+      }
+      tone({ t: t + 0.01, f0: 1200, f1: 3800, dur: 0.16, type: 'sawtooth', vol: 0.025, lp: 6000 });
+    },
+    // Time slow in: a deep whoosh falling away, a sub drop, then two heartbeat thumps.
+    slowIn() {
+      if (!ctx) return;
+      const t = now();
+      burst({ t, dur: 0.7, type: 'lowpass', f0: 5000, f1: 160, Q: 2.5, vol: 0.3, attack: 0.01 });
+      burst({ t, dur: 0.35, f0: 3000, f1: 400, Q: 1, vol: 0.08 });
+      tone({ t, f0: 240, f1: 38, dur: 0.75, vol: 0.32, attack: 0.01 });
+      tone({ t, f0: 480, f1: 70, dur: 0.5, type: 'sawtooth', vol: 0.04, lp: 900 });
+      for (const [d, v] of [[0.32, 0.45], [0.5, 0.3]]) tone({ t: t + d, f0: 70, f1: 34, dur: 0.18, vol: v, attack: 0.004 });
+    },
+    // Time slow out: a reversed whoosh that swells up and snaps shut.
+    slowOut() {
+      if (!ctx) return;
+      const t = now(), d = 0.24;
+      const s = ctx.createBufferSource(); s.buffer = white;
+      const f = filt('bandpass', 300, 1.2); f.frequency.setValueAtTime(300, t); f.frequency.exponentialRampToValueAtTime(5500, t + d);
+      const g = gain(0); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.3, t + d); g.gain.linearRampToValueAtTime(0, t + d + 0.012);
+      chain(s, f, g, master); s.start(t, rnd(0, 1.5), d + 0.05);
+      tone({ t, f0: 50, f1: 260, dur: d + 0.01, vol: 0.14, attack: d * 0.9 });
+      burst({ t: t + d, dur: 0.03, type: 'highpass', f0: 3500, vol: 0.18, attack: 0.001 }); // the snap
+      tone({ t: t + d, f0: 1900, f1: 1400, dur: 0.06, type: 'triangle', vol: 0.05 });
+    },
+    // Death: a crunched impact, a falling growl, the world (music and rain) ducking out and back.
+    death() {
+      if (!ctx) return;
+      const t = now();
+      tone({ t, f0: 110, f1: 30, dur: 0.6, vol: 0.5 });
+      burst({ t, dur: 0.35, type: 'lowpass', f0: 3000, f1: 200, vol: 0.4, out: crunch, attack: 0.001 });
+      tone({ t: t + 0.02, f0: 320, f1: 55, dur: 0.9, type: 'sawtooth', vol: 0.12, lp: 1300 });
+      [880, 660, 440].forEach((f, i) => tone({ t: t + 0.08 + i * 0.07, f0: f, dur: 0.05, type: 'square', vol: 0.03, lp: 3000 }));
+      world.gain.cancelScheduledValues(t);
+      world.gain.setTargetAtTime(0.2, t, 0.05);
+      world.gain.setTargetAtTime(1, t + 0.9, 0.35);
+      setChase(false);
+    },
+    // Dash: a short burst of air.
+    dash() {
+      if (!ctx) return;
+      const t = now(), p = rnd(-0.2, 0.2);
+      burst({ t, dur: 0.12, f0: 700, f1: 2600, Q: 1.1, vol: 0.2, pan: p, attack: 0.004 });
+      burst({ t, dur: 0.09, type: 'highpass', f0: 3500, vol: 0.06, pan: -p });
+      tone({ t, f0: 180, f1: 90, dur: 0.07, vol: 0.1 });
+    },
+    // Meter empty: a two-note warning blip.
+    emptyMeter() {
+      if (!ctx) return;
+      const t = now();
+      tone({ t, f0: 880, dur: 0.07, type: 'square', vol: 0.06, lp: 3500, attack: 0.002 });
+      tone({ t: t + 0.09, f0: 587, dur: 0.11, type: 'square', vol: 0.06, lp: 3000, attack: 0.002 });
     },
     caught() {
       if (!ctx) return;
@@ -368,7 +658,10 @@ export function createAudio() {
 
     // Test hooks: the graph's state, and the output level (RMS after volume and mute, 0 when muted, silent or suspended).
     debug() {
-      return { ctx: ctx ? ctx.state : 'none', room: room.id, chase, chaseLive, muted, volume, hum: currentHum(), muffle: room.muffle };
+      return {
+        ctx: ctx ? ctx.state : 'none', room: room.id, chase, chaseLive, muted, volume, hum: currentHum(), muffle: room.muffle,
+        music: musicOn, musicStep: mStep, timeScale: kTarget, tape: kS, lowpass: tapeLP ? tapeLP.frequency.value : 0,
+      };
     },
     meter() {
       if (!ctx) return 0;

@@ -31,6 +31,8 @@ for (const [id, spots] of Object.entries(SPOTS)) {
       for (let i = 0; i < 150; i++) { g.enemies.forEach((e) => { e.dazed = 9; e.state = 'patrol'; e.sus = 0; }); g.flash = 0; Object.assign(g.player, { x, y, vx: 0, vy: 0, caught: false }); g.state = 'play'; g.fade = 1; window.__step(1); }
       g.msg = null; g.titleCard = null; g.popups.length = 0; Object.assign(g.player, { x, y, vx: 0, vy: 0 }); window.__step(1);
     }, [kx, ky]);
+    const lc = await page.evaluate(() => { const g = __game; const hk = g.room.hooks && g.room.hooks.lights ? g.room.hooks.lights({ game: g }).length : 0; return { room: hk, total: g.lights.length }; });
+    console.log('lights', id, name, 'room', lc.room, 'total', lc.total);
     await page.screenshot({ path: path.join(out, `${id}-${name}.png`) });
     if (errors.length) console.log('ERR', id, name, errors);
     await page.close();
