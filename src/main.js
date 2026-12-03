@@ -33,7 +33,7 @@ window.__game = game;
 
 // Abilities each pickup kind grants, and the line shown when Kit picks it up.
 // The connected world starts in m1. Old slice rooms stay reachable with ?room=market etc.
-const START_ROOM = 'market'; // switches to 'm1' when the Kowseo district art is integrated
+const START_ROOM = 'm1'; // the big world starts in Gom Market
 // Every move is available from the start (Justin's call, Dec 2): the world is one big parkour playground.
 const START_ABILITIES = { dash: true, walljump: true, climb: true, grapple: true };
 const PICKUPS = {
@@ -56,7 +56,7 @@ function loadRoom(room, entry) {
   const at = (entry && room.entries && room.entries[entry]) || room.start;
   game.player = createPlayer(at.x, at.y);
   game.player.abilities = keep || { ...START_ABILITIES };
-  game.arrivedVia = entry || null; game.arrivedAt = game.time;
+  game.arrivedVia = entry || null; game.arrivedAt = game.time; game.missQuietT = 0.4;
   game.ended = false; game.particles = [];
   if (room.district && room.district !== game.district) { game.district = room.district; game.titleCard = { s: room.district, sub: room.name, t: 3.2 }; }
   else if (room.district) game.titleCard = { s: room.name, sub: '', t: 1.8, small: true };
@@ -89,7 +89,8 @@ function respawn() {
   const keep = p.abilities;
   Object.assign(p, createPlayer(cp.x, cp.y));
   p.abilities = keep;
-  game.coins = game.coinsAtCheckpoint;
+  if (!game.diedOnly) game.coins = game.coinsAtCheckpoint; // a fall or a zap keeps your loot; a guard takes it back
+  game.diedOnly = false;
   for (const e of game.enemies) { resetEnemy(e); e.loot = e.lootAtCheckpoint ?? e.loot0; }
   snapCamera();
 }
@@ -113,6 +114,8 @@ function allLights() {
     out.push({ ...l, r: l.r * k, g: l.g * k, b: l.b * k });
   }
   for (const e of game.enemies) out.push(...enemyLights(e, game.time));
+  // a faint warm rim light that follows Kit so the player never loses them in shadow (not counted by guards' eyes)
+  if (game.player && game.state !== 'title') out.push({ x: game.player.x, y: game.player.y - 9, radius: 20, r: 0.5, g: 0.42, b: 0.5, haze: 0.2, shadow: false, flash: true });
   if (game.room.hooks && game.room.hooks.lights) out.push(...game.room.hooks.lights(api));
   return out;
 }
@@ -126,7 +129,7 @@ function update(dt) {
   if (game.paused) { if (input.mouse.clicked || input.jumpPressed()) game.paused = false; input.endStep(); return; }
   game.time += dt;
   if (game.state === 'title') {
-    if (input.mouse.clicked || input.jumpPressed() || input.interactPressed()) { game.state = 'play'; audio.start(); }
+    if (input.mouse.clicked || input.jumpPressed() || input.interactPressed()) { game.state = 'play'; game.missQuietT = 0.4; audio.start(); }
     titleCam(dt);
     input.endStep();
     return;
@@ -145,13 +148,14 @@ function update(dt) {
     game.caughtT -= dt;
     game.flash = Math.max(0, game.flash - dt * 1.5);
     game.fade = clamp(game.caughtT / 0.6, 0, 1);
-    if (game.caughtT <= 0) { respawn(); game.state = 'play'; game.fade = 0; }
+    if (game.caughtT <= 0) { respawn(); game.state = 'play'; game.fade = 0; if (game.msg === 'CAUGHT') game.msgT = 0; }
     for (const e of game.enemies) e.vx = 0;
     input.endStep();
     return;
   }
   if (game.fade < 1) game.fade = Math.min(1, game.fade + dt * 2.5);
   game.flash = Math.max(0, game.flash - dt * 2.5); // a pickup or door flash fades in about 0.2 s
+  if (game.missQuietT > 0) game.missQuietT -= dt;
 
   updatePlayer(p, input, room, dt, events, game.cam);
   // parkour deaths are quick: a zap or a fall puts Kit back at the checkpoint in half a second
@@ -222,14 +226,14 @@ function update(dt) {
   for (const ev of events) {
     if (ev.type === 'noise') for (const e of game.enemies) hearNoise(e, ev.x, ev.y, ev.r);
     if (ev.type === 'jump') audio.jump();
-    if (ev.type === 'hookMiss') { game.miss = { x: ev.x, y: ev.y, t: 0.6 }; say('NO HOOK POINT IN REACH. LOOK FOR A RING.', 1.2); }
+    if (ev.type === 'hookMiss' && !(game.missQuietT > 0)) { game.miss = { x: ev.x, y: ev.y, t: 0.6 }; say('NO HOOK POINT IN REACH. LOOK FOR A RING.', 1.2); }
     if (ev.type === 'land') { audio.land(); if (inPuddle(ev.x)) { splash(ev.x, ev.y, 10); audio.splash(); for (const e of game.enemies) hearNoise(e, ev.x, ev.y, T.NOISE_RADIUS); } }
     if (ev.type === 'slide' || ev.type === 'dash') audio.slide();
     if (ev.type === 'alert') { audio.alert(); hint('chase', 'SPOTTED! BREAK LINE OF SIGHT OR HIDE TO LOSE THEM', 4); }
     if (ev.type === 'lost') { game.popups.push({ x: ev.e.x, y: ev.e.y - ev.e.h - 10, s: 'LOST YOU', t: 1.4, c: [140, 200, 190] }); hint('lost', 'THEY LOST YOU. THEY SEARCH, THEN GIVE UP.', 3.5); }
     if (ev.type === 'walljump' || ev.type === 'grapple' || ev.type === 'slide' || ev.type === 'dash') game.used[ev.type] = (game.used[ev.type] || 0) + 1;
     if (ev.type === 'die' && game.state === 'play') {
-      game.state = 'caught'; game.caughtT = 0.5; game.flash = 0.35; p.caught = true; audio.land(); if (ev.why) say(ev.why, 0.6);
+      game.state = 'caught'; game.caughtT = 0.5; game.flash = 0.35; p.caught = true; game.diedOnly = true; audio.land(); if (ev.why) say(ev.why, 0.6);
       game.deaths = (game.deaths || 0) + 1;
     }
     if (ev.type === 'caught' && game.state === 'play') {
@@ -268,8 +272,8 @@ function computePrompts(p, room) {
   if (p.grounded && !p.sliding) {
     const ahead = p.x + p.facing * 5;
     const blockedTall = overlapsSolid(room, ahead, p.y, p.w, T.HIT_H);
-    const lowGap = blockedTall && !overlapsSolid(room, ahead, p.y, p.w, T.SLIDE_H);
-    if (lowGap && p.abilities.dash && teach('dash')) out.push({ id: 'slide', x: p.x, y: p.y - 24, keys: ['SHIFT'], text: 'DASH UNDER' });
+    const lowGap = blockedTall && !overlapsSolid(room, ahead, p.y, p.w, T.SLIDE_H) && overlapsSolid(room, ahead, p.y + 3, p.w, 2);
+    if (lowGap && p.abilities.dash) out.push({ id: 'slide', x: p.x, y: p.y - 24, keys: ['SHIFT'], text: 'DASH UNDER' });
     if (lowGap && !p.abilities.dash) out.push({ id: 'slide-locked', x: p.x, y: p.y - 24, keys: [], text: 'TOO LOW TO CRAWL' });
   }
   // breakable grates and shutters: say how to break them (and that you can't yet)
@@ -284,7 +288,8 @@ function computePrompts(p, room) {
     break;
   }
   if (p.hidden) out.push({ id: 'hidden', x: p.x, y: p.y - 22, keys: [], text: 'HIDDEN' });
-  return out;
+  let overKit = false;
+  return out.filter((q) => q.id === 'grapple' || (!overKit && (overKit = true)));
 }
 
 function titleCam(dt) {
@@ -416,7 +421,7 @@ function drawPrompt(q) {
   if (q.text) parts.push({ t: q.text });
   const widths = parts.map((pt) => (pt.k ? textWidth(pt.k) + 4 : textWidth(pt.t)) + 3);
   const total = widths.reduce((a, b) => a + b, 0) - 3;
-  let x = Math.round(q.x - game.cam.x - total / 2);
+  let x = clamp(Math.round(q.x - game.cam.x - total / 2), 4, W - 4 - total);
   const y = Math.round(q.y - game.cam.y) - 4;
   parts.forEach((pt, i) => {
     if (pt.k) keycap(pt.k, x, y);
@@ -546,11 +551,21 @@ function drawGuide(cam) {
   const room = game.room, p = game.player;
   const ex = (room.exits || []).find((e) => e.digit && e.digit === room.next) || (!room.next && (room.exits || []).length === 1 ? room.exits[0] : null);
   if (!ex || p.caught) return;
-  const tx = (ex.x0 + ex.x1) / 2 - cam.x, ty = (ex.y0 + ex.y1) / 2 - cam.y;
-  if (tx > 0 && tx < W && ty > 0 && ty < H) return;
-  const cx = W / 2, cy = H / 2, dx = tx - cx, dy = ty - cy;
-  const k = Math.min((W / 2 - 14) / Math.abs(dx || 1e-6), (H / 2 - 14) / Math.abs(dy || 1e-6));
-  const ax = Math.round(cx + dx * k), ay = Math.round(cy + dy * k), ang = Math.atan2(dy, dx);
+  // aim at the part of the exit nearest Kit (a tall side exit points along Kit's own height)
+  const tx = clamp(p.x, ex.x0, ex.x1) - cam.x, ty = clamp(p.y - 7, ex.y0, ex.y1) - cam.y;
+  let ax, ay, ang;
+  if (tx > 0 && tx < W && ty > 0 && ty < H) {
+    // the exit is on screen: a bobbing chevron just short of it, pointing in, so a wall or gate in the way still says "through here"
+    const kx = p.x - cam.x, ky = p.y - 7 - cam.y, d = Math.hypot(tx - kx, ty - ky);
+    if (d < 20) return;
+    ang = Math.atan2(ty - ky, tx - kx);
+    const back = 16 + Math.sin(game.time * 5) * 3;
+    ax = Math.round(tx - Math.cos(ang) * back); ay = Math.round(ty - Math.sin(ang) * back);
+  } else {
+    const cx = W / 2, cy = H / 2, dx = tx - cx, dy = ty - cy;
+    const k = Math.min((W / 2 - 14) / Math.abs(dx || 1e-6), (H / 2 - 14) / Math.abs(dy || 1e-6));
+    ax = Math.round(cx + dx * k); ay = Math.round(cy + dy * k); ang = Math.atan2(dy, dx);
+  }
   const a = 0.55 + 0.45 * Math.sin(game.time * 3), col = [Math.round(235 * a), Math.round(230 * a), Math.round(225 * a)];
   for (let i = 0; i < 6; i++) for (const s of [-1, 1]) {
     const bx = -i, by = s * i; // a ">" pointing along +x, rotated
