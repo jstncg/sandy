@@ -3,9 +3,9 @@ import { W, H, startLoop, createInput, clamp, lerp, rng } from './engine/core.js
 import { createRenderer } from './engine/renderer.js';
 import { createLayer, drawText, textWidth, hex } from './engine/painter.js';
 import { ROOMS } from './game/rooms/index.js';
-import { createPlayer, updatePlayer, drawPlayer } from './game/player.js';
+import { createPlayer, updatePlayer, drawPlayer, reachable } from './game/player.js';
 import { createEnemy, resetEnemy, updateEnemy, drawEnemy, enemyLights, hearNoise } from './game/enemies.js';
-import { lightLevel, overlapsSolid } from './game/world.js';
+import { lightLevel, overlapsSolid, lineOfSight } from './game/world.js';
 import { createAudio } from './game/audio.js';
 import { T } from './game/tuning.js';
 import { updateDoors } from './game/blockout.js';
@@ -33,15 +33,13 @@ window.__game = game;
 
 // Abilities each pickup kind grants, and the line shown when Kit picks it up.
 // The connected world starts in m1. Old slice rooms stay reachable with ?room=market etc.
-const START_ROOM = 'm1';
-// Moves Kit starts with. ?all unlocks every move (playground). In the old slice rooms everything is unlocked.
-const START_ABILITIES = params.has('all') || ['market', 'alley', 'roofs', 'backroom'].includes(params.get('room'))
-  ? { dash: true, walljump: true, climb: true, grapple: true }
-  : { dash: false, walljump: true, climb: false, grapple: false };
+const START_ROOM = 'm1'; // the big world starts in Gom Market
+// Every move is available from the start (Justin's call, Dec 2): the world is one big parkour playground.
+const START_ABILITIES = { dash: true, walljump: true, climb: true, grapple: true };
 const PICKUPS = {
   boots: { ability: 'dash', name: 'DASH BOOTS', msg: 'DASH BOOTS: SHIFT (OR X) + A DIRECTION TO DASH. DASH UNDER LOW GAPS' },
   gloves: { ability: 'climb', name: 'GRIP GLOVES', msg: 'GRIP GLOVES: HOLD UP AGAINST A WALL TO CLIMB' },
-  hook: { ability: 'grapple', name: 'KITE HOOK', msg: 'KITE HOOK: CLICK NEAR A NEON SIGN (OR F) TO SWING. SPACE LETS GO' },
+  hook: { ability: 'grapple', name: 'KITE HOOK', msg: 'KITE HOOK: CLICK NEAR A CYAN RING (OR F) TO SWING. SPACE LETS GO' },
 };
 
 // Room API handed to a room's optional hooks: { update(api, dt, events), drawDyn(api, dyn, cam), drawHud(api, hud), lights(api) }
@@ -58,7 +56,7 @@ function loadRoom(room, entry) {
   const at = (entry && room.entries && room.entries[entry]) || room.start;
   game.player = createPlayer(at.x, at.y);
   game.player.abilities = keep || { ...START_ABILITIES };
-  game.arrivedVia = entry || null; game.arrivedAt = game.time;
+  game.arrivedVia = entry || null; game.arrivedAt = game.time; game.missQuietT = 0.4; game.exitLock = !!entry; game.arrivalAt = { x: at.x, y: at.y };
   game.ended = false; game.particles = [];
   if (room.district && room.district !== game.district) { game.district = room.district; game.titleCard = { s: room.district, sub: room.name, t: 3.2 }; }
   else if (room.district) game.titleCard = { s: room.name, sub: '', t: 1.8, small: true };
@@ -91,8 +89,9 @@ function respawn() {
   const keep = p.abilities;
   Object.assign(p, createPlayer(cp.x, cp.y));
   p.abilities = keep;
-  game.coins = game.coinsAtCheckpoint;
-  for (const e of game.enemies) { resetEnemy(e); e.loot = e.lootAtCheckpoint ?? e.loot0; }
+  // loot is never taken back: a fall, a zap or a catch only costs position (stealth is a light layer)
+  game.diedOnly = false;
+  for (const e of game.enemies) resetEnemy(e); // a swiped wallet stays swiped (no farming by dying)
   snapCamera();
 }
 
@@ -115,6 +114,8 @@ function allLights() {
     out.push({ ...l, r: l.r * k, g: l.g * k, b: l.b * k });
   }
   for (const e of game.enemies) out.push(...enemyLights(e, game.time));
+  // a faint warm rim light that follows Kit so the player never loses them in shadow (not counted by guards' eyes)
+  if (game.player && game.state !== 'title') out.push({ x: game.player.x, y: game.player.y - 9, radius: 20, r: 0.45, g: 0.42, b: 0.38, haze: 0.2, shadow: false, flash: true });
   if (game.room.hooks && game.room.hooks.lights) out.push(...game.room.hooks.lights(api));
   return out;
 }
@@ -128,7 +129,7 @@ function update(dt) {
   if (game.paused) { if (input.mouse.clicked || input.jumpPressed()) game.paused = false; input.endStep(); return; }
   game.time += dt;
   if (game.state === 'title') {
-    if (input.mouse.clicked || input.jumpPressed() || input.interactPressed()) { game.state = 'play'; audio.start(); }
+    if (input.mouse.clicked || input.jumpPressed() || input.interactPressed()) { game.state = 'play'; game.missQuietT = 0.4; audio.start(); }
     titleCam(dt);
     input.endStep();
     return;
@@ -139,7 +140,7 @@ function update(dt) {
 
   if (game.state === 'door') {
     game.doorT -= dt; game.fade = clamp(game.doorT / 0.35, 0, 1);
-    if (game.doorT <= 0) { loadRoom(ROOMS[game.door.to](), game.door.entry); game.state = 'play'; game.fade = 0; }
+    if (game.doorT <= 0) { loadRoom(ROOMS[game.door.to](), game.door.entry); game.state = 'play'; game.fade = 0; saveProgress(); }
     input.endStep();
     return;
   }
@@ -147,12 +148,14 @@ function update(dt) {
     game.caughtT -= dt;
     game.flash = Math.max(0, game.flash - dt * 1.5);
     game.fade = clamp(game.caughtT / 0.6, 0, 1);
-    if (game.caughtT <= 0) { respawn(); game.state = 'play'; game.fade = 0; }
+    if (game.caughtT <= 0) { respawn(); game.state = 'play'; game.fade = 0; if (game.msg === 'CAUGHT') game.msgT = 0; }
     for (const e of game.enemies) e.vx = 0;
     input.endStep();
     return;
   }
   if (game.fade < 1) game.fade = Math.min(1, game.fade + dt * 2.5);
+  game.flash = Math.max(0, game.flash - dt * 2.5); // a pickup or door flash fades in about 0.2 s
+  if (game.missQuietT > 0) game.missQuietT -= dt;
 
   updatePlayer(p, input, room, dt, events, game.cam);
   // parkour deaths are quick: a zap or a fall puts Kit back at the checkpoint in half a second
@@ -187,13 +190,13 @@ function update(dt) {
   for (const e of game.enemies) {
     e.dazed = Math.max(0, (e.dazed || 0) - dt);
     if (p.dashT <= 0 || e.dazed > 0) continue;
-    if (Math.abs(p.x - e.x) > (e.w + p.w) / 2 + 3 || p.y < e.y - e.h - 2 || p.y - p.h > e.y + 2) continue;
+    if (Math.abs(p.x - e.x) > (e.w + p.w) / 2 + 6 || p.y < e.y - e.h - 4 || p.y - p.h > e.y + 4) continue; // generous: front or back
     e.dazed = 1.4; e.sus = 0; if (e.state !== 'chase') e.state = 'suspicious';
     if (e.loot > 0) {
       game.coins += e.loot;
       game.popups.push({ x: e.x, y: e.y - e.h - 6, s: '+$' + e.loot, t: 1.2 });
       e.loot = 0; audio.coin(); game.used.steal = (game.used.steal || 0) + 1;
-    }
+    } else game.popups.push({ x: e.x, y: e.y - e.h - 6, s: 'EMPTY', t: 1.0, c: [150, 145, 160] }); // already robbed: say so
     game.flash = Math.max(game.flash || 0, 0.15);
   }
 
@@ -210,11 +213,15 @@ function update(dt) {
     }
   }
   // checkpoints
-  for (const cp of room.checkpoints) if (Math.abs(p.x - cp.x) < 12 && Math.abs(p.y - cp.y) < 6) setCheckpoint(cp);
+  for (const cp of room.checkpoints) if (Math.abs(p.x - cp.x) < 20 && Math.abs(p.y - cp.y) < 24) setCheckpoint(cp);
   // exit
   // exits: rectangles that lead to another room (room.exits), or the old single room.exit
+  if (game.exitLock && (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyA', 'KeyD', 'KeyW', 'KeyS'].some((k) => input.pressed.has(k)) || game.time - game.arrivedAt > 3)) game.exitLock = false;
   for (const ex of room.exits || []) {
-    const inside = p.x >= ex.x0 && p.x <= ex.x1 && p.y >= ex.y0 && p.y <= ex.y1;
+    // an exit right beside the arrival spot waits for a fresh key press, so a held direction can't carry Kit through two doors
+    if (game.exitLock && game.arrivalAt && Math.hypot(clamp(game.arrivalAt.x, ex.x0, ex.x1) - game.arrivalAt.x, clamp(game.arrivalAt.y, ex.y0, ex.y1) - game.arrivalAt.y) < 64) continue;
+    // Kit's body (feet to head) touching the strip counts: landing leaves feet a hair below a floor top (float drift)
+    const inside = p.x >= ex.x0 && p.x <= ex.x1 && p.y >= ex.y0 - 1 && p.y - p.h <= ex.y1 + 1;
     if (ex.digit && ex.digit === game.arrivedVia) { if (!inside && game.time - game.arrivedAt > 0.6) game.arrivedVia = null; continue; } // no bouncing straight back
     if (inside) { goTo(ex.to, ex.entry); break; }
   }
@@ -223,13 +230,14 @@ function update(dt) {
   for (const ev of events) {
     if (ev.type === 'noise') for (const e of game.enemies) hearNoise(e, ev.x, ev.y, ev.r);
     if (ev.type === 'jump') audio.jump();
+    if (ev.type === 'hookMiss' && !(game.missQuietT > 0)) { game.miss = { x: ev.x, y: ev.y, t: 0.6 }; say('NO HOOK POINT IN REACH. LOOK FOR A RING.', 1.2); }
     if (ev.type === 'land') { audio.land(); if (inPuddle(ev.x)) { splash(ev.x, ev.y, 10); audio.splash(); for (const e of game.enemies) hearNoise(e, ev.x, ev.y, T.NOISE_RADIUS); } }
     if (ev.type === 'slide' || ev.type === 'dash') audio.slide();
     if (ev.type === 'alert') { audio.alert(); hint('chase', 'SPOTTED! BREAK LINE OF SIGHT OR HIDE TO LOSE THEM', 4); }
     if (ev.type === 'lost') { game.popups.push({ x: ev.e.x, y: ev.e.y - ev.e.h - 10, s: 'LOST YOU', t: 1.4, c: [140, 200, 190] }); hint('lost', 'THEY LOST YOU. THEY SEARCH, THEN GIVE UP.', 3.5); }
     if (ev.type === 'walljump' || ev.type === 'grapple' || ev.type === 'slide' || ev.type === 'dash') game.used[ev.type] = (game.used[ev.type] || 0) + 1;
     if (ev.type === 'die' && game.state === 'play') {
-      game.state = 'caught'; game.caughtT = 0.5; game.flash = 0.35; p.caught = true; audio.land(); if (ev.why) say(ev.why, 0.6);
+      game.state = 'caught'; game.caughtT = 0.5; game.flash = 0.35; p.caught = true; game.diedOnly = true; audio.land(); if (ev.why) say(ev.why, 0.6);
       game.deaths = (game.deaths || 0) + 1;
     }
     if (ev.type === 'caught' && game.state === 'play') {
@@ -245,6 +253,7 @@ function update(dt) {
   updateParticles(dt);
   updateCamera(dt);
   if (game.msgT > 0) game.msgT -= dt;
+  if (game.miss) { game.miss.t -= dt; if (game.miss.t <= 0) game.miss = null; }
   if (game.titleCard) { game.titleCard.t -= dt; if (game.titleCard.t <= 0) game.titleCard = null; }
   input.endStep();
 }
@@ -255,20 +264,20 @@ function computePrompts(p, room) {
   const out = [];
   if (game.state !== 'play' || p.caught) return out;
   const teach = (id) => (game.used[id] || 0) < 3;
-  if (p.abilities.dash && teach('steal') && game.enemies.some((e) => e.loot > 0 && !(e.dazed > 0) && e.state !== 'chase' && Math.abs(e.x - p.x) < 60 && Math.abs(e.y - p.y) < 14))
+  if (p.abilities.dash && teach('steal') && game.enemies.some((e) => e.loot > 0 && !(e.dazed > 0) && e.state !== 'chase' && Math.abs(e.x - p.x) < 46 && Math.abs(e.y - p.y) < 14 && lineOfSight(room, p.x, p.y - 7, e.x, e.y - 7)))
     out.push({ id: 'steal', x: p.x, y: p.y - 24, keys: ['SHIFT'], text: 'DASH THROUGH TO SWIPE' });
-  if (p.abilities.walljump && !p.grounded && (p.wallDir || p.wallCoyote > 0) && teach('walljump'))
+  if (p.abilities.walljump && !p.grounded && !p.grapple && (p.wallDir || p.wallCoyote > 0) && teach('walljump'))
     out.push({ id: 'walljump', x: p.x, y: p.y - 24, keys: ['SPACE'], text: 'WALL JUMP' });
   if (p.abilities.grapple && p.aimTarget && !p.grapple && teach('grapple')) {
     const t = p.aimTarget;
-    out.push({ id: 'grapple', x: t.x + (t.w || 0) / 2, y: t.y - 16, keys: ['CLICK', 'F'], text: 'SWING' });
+    out.push({ id: 'grapple', x: t.x, y: t.y - 20, keys: ['CLICK', 'F'], text: 'SWING' });
   }
-  if (p.grapple && teach('grapple')) out.push({ id: 'release', x: p.x, y: p.y - 24, keys: ['SPACE'], text: 'LET GO' });
+  if (p.grapple && teach('grapple')) out.push({ id: 'release', x: p.x, y: p.y - 24, keys: ['SPACE'], text: 'LET GO, UP CLIMBS' });
   if (p.grounded && !p.sliding) {
     const ahead = p.x + p.facing * 5;
     const blockedTall = overlapsSolid(room, ahead, p.y, p.w, T.HIT_H);
-    const lowGap = blockedTall && !overlapsSolid(room, ahead, p.y, p.w, T.SLIDE_H);
-    if (lowGap && p.abilities.dash && teach('dash')) out.push({ id: 'slide', x: p.x, y: p.y - 24, keys: ['SHIFT'], text: 'DASH UNDER' });
+    const lowGap = blockedTall && !overlapsSolid(room, ahead, p.y, p.w, T.SLIDE_H) && !overlapsSolid(room, ahead + p.facing * 10, p.y, p.w, T.SLIDE_H) && overlapsSolid(room, ahead, p.y + 3, p.w, 2);
+    if (lowGap && p.abilities.dash) out.push({ id: 'slide', x: p.x, y: p.y - 24, keys: ['SHIFT'], text: 'DASH UNDER' });
     if (lowGap && !p.abilities.dash) out.push({ id: 'slide-locked', x: p.x, y: p.y - 24, keys: [], text: 'TOO LOW TO CRAWL' });
   }
   // breakable grates and shutters: say how to break them (and that you can't yet)
@@ -283,7 +292,8 @@ function computePrompts(p, room) {
     break;
   }
   if (p.hidden) out.push({ id: 'hidden', x: p.x, y: p.y - 22, keys: [], text: 'HIDDEN' });
-  return out;
+  let overKit = false;
+  return out.filter((q) => q.id === 'grapple' || (!overKit && (overKit = true)));
 }
 
 function titleCam(dt) {
@@ -332,7 +342,6 @@ function updateParticles(dt) {
 const WHITE = [235, 230, 225], DIM = [140, 135, 150], YEL = [255, 210, 90], RED = [255, 70, 80], MAG = [255, 110, 210];
 
 function drawHud() {
-  hud.clear();
   const p = game.player;
   if (game.state === 'title') {
     const t = 'SMALL CHANGE';
@@ -342,8 +351,8 @@ function drawHud() {
     const s = 'A RAINY NIGHT. A TINY THIEF. THE TRIAD\'S POCKETS.';
     drawText(hud, s, Math.floor((W - textWidth(s)) / 2), 40, DIM);
     drawControls('CONTROLS', 56);
-    const c = 'CLICK TO START';
-    if (Math.floor(game.time * 1.6) % 2 === 0) drawText(hud, c, Math.floor((W - textWidth(c)) / 2), 240, WHITE);
+    const c = 'CLICK OR PRESS SPACE TO START', k = 0.65 + 0.35 * Math.sin(game.time * 3);
+    drawText(hud, c, Math.floor((W - textWidth(c)) / 2), 240, WHITE.map((v) => Math.round(v * k)));
     drawCrosshair(null);
     return;
   }
@@ -416,7 +425,7 @@ function drawPrompt(q) {
   if (q.text) parts.push({ t: q.text });
   const widths = parts.map((pt) => (pt.k ? textWidth(pt.k) + 4 : textWidth(pt.t)) + 3);
   const total = widths.reduce((a, b) => a + b, 0) - 3;
-  let x = Math.round(q.x - game.cam.x - total / 2);
+  let x = clamp(Math.round(q.x - game.cam.x - total / 2), 4, W - 4 - total);
   const y = Math.round(q.y - game.cam.y) - 4;
   parts.forEach((pt, i) => {
     if (pt.k) keycap(pt.k, x, y);
@@ -445,7 +454,7 @@ const CONTROLS = [
   [['SHIFT', 'X'], 'DASH + DIRECTION (PINK DOT = READY)'],
   [['SHIFT'], 'DASH THROUGH A GUARD: SWIPE'],
   [['W'], 'HOLD ON A WALL: CLIMB'],
-  [['CLICK', 'F'], 'HOOK A NEON SIGN, SPACE LETS GO'],
+  [['CLICK', 'F'], 'HOOK A CYAN RING, SPACE LETS GO'],
   [['M'], 'MUTE'],
   [['H', 'ESC'], 'THIS SCREEN'],
 ];
@@ -493,12 +502,91 @@ function drawPickup(k) {
   for (let i = -4; i <= 4; i++) { dyn.aux(sx + i, sy - 3, 0, 120); }
 }
 
+// THE hook language: every grapple point, and nothing else in the game, wears this cyan ring with four ticks.
+// Out of reach: a dim ring. In reach: bright and pulsing. The one a click or F would hook: a double ring and a
+// dotted line from Kit's hand. District art must never draw anything that looks like this.
+const HOOK = [40, 255, 215], HOOK_DIM = [20, 120, 105];
+function drawAnchors(cam) {
+  const p = game.player, room = game.room;
+  if (!room.grapplePoints || !room.grapplePoints.length || !p.abilities.grapple) return;
+  const inReach = new Set(p.grapple ? [] : reachable(p, room));
+  const target = !p.grapple && p.aimTarget;
+  const t = game.time;
+  for (const g of room.grapplePoints) {
+    const cx = Math.round(g.x - cam.x), cy = Math.round(g.y - cam.y);
+    if (cx < -20 || cy < -20 || cx > W + 20 || cy > H + 20) continue;
+    const near = inReach.has(g), isT = target === g || (p.grapple && p.grapple.point === g);
+    const r = near ? 10 + (Math.floor(t * 4) % 2) : 10;
+    const c = near || isT ? HOOK : HOOK_DIM, e = near || isT ? 200 : 70, ink = [6, 10, 12];
+    const ring = (rad, col, em, dashed) => {
+      for (let a = 0; a < 48; a++) {
+        if (dashed && a % 3 === 2) continue;
+        const x = cx + Math.round(Math.cos(a / 48 * 6.283) * rad), y = cy + Math.round(Math.sin(a / 48 * 6.283) * rad);
+        dyn.px(x, y, col); if (em) dyn.aux(x, y, 0, em);
+        hud.px(x, y, col); // crisp copy on the HUD so bright neon and bloom never wash it out
+      }
+    };
+    // dark rims inside and outside (two pixels each, on the HUD) keep the ring readable on a bright sign and on black
+    const rim = (rad) => { for (let a = 0; a < 64; a++) hud.px(cx + Math.round(Math.cos(a / 64 * 6.283) * rad), cy + Math.round(Math.sin(a / 64 * 6.283) * rad), ink); };
+    rim(r - 1); rim(r - 2); rim(r + 1); rim(r + 2);
+    ring(r, c, e, !near && !isT);
+    for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) for (let k = r + 2; k <= r + 4; k++) {
+      dyn.px(cx + dx * k, cy + dy * k, c); dyn.aux(cx + dx * k, cy + dy * k, 0, e); hud.px(cx + dx * k, cy + dy * k, c);
+    }
+    if (isT) {
+      ring(r - 4, HOOK, 150); rim(r - 5);
+      if (!p.grapple) { // preview line from Kit's hand
+        const hx = p.x - cam.x, hy = p.y - 10 - cam.y, d = Math.hypot(cx - hx, cy - hy), n = Math.floor(d / 3);
+        for (let i = 2; i < n - 2; i++) if ((i + Math.floor(t * 12)) % 3 === 0) {
+          const x = Math.round(hx + (cx - hx) * i / n), y = Math.round(hy + (cy - hy) * i / n);
+          dyn.px(x, y, HOOK); dyn.aux(x, y, 0, 160);
+        }
+      }
+    }
+  }
+}
+// A miss: a red X where Kit tried to hook.
+function drawMiss(cam) {
+  const m = game.miss, cx = Math.round(m.x - cam.x), cy = Math.round(m.y - cam.y);
+  for (let k = -3; k <= 3; k++) { hud.px(cx + k, cy + k, RED); hud.px(cx + k, cy - k, RED); }
+}
+// Way-forward chevron at the screen edge, pointing at the next exit on the main route when it is off screen.
+function drawGuide(cam) {
+  const room = game.room, p = game.player;
+  const ex = (room.exits || []).find((e) => e.digit && e.digit === room.next) || (!room.next && (room.exits || []).length === 1 ? room.exits[0] : null);
+  if (!ex || p.caught) return;
+  // aim at the part of the exit nearest Kit (a tall side exit points along Kit's own height)
+  const tx = clamp(p.x, ex.x0, ex.x1) - cam.x, ty = clamp(p.y - 7, ex.y0, ex.y1) - cam.y;
+  let ax, ay, ang;
+  if (tx > 0 && tx < W && ty > 0 && ty < H) {
+    // the exit is on screen: a bobbing chevron just short of it, pointing in, so a wall or gate in the way still says "through here"
+    const kx = p.x - cam.x, ky = p.y - 7 - cam.y, d = Math.hypot(tx - kx, ty - ky);
+    if (d < 20) return;
+    ang = Math.atan2(ty - ky, tx - kx);
+    const back = 16 + Math.sin(game.time * 5) * 3;
+    ax = Math.round(tx - Math.cos(ang) * back); ay = Math.round(ty - Math.sin(ang) * back);
+  } else {
+    const cx = W / 2, cy = H / 2, dx = tx - cx, dy = ty - cy;
+    const k = Math.min((W / 2 - 14) / Math.abs(dx || 1e-6), (H / 2 - 14) / Math.abs(dy || 1e-6));
+    ax = Math.round(cx + dx * k); ay = Math.round(cy + dy * k); ang = Math.atan2(dy, dx);
+  }
+  const a = 0.7 + 0.3 * Math.sin(game.time * 3), col = [Math.round(255 * a), Math.round(240 * a), Math.round(170 * a)];
+  // a bold ">" (two strokes, dark outline) pointing along ang: big enough to spot at a glance on any wall
+  const pts = [];
+  for (let i = 0; i < 9; i++) for (const s of [-1, 1]) for (const t of [0, 1]) {
+    const bx = -i - t, by = s * i; // a ">" pointing along +x, rotated
+    pts.push([ax + Math.round(bx * Math.cos(ang) - by * Math.sin(ang)), ay + Math.round(bx * Math.sin(ang) + by * Math.cos(ang))]);
+  }
+  for (const [x, y] of pts) for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) hud.px(x + ox, y + oy, [10, 8, 14]);
+  for (const [x, y] of pts) hud.px(x, y, col);
+}
 function render() {
   if (!game.room) return;
-  dyn.clear();
+  dyn.clear(); hud.clear();
   const cam = { x: Math.round(game.cam.x), y: Math.round(game.cam.y) };
   for (const k of game.pickups) if (!k.taken) drawPickup(k);
   for (const e of game.enemies) drawEnemy(dyn, e, e.x - cam.x, e.y - cam.y, game.time);
+  if (game.state !== 'title') drawAnchors(cam);
   if (game.state !== 'title') drawPlayer(dyn, game.player, game.player.x - cam.x, game.player.y - cam.y, game.time);
   for (const q of game.particles) dyn.px(q.x - cam.x, q.y - cam.y, q.c, 200);
   if (game.room.hooks && game.room.hooks.drawDyn) game.room.hooks.drawDyn(api, dyn, cam);
@@ -506,14 +594,27 @@ function render() {
   if (game.state !== 'title' && game.room.hooks && game.room.hooks.drawHud) game.room.hooks.drawHud(api, hud);
   if (game.paused) drawControls(game.state === 'title' ? 'CONTROLS' : 'PAUSED: CLICK OR H TO GO ON');
   if (game.showPerf) drawPerf();
+  if (game.state !== 'title') drawGuide(cam);
+  if (game.miss) drawMiss(cam);
   drawCrosshair(game.state === 'title' ? null : game.player);
   renderer.render({
     cam, time: game.time, lights: game.lights.length ? game.lights : allLights(), dyn, hud,
-    fade: game.state === 'title' ? 1 : game.fade, flash: game.flash,
+    fade: game.state === 'title' ? 1 : game.fade, flash: game.flash, flashCol: game.state === 'caught' ? [0.5, 0.05, 0.1] : [0.55, 0.6, 0.6],
   });
 }
 
-loadRoom(ROOMS[params.get('room') || START_ROOM](), params.get('entry'));
+// progress survives a reload: the room and entry Kit last walked into, and the loot
+function saveProgress() {
+  if (params.has('test')) return;
+  try { localStorage.setItem('small-change-save', JSON.stringify({ room: game.door && game.door.to, entry: game.door && game.door.entry, coins: game.coins })); } catch (e) { /* storage off: play on */ }
+}
+let saved = null;
+if (!params.has('room') && !params.has('test')) {
+  try { saved = JSON.parse(localStorage.getItem('small-change-save') || 'null'); } catch (e) { saved = null; }
+  if (saved && !ROOMS[saved.room]) saved = null;
+}
+if (saved) { game.coins = saved.coins || 0; loadRoom(ROOMS[saved.room](), saved.entry); }
+else loadRoom(ROOMS[params.get('room') || START_ROOM](), params.get('entry'));
 if (params.has('x')) {
   game.player.x = +params.get('x'); game.player.y = +(params.get('y') || game.player.y);
   snapCamera();

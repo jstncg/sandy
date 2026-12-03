@@ -24,9 +24,12 @@ export function enemyLights(e, time) {
   if (e.kind === 'lookout') {
     const dx = e.facing, dy = 0.28, n = Math.hypot(dx, dy);
     out.push({ x: e.x + e.facing * 5, y: e.y - 20, radius: 150, r: 1.5, g: 1.35, b: 1.0, haze: 1.4, cone: 0.9, dirX: dx / n, dirY: dy / n, flash: true });
+    // a dim cool glow on the lookout's own body so he never hides in the dark (the beam alone lit only what he looked at)
+    out.push({ x: e.x - e.facing * 2, y: e.y - 14, radius: 22, r: 0.55, g: 0.7, b: 0.9, haze: 0.5, shadow: false, flash: true });
   } else {
     const flick = 0.75 + 0.25 * Math.sin(time * 3 + e.smoke);
     out.push({ x: e.x + e.facing * 4, y: e.y - e.h + 9, radius: 14, r: 1.6 * flick, g: 0.5 * flick, b: 0.1, haze: 0.6, shadow: false });
+    out.push({ x: e.x, y: e.y - 12, radius: 24, r: 0.55, g: 0.6, b: 0.8, haze: 0.4, shadow: false, flash: true }); // body glow: never lost in the dark
   }
   return out;
 }

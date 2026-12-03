@@ -62,7 +62,7 @@ export function bakeBlockout(text) {
       const span = [a * TILE + 10, (b + 1) * TILE - 10];
       room.enemies.push({ kind: c === 'E' ? 'enforcer' : 'lookout', x: px, y: fy, patrol: span[1] - span[0] > 24 ? span : null,
         face: 1, turnEvery: span[1] - span[0] > 24 ? 0 : 3.5, loot: c === 'E' ? 40 : 25 });
-    } else if (ABILITY_PICKUP[c]) room.pickups.push({ kind: ABILITY_PICKUP[c], x: px, y: feet(x, y) });
+    } else if (ABILITY_PICKUP[c]) room.pickups.push({ kind: 'coins', x: px, y: feet(x, y), amount: 100, big: true }); // all moves start unlocked: old ability spots hold a big bag
     else if (c === '$') room.pickups.push({ kind: 'coins', x: px, y: feet(x, y), amount: 25 });
     else if (c === 'S') room.grapplePoints.push({ x: px, y: y * TILE + TILE / 2, w: 10, h: 10 });
     else if (c === '^') room.hazards.push({ x: x * TILE, y: y * TILE + 3, w: TILE, h: TILE - 3 });
@@ -92,8 +92,12 @@ export function bakeBlockout(text) {
       const edge = x0 === 0 ? 'left' : x1 === tw ? 'right' : y0 === 0 ? 'top' : 'bottom';
       // exit trigger: a thin strip on the room edge
       const ex = { x0: x0 * TILE, x1: x1 * TILE, y0: y0 * TILE, y1: y1 * TILE };
-      if (edge === 'left') ex.x1 = ex.x0 + 3; else if (edge === 'right') ex.x0 = ex.x1 - 3;
-      else if (edge === 'top') ex.y1 = ex.y0 + 6; else ex.y0 = ex.y1 - 2;
+      // strips are wide enough that Kit's body (6 px wide, 14 tall, stopped by the room edge) always reaches them
+      if (edge === 'left') ex.x1 = ex.x0 + 8; else if (edge === 'right') ex.x0 = ex.x1 - 8;
+      else if (edge === 'top') ex.y1 = ex.y0 + 24; else ex.y0 = ex.y1 - 8;
+      // a hole is often a tile wider than its digits (a smashed grate): reach one tile past each side so Kit never
+      // lands on a ledge inside the hole, below the camera, short of the exit
+      if (edge === 'top' || edge === 'bottom') { ex.x0 = Math.max(0, ex.x0 - TILE); ex.x1 = Math.min(tw * TILE, ex.x1 + TILE); }
       const dest = exitTo[c] || { to: null, entry: null };
       if (dest.to) room.exits.push({ ...ex, to: dest.to, entry: dest.entry, digit: c, edge });
       // arriving through this digit: stand a little inside the room, on the floor

@@ -32,7 +32,11 @@ const GR = {
   REEL: 170,       // px/s the hook reels in right after it bites (lifts Kit off a roof)
   REEL_TO: 0.65,    // reel down to this share of the first rope length
   MIN_LEN: 30,
-  PUMP: 240,       // px/s^2 along the swing when holding a direction below the anchor
+  MIN_REEL: 12,
+  CLIMB_ROPE: 110,  // px/s up or down the rope while holding Up or Down
+  MAX_ROPE: 150,    // a sign at head height still lifts Kit to hang under it
+  LIFT: 20,        // every hook reels in at least this much, so a hook from the ground always lifts
+  PUMP: 400,       // px/s^2 along the swing when holding a direction below the anchor
   MAX_FALL: 420,
   RELEASE_VX: 1.1, RELEASE_VY: 55, JUMP_VY: 140, // let-go boost (jump to let go gives more lift)
   FLING_DRAG: 70,  // after letting go, air speed above a run fades this slowly (px/s^2)
@@ -41,7 +45,7 @@ const GR = {
 };
 
 // Grapple points Kit can reach from where he is (in range, line of sight, ability unlocked).
-function reachable(p, room) {
+export function reachable(p, room) {
   const pts = room.grapplePoints;
   if (!pts || !p.abilities.grapple) return [];
   const hx = p.x, hy = p.y - GR.HAND;
@@ -67,7 +71,9 @@ export function keyTarget(p, room) {
   let best = null, bd = Infinity;
   for (const g of reachable(p, room)) {
     // prefer signs ahead of Kit, but one just behind still counts (forgiving)
-    const d = Math.hypot(g.x - p.x, g.y - (p.y - GR.HAND)) + ((g.x - p.x) * p.facing < -10 ? 60 : 0);
+    let d = Math.hypot(g.x - p.x, g.y - (p.y - GR.HAND)) + ((g.x - p.x) * p.facing < -10 ? 60 : 0);
+    if (g === p.lastHook && p.lastHookT > 0) d += 200; // just let go of it: reach for the next one
+    if (p.lastHook && p.lastHookT > 0 && g.y > p.lastHook.y) d += 200; // climbing a chain: reach up, not back down
     if (d < bd) { bd = d; best = g; }
   }
   return best;
@@ -75,12 +81,13 @@ export function keyTarget(p, room) {
 
 function attachGrapple(p, g, src, events) {
   const len = Math.hypot(p.x - g.x, p.y - GR.HAND - g.y);
-  p.grapple = { x: g.x, y: g.y, point: g, len, reelTo: Math.max(GR.MIN_LEN, len * GR.REEL_TO), t: 0, src };
-  p.sliding = 0; p.h = T.HIT_H; p.jumping = false; p.fling = 0; p.dashT = 0; p.dashes = 1;
+  p.grapple = { x: g.x, y: g.y, point: g, len, reelTo: Math.max(GR.MIN_REEL, Math.min(len * GR.REEL_TO, len - GR.LIFT)), t: 0, src };
+  p.sliding = 0; p.h = T.HIT_H; p.jumping = false; p.fling = 0; p.dashT = 0; p.dashes = 1; p.stamina = T.STAMINA; // a hook refills grip like the ground does
   events.push({ type: 'grapple', x: g.x, y: g.y });
 }
 
 function releaseGrapple(p, jump, events) {
+  p.lastHook = p.grapple.point; p.lastHookT = 0.8;
   p.grapple = null;
   p.vx *= GR.RELEASE_VX;
   p.vy -= jump ? GR.JUMP_VY : GR.RELEASE_VY;
@@ -101,7 +108,9 @@ function updateGrapple(p, input, room, dt, events, dir) {
   g.t += dt;
   if (input.jumpPressed()) { releaseGrapple(p, true, events); return false; }
   if (letGo(p, input)) { releaseGrapple(p, false, events); return false; }
-  if (p.grounded && g.t > 0.3 && g.len <= g.reelTo + 0.5) { p.grapple = null; return false; } // landed while holding on
+  // landed while holding on: the rope only lets go if Kit stands on a slack rope and runs off (never in the first 0.6 s)
+  if (p.grounded && g.t > 0.6 && g.len <= g.reelTo + 0.5 && input.left() !== input.right()
+    && Math.hypot(p.x - g.x, p.y - GR.HAND - g.y) < g.len - 2) { p.grapple = null; return false; }
 
   p.vy = Math.min(p.vy + T.GRAVITY * dt, GR.MAX_FALL);
   let dx = p.x - g.x, dy = p.y - GR.HAND - g.y, d = Math.hypot(dx, dy) || 1;
@@ -109,7 +118,11 @@ function updateGrapple(p, input, room, dt, events, dir) {
     const tx = dy / d, ty = -dx / d;
     p.vx += dir * tx * GR.PUMP * dt; p.vy += dir * ty * GR.PUMP * dt;
   }
+  // hold Up to climb the rope (reel in close under the ring), Down to let rope out
+  if (input.up()) g.reelTo = Math.max(GR.MIN_REEL, g.reelTo - GR.CLIMB_ROPE * dt);
+  else if (input.down()) g.reelTo = Math.min(GR.MAX_ROPE, g.reelTo + GR.CLIMB_ROPE * dt);
   if (g.len > g.reelTo) g.len = Math.max(g.reelTo, g.len - GR.REEL * dt);
+  else if (g.len < g.reelTo) g.len = Math.min(g.reelTo, g.len + GR.CLIMB_ROPE * dt);
   const sp = Math.hypot(p.vx, p.vy);
   if (sp > T.GRAPPLE_SWING) { p.vx *= T.GRAPPLE_SWING / sp; p.vy *= T.GRAPPLE_SWING / sp; }
 
@@ -130,6 +143,7 @@ function updateGrapple(p, input, room, dt, events, dir) {
 
 export function updatePlayer(p, input, room, dt, events, cam) {
   if (p.caught) { p.vx = approach(p.vx, 0, 600 * dt); p.grapple = null; p.dashT = 0; return; }
+  if (p.lastHookT > 0) p.lastHookT -= dt;
   if (p.trail.length) p.trail = p.trail.filter((t) => (t.t -= dt) > 0);
   if (p.freeze > 0) { p.freeze -= dt; return; } // hit-pause at the start of a dash
   const wasGrounded = p.grounded;
@@ -152,13 +166,24 @@ export function updatePlayer(p, input, room, dt, events, cam) {
   const keyPressed = GR.KEYS.some((k) => input.pressed && input.pressed.has(k));
   if (keyPressed) p.mouseAimT = 0;
   p.aimTarget = null;
-  if (!p.grapple && p.abilities.grapple && room.grapplePoints) {
+  if (!p.grapple && p.abilities.grapple) {
     const mt = p.mouseAimT > 0 ? mouseTarget(p, room, mouse, cam) : null;
     p.aimTarget = p.mouseAimT > 0 ? mt : keyTarget(p, room);
     // a click anywhere hooks the sign nearest the cursor, or else the nearest sign Kit faces
     const ct = mouse && mouse.clicked ? (mt || mouseTarget(p, room, mouse, cam) || keyTarget(p, room)) : null;
     if (ct) attachGrapple(p, ct, 'mouse', events);
-    else if (keyPressed) { const kt = keyTarget(p, room); if (kt) attachGrapple(p, kt, 'key', events); }
+    else if (mouse && mouse.clicked && cam) events.push({ type: 'hookMiss', x: mouse.x + cam.x, y: mouse.y + cam.y });
+    else if (keyPressed) { const kt = keyTarget(p, room); if (kt) attachGrapple(p, kt, 'key', events); else events.push({ type: 'hookMiss', x: p.x + p.facing * 30, y: p.y - 30 }); }
+  }
+  // a click on a ring while on the rope: hook that ring if it is in reach, say so if not; only a click away from rings lets go
+  if (p.grapple && p.grapple.t > 0.05 && mouse && mouse.clicked && cam && room.grapplePoints) {
+    const wx = mouse.x + cam.x, wy = mouse.y + cam.y;
+    const near = room.grapplePoints.filter((g) => g !== p.grapple.point && Math.hypot(g.x - wx, g.y - wy) < 26);
+    if (near.length) {
+      const ok = near.find((g) => reachable(p, room).includes(g));
+      if (ok) attachGrapple(p, ok, 'mouse', events); else events.push({ type: 'hookMiss', x: wx, y: wy });
+      mouse.clicked = false;
+    }
   }
   if (p.grapple && updateGrapple(p, input, room, dt, events, dir)) {
     p.anim += Math.abs(p.vx) * dt * 0.05;
@@ -276,8 +301,21 @@ export function updatePlayer(p, input, room, dt, events, cam) {
   if (p.wallDir && p.vy > T.WALL_SLIDE_MAX && dir === p.wallDir) p.vy = T.WALL_SLIDE_MAX;
   // Grip Gloves: hold up against a wall to climb it (stamina refills on the ground)
   if (p.abilities.climb && p.wallDir && dir === p.wallDir && input.up() && p.stamina > 0) {
-    p.vy = -T.CLIMB; p.stamina -= dt; p.climbing = true;
+    if (p.vy > -T.CLIMB) p.vy = -T.CLIMB; p.stamina -= dt; p.climbing = true; // never slows a climb-jump already rising faster
   } else p.climbing = false;
+
+  // mantle: pushing into a wall whose top is level with Kit's body pops Kit up onto the ledge (no stalling under a lip)
+  if (!p.grounded && dir && p.vy > -140 && p.vy < 20 && !input.down() && overlapsSolid(room, p.x + dir * 1.5, p.y - 1, p.w, 2)) {
+    const lx = p.x + dir * (p.w + 1);
+    for (let up = 1; up <= p.h - 1; up++) {
+      const ny = Math.floor(p.y) - up;
+      if (overlapsSolid(room, lx, ny, p.w, p.h) || !overlapsSolid(room, lx, ny + 1, p.w, 1)) continue;
+      if (overlapsSolid(room, p.x, ny, p.w, p.h)) break;
+      p.x = lx; p.y = ny; p.vy = 0; p.vx = dir * 30; p.climbing = false; p.jumping = false;
+      events.push({ type: 'land', x: p.x, y: p.y, v: 0 });
+      break;
+    }
+  }
 
   // move
   p.lastVy = p.vy;
@@ -308,18 +346,24 @@ const ROPE = hex('#8a8494'), ROPE_DARK = hex('#4a4652'), HOOK = hex('#c8c8d4'), 
 // Draw Kit into the dynamic layer at screen coords (sx, sy = feet), plus the grapple rope and the aim marker.
 export function drawPlayer(D, p, sx, sy, time) {
   sx = Math.round(sx); sy = Math.round(sy);
-  if (p.aimTarget && !p.grapple && !p.caught) drawAim(D, p.aimTarget, sx - p.x, sy - p.y, time);
   // dash afterimages: magenta-to-teal silhouettes that glow and fade
   for (const t of p.trail) {
     const gx = Math.round(sx + t.x - p.x), gy = Math.round(sy + t.y - p.y), a = t.t / 0.18;
-    const c = a > 0.5 ? [255, 80, 200] : [80, 230, 220];
+    const c = a > 0.5 ? [255, 80, 200] : [200, 70, 190];
+    // a solid Kit-shaped smear (head narrower than the body), thinning as it fades
     for (let y = -p.h + 1; y <= 0; y++) for (let x = -2; x <= 2; x++) {
-      if ((x + y) & 1 || (y < -10 && Math.abs(x) > 1)) continue;
+      if ((y < -10 && Math.abs(x) > 1) || (a < 0.5 && (y & 1))) continue;
       if (D.getA && D.getA(gx + x, gy + y) > 0) continue;
       D.px(gx + x, gy + y, c); D.aux(gx + x, gy + y, 0, Math.round(140 * a));
     }
   }
   drawKit(D, p, sx, sy, time);
+  // stamina: a thin bar beside Kit while it is draining (climbing) or not yet refilled
+  if (p.abilities.climb && p.stamina < T.STAMINA - 0.01 && !p.grounded) {
+    const n = Math.round(clamp(p.stamina / T.STAMINA, 0, 1) * 12), bx = sx - p.facing * 6;
+    const c = p.stamina < 0.4 ? [255, 70, 80] : [255, 210, 90];
+    for (let i = 0; i < 12; i++) { D.px(bx, sy - 1 - i, i < n ? c : [40, 36, 48]); if (i < n) D.aux(bx, sy - 1 - i, 0, 160); }
+  }
   // dash-ready pip over Kit's head: lit magenta when a dash is available
   if (p.abilities.dash && !p.caught) {
     const c = p.dashes > 0 ? [255, 110, 215] : [70, 60, 80];

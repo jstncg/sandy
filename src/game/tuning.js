@@ -7,7 +7,7 @@ export const T = {
   SLIDE_SPEED: 170, SLIDE_TIME: 0.42, SLIDE_MIN: 70, SLIDE_COOLDOWN: 0.25,
   // dash (Dash Boots): 8 directions, one in the air, refills on ground, wall or hook
   DASH_SPEED: 260, DASH_TIME: 0.15, DASH_KEEP: 0.62, DASH_FREEZE: 0.035,
-  CLIMB: 48, STAMINA: 1.6,
+  CLIMB: 48, STAMINA: 2.4,
   GRAPPLE_RANGE: 160, GRAPPLE_PULL: 520, GRAPPLE_SWING: 340,
   STEAL_TIME: 0.3, STEAL_REACH: 20,
   // stealth

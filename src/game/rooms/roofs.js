@@ -1167,7 +1167,7 @@ export function buildRoofs() {
       { kind: 'enforcer', x: 560, y: b2, patrol: [500, 660], loot: 45, roof: roofRange(1) },
       // the lookout walks B3 with his flashlight: walking west, the beam sweeps gap B; walking east, Kit can swing
       // across behind him, climb the crates onto the shack roof and let him walk back underneath
-      { kind: 'lookout', x: 1000, y: b3, patrol: [870, 1060], face: -1, loot: 30, roof: roofRange(2) },
+      { kind: 'lookout', x: 1000, y: b3, patrol: [930, 1060], face: -1, loot: 30, roof: roofRange(2) },
     ],
     pickups: [{ kind: 'hook', x: 150, y: b1 }],
     exits: [{ x0: px(VENT.x0), x1: px(VENT.x1 + 1), y0: b5 + 14, y1: b5 + VENT.depth * TILE, to: 'backroom', entry: 'vent' }],
@@ -1231,7 +1231,7 @@ export function buildRoofs() {
         }
         // teaching lines
         if (!hinted && p.abilities.grapple && p.x > 250 && p.x < px(41) && g.msgT < 0.5) {
-          hinted = true; api.say('CLICK NEAR A SIGN TO HOOK IT. SPACE LETS GO AND FLINGS YOU.', 5);
+          hinted = true; api.say('HOOK THE CYAN RINGS: CLICK NEAR ONE. SPACE LETS GO AND FLINGS YOU.', 5);
         }
         if (!perchHint && p.grounded && p.x > 860 && p.x < 925 && p.y > roofY(2) - 2 && g.msgT < 0.5) {
           perchHint = true; api.say('HIS LIGHT NEVER LOOKS UP. CLIMB THE CRATES.', 4);
