@@ -170,3 +170,5 @@ only) passes.
   2.5 s. The meter is labelled SLOW (it read as a TIME countdown). Open: 1-6's last thug on the roof slab was not
   reachable for the tester (route via the awnings needs a check); the GOM MARKET title is dark on dark; floor 1
   gunmen rarely shoot.
+  1-6 follow-up: a bot confirmed the roof is reachable only by the awning stairs on the left (344 -> 304 -> 272 ->
+  roof); hopping right from the gallery bonks the slab. 1-6 now prompts "HOP UP THE AWNINGS TO THE ROOF".
