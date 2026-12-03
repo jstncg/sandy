@@ -1,18 +1,19 @@
-// TEST floor (engine builder). The boss builder / level designers replace this file (docs/ZONES-SPEC.md sections 1, 5).
-// room 'boss' is the arena; until src/game/rooms/boss-arena.js registers it, main falls back to m1 (with a warning)
-// and the boss.js stub returns no boss, so this zone clears at once and the next rect ends the game.
+// Floor 5, the Collector (study section 16): one quiet zone, then the boss.
 export const FLOOR = {
   id: 5, name: 'THE COLLECTOR', sub: 'LAST FLOOR',
   zones: [
+    // 5-0 breather (template G, Celeste's cool-down): the far end of Jade Hall past the vault, no enemies, no gate.
+    // Kit drops off the block into the chute; falling out of its bottom starts the boss.
     {
-      id: '5-1', room: 'boss',
-      box: { x0: 0, y0: 0, x1: 480, y1: 272 },
-      entry: { x: 60, y: 240 },
-      next: { x0: 420, y0: 190, x1: 470, y1: 240 },
+      id: '5-0', room: 't3',
+      box: { x0: 952, y0: 32, x1: 1272, y1: 360 },
+      entry: { x: 1080, y: 96 },
+      next: { x0: 1200, y0: 320, x1: 1264, y1: 360 },
       enemies: [],
       items: [],
       props: [],
-      meter: 1,
     },
+    // 5-1 the boss arena; the boss builder owns the geometry. The entry is a guess: check it against boss-arena.js.
+    { id: '5-1', room: 'boss', boss: true, box: { x0: 0, y0: 0, x1: 480, y1: 272 }, entry: { x: 48, y: 248 } },
   ],
 };
