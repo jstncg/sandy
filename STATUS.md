@@ -150,3 +150,9 @@ only) passes.
   leaves the zone box; bot check added, 15 checks); brute and parry hits now say BLOCKED / PARRIED plus what works;
   the last enemy of a zone gets a bobbing marker, or an edge arrow when he is off screen or under the HUD.
   Not done: slow-time readability of overlapping enemies/bodies; 4-8 prompt sits over the enemies' floor.
+- Loop 7 (~08:45-09:20Z): fun check of 4-5 and the boss (7 min, ~130k tokens; 4-5 3 deaths, boss 2 deaths, 1 hit).
+  Fixed: a roll now passes through the Collector so "cut his back" is reachable (bot check, 16 checks); his charge
+  wind-up draws racing chevrons along the floor toward where he'll run; the locked aim line (the shot is next) is
+  thicker and holds 0.2 s instead of 0.12. Not changed: the 3-frame white impact flash (only looks long in step
+  mode); boss restart keeps the phase checkpoint (by design). Open: enemy silhouettes in a mob (4-5), 4-6 to 4-8
+  never fun-checked.

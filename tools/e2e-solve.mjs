@@ -9,7 +9,7 @@ const out = path.resolve(process.argv[2] || 'test-results/solve'); fs.mkdirSync(
 const server = http.createServer((req, res) => { const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(p)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(p).pipe(res); }).listen(0);
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-let fails = 0, checks = 0; const MIN_CHECKS = 15;
+let fails = 0, checks = 0; const MIN_CHECKS = 16;
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 const HELPERS = () => {
   window.__key = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code }));
@@ -166,6 +166,18 @@ async function open(zone) {
     return { py: Math.round(p.y), camY: Math.round(g.cam.y), onScreen: p.y > g.cam.y + 10 && p.y < g.cam.y + 262 };
   });
   check('4-3: Kit outside the zone box stays on screen (camera follows him)', r.onScreen, r);
+  await page.close();
+}
+{ // 5-1: a roll into the Collector passes through him and leaves Kit at his back
+  const { page, ev } = await open('5-1');
+  const r = await ev(() => {
+    const g = __game, p = g.player, B = g.boss; __step(30);
+    const side0 = Math.sign(p.x - B.x), key = side0 < 0 ? 'KeyD' : 'KeyA';
+    p.x = B.x + side0 * 30; __step(1);
+    __key(key, true); __key('KeyS', true); __step(1); __key('KeyS', false); __step(30); __key(key, false); __step(2);
+    return { side0, side1: Math.sign(p.x - B.x), alive: !p.caught, state: B.state };
+  });
+  check('5-1: rolling into the Collector comes out behind him', r.side1 === -r.side0 && r.alive, r);
   await page.close();
 }
 { // 5-1: the boss's first volley: slow time near the first shot and slash it back = a hit
