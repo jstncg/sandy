@@ -25,6 +25,9 @@ only) passes.
   `src/game/ronin-sprites.js` (same row format; feet on the ground line, x anchor at the canvas centre). The old
   painter `tools/ronin-art.mjs` is deleted. `RONIN_EYE` places the aqua eye flash on the new face; `RONIN_EM` is empty
   (white collar and blade share a colour, so nothing glows by palette).
+- Ronin resized to the enemies' scale (Justin: too chubby and tall): the converter shrinks every frame 0.7 wide x 0.78
+  tall (idle now 14 x 29, thugs are about 12 x 31), each pixel taking the colour that covers most of it. Body box H
+  34 -> 28; his glow lights moved down to his head.
 
 ## Dec 3 ~18:35-19:00Z: Justin's replay / control batch
 

@@ -10,7 +10,7 @@ import { drawText, textWidth } from '../engine/painter.js';
 import { RONIN_PAL, RONIN_ANIMS, RONIN_EM, RONIN_EYE } from './ronin-sprites.js';
 
 export const RONIN = {
-  HITS: 5, W: 12, H: 34, G: 980, RUN: 150, JUMP: 360, GAP: 0.16, INTRO: 1.0,
+  HITS: 5, W: 12, H: 28, G: 980, RUN: 150, JUMP: 360, GAP: 0.16, INTRO: 1.0,
   WINDUP: 0.15, SLASH: 0.12, LUNGE: 190, REACH: 30, RECOVER: 0.36, CLASH: 0.22,
   DASH_TELL: 0.12, DASH: 440, DASH_T: 0.3, ROLL: 270, ROLL_T: 0.32,
   SLOW_TELL: 0.14, SLOW_SPEED: 1100, SLOW_RECOVER: 0.42, HURT: 0.45,
@@ -156,7 +156,7 @@ export function updateRonin(r, ctx, dt, events) {
     case 'hurt': { r.vx *= Math.pow(0.02, dt); if (r.t >= K.HURT) { toIdle(r); r.gapT = 0.12; } break; }
     case 'parting': { // the 5th cut: both bounce apart; he lands, straightens, and speaks
       r.vx *= Math.pow(0.05, dt);
-      if (r.t > 0.5 && r.grounded && !r.line) { r.line = { s: K.LINE, t: 0 }; events.push({ type: 'roninLine', x: r.x, y: r.y - 40 }); }
+      if (r.t > 0.5 && r.grounded && !r.line) { r.line = { s: K.LINE, t: 0 }; events.push({ type: 'roninLine', x: r.x, y: r.y - 34 }); }
       if (r.line) { r.line.t += dt; face(); }
       if (r.line && r.line.t >= K.LINE_T) { set(r, 'leave'); r.facing = r.x < ar.cx ? -1 : 1; }
       break;
@@ -298,8 +298,8 @@ export function drawRonin(r, D, cam, t) {
 
 export function roninLights(r) {
   if (!r || r.gone) return [];
-  const out = [{ x: r.x, y: r.y - 26, radius: 34, r: 0.35, g: 0.7, b: 0.95, haze: 0.3, shadow: false, flash: true }];
-  if (r.state === 'slowTell' || r.state === 'slow') out.push({ x: r.x, y: r.y - 28, radius: 80, r: 0.4, g: 2.4, b: 2.8, haze: 1.0, shadow: false, flash: true });
+  const out = [{ x: r.x, y: r.y - 21, radius: 34, r: 0.35, g: 0.7, b: 0.95, haze: 0.3, shadow: false, flash: true }];
+  if (r.state === 'slowTell' || r.state === 'slow') out.push({ x: r.x, y: r.y - 22, radius: 80, r: 0.4, g: 2.4, b: 2.8, haze: 1.0, shadow: false, flash: true });
   if (r.state === 'windup') out.push({ x: r.x + r.facing * 10, y: r.y - 16, radius: 26, r: 1.6, g: 2.2, b: 2.6, haze: 0.6, shadow: false, flash: true });
   if (r.state === 'slash') out.push({ x: r.x + r.facing * 16, y: r.y - 16, radius: 60, r: 1.4, g: 2.4, b: 2.8, haze: 0.9, shadow: false, flash: true });
   return out;
