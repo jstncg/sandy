@@ -5,9 +5,12 @@ changed, who changed it, why, what the critics found, what was reverted.
 
 ## Now
 
-Full slice playable (market, alley, roofs, back room, ending). UX pass published. Detail pass (denser pixel art in
-all 4 rooms, same lighting) published 22:15 UTC after Justin approved the before/after boards
-(`/mnt/project-files/another-game/shots/detail/*-board.png`).
+Direction (Justin, Dec 2 ~22:18 UTC): movement-first parkour Metroidvania (feel of Celeste / Katana Zero, nothing
+copied), a vast connected world, stealth as a light layer, every move available from the start. The big world is
+Kowseo: 14 rooms in 4 districts (Gom Market m1-m3, Stacks s1-s4, Skyline k1-k3, Triad Tower t1-t4), each built by its
+own thread on `district/<letter>`. Gom Market, Stacks and Skyline are merged; Tower pending. The game now starts in m1.
+Nothing ships to Justin until a fresh-player cold check (an agent that plays the build by screenshots and keys
+only) passes.
 
 ## Log
 
@@ -48,3 +51,13 @@ all 4 rooms, same lighting) published 22:15 UTC after Justin approved the before
   climb-jump-with-Up bug; both fixed upstream in ae0be3f. Non-hook neon is flush on walls; main exits have lit
   doorways. Slow: the e2e route took the most time (stamina, rope pumping); helpers in e2e-k.mjs (climbUp with
   climb-jumps, swingTo that pumps with the swing) are reusable by other districts.
+- 2026-12-02 22:20-00:10 UTC: parkour rework. All moves unlocked, 8-way dash with hit-pause, climb with stamina,
+  toggle hook (click/F, Space lets go), one cyan hook-ring language with a red X and message on a miss, an edge
+  chevron toward the next exit. Cold check 1 found: hook dropped right after grabbing (grounded auto-release), rings
+  lost on neon, a red screen tint that never faded (flash only decayed while caught), an unlit lookout, an unfair roof
+  landing. Fixed. Cold check 2 FAILED: stuck at the market's end gate because the "dash under" hint retired after any 3
+  dashes and the guide arrow hid once the exit was on screen. Fixed, then merged Gom Market, Stacks and Skyline,
+  start moved to m1, added ledge mantle, stamina bar, Kit rim light, one prompt at a time, falls keep loot. Builder
+  reports also fixed: 3 px exit strips Kit could never enter (now 8 px), climb-jump cancelled while Up held.
+  `tools/world-smoke.mjs` now plays every exit; top/bottom misses are WARN (the district e2e files play those routes).
+
