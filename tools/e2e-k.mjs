@@ -56,7 +56,7 @@ async function session(query) {
       for (let i = 0; i < max; i++) {
         await S.step(1);
         const p = await S.p();
-        if (TRACE && i % 10 === 0) console.log('   ', label, JSON.stringify(p));
+        if (TRACE && (i % 10 === 0 || process.env.TRACE === '2')) console.log('   ', label, JSON.stringify(p));
         if (cond(p)) return p;
         if (p.room !== S.room0) return p; // left the room: let the caller check where
       }
@@ -93,12 +93,15 @@ async function climbOver(S, dir, topY, label) {
 async function climbUp(S, dir, topY, label, lip = 30) {
   const side = dir < 0 ? 'ArrowLeft' : 'ArrowRight';
   await S.down(side, 'ArrowUp');
-  // climb; when the lip is near (or the wall is tall), climb-jump the way a player does to save grip. Holding Up
-  // during the climb-jump cancels it in this build (the climb sets vy back to -48 the same frame), so the jump goes
-  // out with Up released; reported to the integrator.
+  // climb; on a tall wall, climb-jump to save grip. At the lip the ledge mantle pops Kit on top, and a player lets
+  // go of the stick so the pop doesn't carry Kit off the far side of a narrow top (the mast).
   for (let i = 0; i < 12; i++) {
-    const p = await S.until((q) => (q.gr && q.y <= topY + 1) || (q.wall === dir && q.vy === -48 && (q.y < topY + lip || q.y - topY > 60)), 240, label);
+    const p = await S.until((q) => (q.gr && q.y <= topY + 1) || (q.wall === 0 && q.y <= topY + 2) || (q.wall === dir && q.vy === -48 && q.y - topY > 40 && q.st > 0.4), 240, label);
     if (p.gr && p.y <= topY + 1) { await S.up('ArrowUp'); return p; }
+    if (p.wall === 0 && p.y <= topY + 2) { // the ledge mantle popped Kit up: let go of the stick, like a player, and land
+      await S.release();
+      return S.until((q) => q.gr, 60, label + ' (mantle landing)');
+    }
     if (p.room !== S.room0) return p;
     await S.up('ArrowUp'); await S.tap('Space', 16); await S.down('ArrowUp');
     await S.step(4);
@@ -154,8 +157,18 @@ await scenario('k1: east roof to the chimney exit (to k2)', 'room=k1&entry=1', a
   // 5. run across the lookout's roof, jump + dash to the antenna mast, climb it
   await S.down('ArrowLeft');
   await S.until((q) => q.x < 842, 160, 'run to the west edge');
-  await jump(S, 18, 10, ['ArrowLeft']);
-  p = await climbUp(S, -1, 160, 'grab and climb the mast');
+  // (with the ledge mantle Kit may pop straight onto the mast top mid-jump: stop there like a player would)
+  await S.down('Space');
+  for (let i = 0; i < 40; i++) {
+    if (i === 10) await S.tap('ShiftLeft', 2);
+    await S.step(1); p = await S.p();
+    if (i >= 18) await S.up('Space');
+    if ((p.gr && p.y <= 161) || p.wall === -1) break;
+  }
+  await S.up('Space');
+  if (p.gr && p.y <= 161) { await S.release(); }
+  else p = await climbUp(S, -1, 160, 'grab and climb the mast');
+  if (!(p.gr && p.y <= 161)) throw new Error('not on the mast top: ' + JSON.stringify(p));
   await S.react();
   // 6. leap west off the mast onto the billboard roof, drop to the passage floor
   await S.down('ArrowLeft');

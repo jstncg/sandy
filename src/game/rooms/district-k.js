@@ -1142,8 +1142,8 @@ function dressK2(room) {
   tenement(play, px(199), w, 0, h + 8, 223, { slab: false, edgeR: false, tone: shade(FACE, 0.8) });
   litDoor(play, px(199), px(50), TILE, px(5), hex('#ffc890'));
   lights.push({ id: 'door', x: px(199) + 6, y: px(52), radius: 80, ...LAMP, haze: 0.8 });
-  for (let x = px(188); x < px(198); x++) { play.px(x, px(55), shade(R.lip, 1.4)); play.px(x, px(55) + 1, hex('#2a2a30')); if (x % 2 === 0) play.px(x, px(55) + 2, hex('#1c1c22')); }
-  play.wet(px(188), px(55), px(10), 1, 230, px(55));
+  for (let x = px(188); x < px(199); x++) { play.px(x, px(55), shade(R.lip, 1.4)); play.px(x, px(55) + 1, hex('#2a2a30')); if (x % 2 === 0) play.px(x, px(55) + 2, hex('#1c1c22')); }
+  play.wet(px(188), px(55), px(11), 1, 230, px(55));
   for (let k = 0; k < 3; k++) play.line(px(188) + 4 + k * 28, px(55) + 3, px(198), px(55) + 22 + k * 4, R.pole);
   const exitLamp = lampPost(play, px(196), px(55), 22, -1);
   lights.push({ id: 'exit', x: exitLamp.x, y: exitLamp.y, radius: 70, ...LAMP, haze: 0.5 });
