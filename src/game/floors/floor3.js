@@ -12,13 +12,13 @@ export const FLOOR = {
     {
       id: '3-1', room: 'k1',
       box: { x0: 1280, y0: 176, x1: 1760, y1: 448 },
-      entry: { x: 1736, y: 408 },
+      entry: { x: 1696, y: 408 }, // in from the box edge so Kit reads on screen
       gate: { tx: 162, ty: 1, tw: 1, th: 55 },
       next: { x0: 1232, y0: 176, x1: 1288, y1: 440 },
       enemies: [
         { kind: 'thug', x: 1376, y: 288, face: -1, patrol: null, turnEvery: 4 },
       ],
-      items: [{ kind: 'bottle', x: 1712, y: 408 }],
+      items: [{ kind: 'bottle', x: 1672, y: 408 }],
       props: [],
       prompt: 'ONE BOTTLE, ONE THUG',
     },
@@ -32,7 +32,7 @@ export const FLOOR = {
       gate: { tx: 128, ty: 1, tw: 1, th: 40 },
       next: { x0: 984, y0: 176, x1: 1024, y1: 240 },
       enemies: [
-        { kind: 'brute', x: 1056, y: 416, face: 1, patrol: null, turnEvery: 0 },
+        { kind: 'brute', x: 1056, y: 416, face: -1, patrol: null, turnEvery: 4 }, // safe intro: his back is to Kit, he turns every 4 s
       ],
       items: [{ kind: 'bottle', x: 1184, y: 416 }],
       props: [],

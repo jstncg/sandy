@@ -197,7 +197,7 @@ function resetZone(mode) {
   zs.gateSaved = null; zs.cleared = false; zs.openT = 0;
   if (z.gate && counted(game.enemies, z.id).length) zs.gateSaved = closeGate(room, z.gate);
   checkClear(true);
-  if (mode !== 'enter') { snapCamera(); game.spawnPulse = 0.7; } // brackets close in on Kit: this is you, go
+  if (mode !== 'enter') { snapCamera(); game.spawnPulse = 1.4; } // brackets close in on Kit: this is you, go
   recStart(); // only the try that clears the zone makes the replay
 }
 // Every counted enemy down (and the boss, if any) -> the gate opens with a teal flash and a CLEAR pop.
@@ -400,8 +400,8 @@ function deathMark(ev, p) {
 }
 function drawSpawnPulse(cam) {
   if (!(game.spawnPulse > 0) || game.state !== 'play') return;
-  const k = game.spawnPulse / 0.7, p = game.player, cx = Math.round(p.x - cam.x), cy = Math.round(p.y - 8 - cam.y);
-  const r = Math.round(10 + 26 * k * k), a = Math.round(255 * Math.min(1, (1 - k) * 3) * Math.min(1, k * 4)), c = [255, 214, 90];
+  const k = Math.max(0, (game.spawnPulse - 0.7) / 0.7), p = game.player, cx = Math.round(p.x - cam.x), cy = Math.round(p.y - 8 - cam.y);
+  const r = Math.round(10 + 26 * k * k), a = Math.round(255 * Math.min(1, (1 - k) * 3) * Math.min(1, game.spawnPulse / 0.3)), c = [255, 214, 90]; // close in, hold, fade
   for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) for (let i = 0; i < 5; i++) {
     hud.px(cx + sx * r - sx * i, cy + sy * r, c, a); hud.px(cx + sx * r, cy + sy * r - sy * i, c, a);
   }
@@ -611,6 +611,7 @@ function allLights() {
   }
   if (!dark) out.push(...guideLights(MAX_LIGHTS - 1 - out.length));
   // a faint warm rim light that follows Kit so the player never loses them in shadow (not counted by guards' eyes)
+  if (game.spawnPulse > 0 && game.player) out.push({ x: game.player.x, y: game.player.y - 20, radius: 70, r: 1.0, g: 0.85, b: 0.5, haze: 0.5, shadow: false }); // a spotlight on Kit as a zone starts
   if (game.player && game.state !== 'title') out.push({ x: game.player.x, y: game.player.y - 12, radius: 30, r: 0.7, g: 0.66, b: 0.6, haze: 0.25, shadow: false, flash: true });
   if (game.room.hooks && game.room.hooks.lights) out.push(...game.room.hooks.lights(api));
   return out;
@@ -750,7 +751,7 @@ function update(dt) {
   else updatePlayer(p, input, room, dt, events, game.cam);
   // parkour deaths are quick: a zap or a fall puts Kit back at the checkpoint
   if (!p.caught && room.hazards && room.hazards.some((z) => p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - p.h < z.y + z.h))
-    { if (game.floor) events.push({ type: 'killPlayer', by: 'zap' }); else zapBounce(p); } // on a floor a live floor kills, like every other hazard
+    zapBounce(p); // the rooms' electric water throws Kit back up (the rooftop gaps were built for that); zap props kill
   if (!p.caught && room.hazards && p.y > room.h + 24) events.push({ type: 'die', why: '' });
   // cracked grates and shutters break under a slash or a roll
   if (room.doors) {
