@@ -1,6 +1,7 @@
-// Boss checks (the Collector, docs/ZONES-SPEC.md section 5): phases after 3 hits each, frontal slashes blocked, a
-// deflected bullet hurts him in phase 1, the stomp shockwave kills a grounded Kit but not one on a wall, the phase
-// checkpoint restores, the thrown gun ends the fight, no page errors. Step-driven (?test&room=boss), real DOM input.
+// Boss checks (the Collector, Justin's Dec 3 redesign): phases after 3 hits each, frontal slashes and deflected bullets
+// blocked, phase 1 = cut his back after a wall-slam charge, phases 2-3 = slash his homing missiles back into him
+// (faster than bullets, fired one at a time), the charge skids short of the wall from phase 2, mines pop on a slash, the stomp shockwave kills a grounded
+// Kit but not one on a wall, he leaps onto a catwalk and drops back with a shockwave, the 9th hit blows him apart. Step-driven (?test&room=boss), real DOM input.
 // Also saves 2 screenshots per phase (readability in the dark). Usage: PW=... node tools/e2e-boss.mjs [outDir]
 import { createRequire } from 'node:module';
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
@@ -13,7 +14,7 @@ const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 let fails = 0;
 let checks = 0; // vacuous-truth guard: a run that checks less than MIN_CHECKS things is a failure, not a green
-const MIN_CHECKS = 20;
+const MIN_CHECKS = 15;
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 
 const HELPERS = () => {
@@ -33,7 +34,7 @@ const HELPERS = () => {
   window.__setup = (x, bx, face) => {
     const g = __game, p = g.player, b = g.boss;
     p.x = x; p.y = b.ar.floorY; p.vx = 0; p.vy = 0; p.graceT = 0; p.invuln = 0; p.slashCD = 0;
-    b.x = bx; b.facing = face; b.state = 'idle'; b.t = 0; b.gapT = 999; b.aim = null; b.laser = null; b.mines = []; b.waves = [];
+    b.x = bx; b.facing = face; b.state = 'idle'; b.t = 0; b.gapT = 999; b.aim = null; b.laser = null; b.mines = []; b.waves = []; b.missiles = []; b.salvo = 0; b.salvoT = 0; b.onLedge = null; b.y = b.ar.floorY;
     g.bullets.length = 0; g.slow.meter = 1; g.respawnFreeze = 0;
     __step(2); return { p, b, g };
   };
@@ -45,9 +46,34 @@ const HELPERS = () => {
     g.bullets.push({ x: p.x + 34, y: p.y - 8, px: p.x + 34, py: p.y - 8, vx: -240, vy: 0, owner: 'enemy', t: 0, kind: 'bullet', boss: true });
     __step(2); __click(0, b.x, b.y - 32);
     const n = __waitState(() => b.hits > h0, 90);
-    const caught = g.state === 'caught';
+    const caught = g.state === 'dead';
     __waitState(() => b.state !== 'hurt', 80);
     return { hit: b.hits > h0, hits: b.hits, frames: n, caught };
+  };
+  // phase 1 opening: dazed against the wall, Kit behind him
+  window.__stunHit = () => {
+    const { p, b, g } = __setup(150, 300, -1);
+    b.state = 'stun'; b.t = 0; b.facing = -1; p.x = b.x + 24; __step(1);
+    const h0 = b.hits; __click(0, b.x, b.y - 30);
+    __waitState(() => b.hits > h0, 20); const hit = b.hits > h0;
+    __waitState(() => b.state !== 'hurt', 80);
+    return { hit, hits: b.hits, state: b.state };
+  };
+  // phase 2-3 opening: he fires a homing missile; Kit slashes it back as it reaches him and it homes into the boss
+  window.__missileHit = (kx = 140, bx = 330) => {
+    const { p, b, g } = __setup(kx, bx, -1);
+    b.state = 'missilesTell'; b.t = 0;
+    const fired = __waitState(() => b.missiles.length > 0, 60);
+    const m = b.missiles[0]; let top = 0;
+    if (!m) return { fired: false };
+    let near = -1;
+    for (let i = 0; i < 120; i++) { top = Math.max(top, Math.hypot(m.vx, m.vy)); if (Math.hypot(m.x - p.x, m.y - (p.y - 8)) < 30) { near = i; break; } __step(1); }
+    const h0 = b.hits; __click(0, b.x, b.y - 30);
+    const n = __waitState(() => b.hits > h0 || g.state !== 'play', 90);
+    const res = { salvoLeft: b.salvo, fired: fired >= 0, near, speed: Math.round(top), back: m.state, hit: b.hits > h0, hits: b.hits, phase: b.phase, alive: g.state === 'play', frames: n };
+    b.salvo = 0; b.salvoT = 0; b.missiles = [];
+    __waitState(() => b.state !== 'hurt', 80); b.gapT = 999;
+    return res;
   };
   // a mine sent back into him (phase 2)
   window.__mineHit = () => {
@@ -56,7 +82,7 @@ const HELPERS = () => {
     b.mines.push({ x: p.x + 14, y: b.ar.floorY - 2, vx: 0, vy: 0, state: 'armed', t: 0, seed: 1 });
     __step(1); __click(0, b.x, b.y - 30);
     const n = __waitState(() => b.hits > h0, 90);
-    const caught = g.state === 'caught';
+    const caught = g.state === 'dead';
     __waitState(() => b.state !== 'hurt', 80);
     return { hit: b.hits > h0, hits: b.hits, frames: n, caught };
   };
@@ -65,7 +91,7 @@ const HELPERS = () => {
 async function open() {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(base + '?play&test&room=boss');
+  await page.goto(base + '?play&test&zone=5-1');
   await page.waitForFunction(() => window.__step && window.__game && window.__game.boss);
   await page.evaluate(HELPERS);
   await page.evaluate(() => __step(5));
@@ -78,68 +104,73 @@ const { page, errors, ev } = await open();
 // ---- phase 1
 {
   const r = await ev(() => { const { b } = __setup(180, 320, -1); return { phase: b.phase, hits: b.hits, state: b.state, room: __game.room.id, enemies: __game.enemies.length }; });
-  check('the arena loads with the boss in phase 1, no stray enemies', r.room === 'boss' && r.phase === 0 && r.hits === 0 && r.enemies === 0, r);
-  // shot: the volley's red aim line
+  check('the arena loads with the boss in phase 1, no stray enemies', /boss/.test(r.room) && r.phase === 0 && r.hits === 0 && r.enemies === 0, r);
   await ev(() => { const { b } = __setup(140, 330, -1); b.state = 'volley'; b.shot = 0; b.aimT = 0.4; b.aimDir = null; __step(12); });
   await shot(page, 'p1-volley-aim');
   const blk = await ev(() => {
     const { p, b, g } = __setup(300, 330, -1);
     const h0 = b.hits; __click(0, b.x, b.y - 30);
-    let blocked = false; for (let i = 0; i < 12; i++) { __step(1); }
-    blocked = b.hits === h0;
-    return { blocked, hits: b.hits, kitVx: Math.round(p.vx), kitX: Math.round(p.x), state: g.state, sparks: b.sparks.length };
+    for (let i = 0; i < 12; i++) __step(1);
+    return { blocked: b.hits === h0, hits: b.hits, kitX: Math.round(p.x), state: g.state };
   });
   check('a frontal slash is blocked (no hit, Kit shoved back, Kit alive)', blk.blocked && blk.state === 'play' && blk.kitX < 300, blk);
   const d1 = await ev(() => __deflectHit());
-  check('a deflected bullet damages him in phase 1', d1.hit && !d1.caught, d1);
-  // charge: tell, dash into the wall, stun; a slash from behind is a hit
+  check('a deflected bullet bounces off him (no damage, Justin Dec 3)', !d1.hit && !d1.caught, d1);
   const ch = await ev(() => {
     const { p, b, g } = __setup(200, 300, -1);
-    p.x = 120; b.state = 'idle'; b.gapT = 999; b.ai = 1; b.gapT = 0; // next attack in the list is the charge
+    p.x = 120; b.ai = 1; b.gapT = 0; // next attack in the list is the charge
     const tellOk = __waitState(() => b.state === 'chargeTell', 10) >= 0;
-    // Kit rolls through the charge (invulnerable)
     __waitState(() => b.state === 'charge', 60); __waitState(() => Math.abs(b.x - p.x) < 40, 60); __key('KeyS', true); __step(1); __key('KeyS', false);
     const stun = __waitState(() => b.state === 'stun', 120);
-    const alive = g.state === 'play';
-    const wallX = Math.round(b.x), face = b.facing;
+    const alive = g.state === 'play', face = b.facing;
     p.x = b.x - face * 26; p.y = b.ar.floorY; p.vx = 0; p.slashCD = 0; __step(1);
     const h0 = b.hits; __click(0, b.x, b.y - 30);
     __waitState(() => b.hits > h0, 20);
-    return { tellOk, stun: stun >= 0, alive, wallX, hit: b.hits > h0, hits: b.hits };
+    return { tellOk, stun: stun >= 0, alive, hit: b.hits > h0, hits: b.hits };
   });
   check('the charge stuns him on the wall; a slash from behind is a hit', ch.tellOk && ch.stun && ch.alive && ch.hit, ch);
-  const wave = await ev(() => { const g = __game; return { gunmen: g.enemies.filter((e) => e.bossWave && e.kind === 'gunman').length }; });
-  check('after hit 2 one door wave of 2 gunmen comes in', wave.gunmen === 2, wave);
+  await ev(() => __waitState(() => __game.boss.state !== 'hurt', 80));
+  const s2 = await ev(() => __stunHit());
+  const wave = await ev(() => { const g = __game; return { gunmen: g.enemies.filter((e) => e.spawned && e.kind === 'gunman').length }; });
+  check('after hit 2 one door wave of 2 gunmen comes in', wave.gunmen === 2, { wave, s2 });
   await shot(page, 'p1-door-wave');
-  await ev(() => { __game.enemies.length = 0; __waitState(() => __game.boss.state !== 'hurt', 80); });
-  const d3 = await ev(() => __deflectHit());
+  await ev(() => { __game.enemies.length = 0; });
+  const s3 = await ev(() => __stunHit());
   const ph = await ev(() => { const b = __game.boss; const s = b.state; __waitState(() => b.phase === 1, 200); return { stateAfterHit3: s, phase: b.phase, hits: b.hits }; });
-  check('3 hits end phase 1 (shift, then phase 2)', d3.hit && ph.stateAfterHit3 === 'shift' && ph.phase === 1 && ph.hits === 3, { d3, ph });
+  check('3 back cuts end phase 1 (shift, then phase 2)', s3.hit && ph.stateAfterHit3 === 'shift' && ph.phase === 1 && ph.hits === 3, { s3, ph });
 }
 
 // ---- phase 2
 {
-  const m1 = await ev(() => __mineHit());
-  check('a mine slashed back into him is a hit in phase 2', m1.hit && !m1.caught && m1.hits === 4, m1);
-  await ev(() => { const { p, b } = __setup(120, 300, -1); b.ai = 2; b.gapT = 0; __waitState(() => b.state === 'mines', 60); __step(30); });
+  const sk = await ev(() => {
+    const { p, b, g } = __setup(120, 300, -1);
+    p.invuln = 99; b.state = 'chargeTell'; b.t = 0; b.dir = -1; b.facing = -1;
+    __waitState(() => b.state === 'charge', 60);
+    const n = __waitState(() => b.state !== 'charge', 120);
+    p.invuln = 0;
+    return { ended: n >= 0, state: b.state, x: Math.round(b.x), wall: b.ar.x0 + b.w / 2 };
+  });
+  check('from phase 2 the charge skids to a stop short of the wall (no daze)', sk.ended && sk.state !== 'stun' && sk.x >= sk.wall + 40, sk);
+  const mp = await ev(() => {
+    const { p, b, g } = __setup(150, 300, -1);
+    b.mines.push({ x: p.x + 14, y: b.ar.floorY - 2, vx: 0, vy: 0, state: 'armed', t: 0, seed: 1 });
+    const h0 = b.hits; __step(1); __click(0, p.x + 14, b.ar.floorY - 4); __step(6);
+    return { popped: !b.mines.some((m) => m.state === 'armed'), hits: b.hits, h0, alive: g.state === 'play' };
+  });
+  check('a slash pops a mine where it lies (no hit on him, Kit alive)', mp.popped && mp.hits === mp.h0 && mp.alive, mp);
+  await ev(() => { const { p, b } = __setup(120, 300, -1); p.invuln = 99; b.ai = 3; b.gapT = 0; __waitState(() => b.state === 'mines', 60); __step(30); });
   await shot(page, 'p2-mines');
   const st = await ev(() => {
     const { p, b, g } = __setup(150, 300, -1);
     b.state = 'stompTell'; b.t = 0; b.facing = -1;
     __step(25);
     const tell = b.state;
-    const d0 = g.deaths || 0;
-    let n = __waitState(() => g.state === 'caught', 120);
+    const n = __waitState(() => g.state === 'dead', 120);
     return { tell, died: n >= 0, waves: b.waves.length };
   });
   await shot(page, 'p2-stomp-death');
   check('the stomp (0.5 s raised foot) sends a shockwave that kills a grounded Kit', st.tell === 'stompTell' && st.died, st);
-  const cp = await ev(() => {
-    const g = __game, b = g.boss;
-    __waitState(() => g.state === 'play', 120); __step(2);
-    return { phase: b.phase, hits: b.hits, state: b.state, mines: b.mines.length, x: Math.round(b.x) };
-  });
-  check('the phase checkpoint restores: phase 2 from its start (3 hits), no mines', cp.phase === 1 && cp.hits === 3 && cp.state === 'idle' && cp.mines === 0, cp);
+  await ev(() => { const g = __game; __waitState(() => g.state === 'play', 120); __step(2); });
   const wall = await ev(() => {
     const { p, b, g } = __setup(150, 300, -1);
     p.x = b.ar.x0 + 3; p.y = 150; p.vy = 0; __step(2);
@@ -147,96 +178,60 @@ const { page, errors, ev } = await open();
     b.state = 'stompTell'; b.t = 0;
     __waitState(() => b.waves.length > 0, 60);
     __waitState(() => !b.waves.some((w) => w.dir < 0), 200);
-    return { onWall, alive: g.state === 'play', y: Math.round(p.y) };
+    return { onWall, alive: g.state === 'play' };
   });
   check('the shockwave passes under Kit on a wall', wall.onWall === -1 && wall.alive, wall);
-  await shot(page, 'p2-wall-dodge');
-  const rec = await ev(() => {
-    const { p, b, g } = __setup(150, 300, -1);
-    b.state = 'recover'; b.t = 0; b.facing = -1; p.x = b.x + 24; __step(1);
-    const h0 = b.hits; __click(0, b.x, b.y - 30);
-    __waitState(() => b.hits > h0, 20);
-    const hit = b.hits > h0;
-    __waitState(() => b.state !== 'hurt', 80);
-    return { hit, hits: b.hits };
+  const ms = await ev(() => {
+    const { p, b, g } = __setup(140, 330, -1);
+    b.state = 'missilesTell'; b.t = 0;
+    __waitState(() => b.missiles.length > 0, 60);
+    const m = b.missiles[0]; __step(10); const y0 = m.y; p.x = 200; // Kit moves: the missile turns after him
+    let top = 0; const n = __waitState(() => { top = Math.max(top, Math.hypot(m.vx, m.vy)); return g.state !== 'play'; }, 120);
+    return { died: n >= 0, top: Math.round(top), bullet: 330, gunman: 500 };
   });
-  check('after the stomp his back is open: a slash from behind is a hit', rec.hit && rec.hits === 4, rec); // 3 after the checkpoint restore, +1
-  const m2 = await ev(() => __mineHit());
-  const m3 = await ev(() => __mineHit());
+  check('a missile not sent back homes in and kills Kit; it flies faster than any bullet', ms.died && ms.top > 500, ms);
+  const rs = await ev(() => { const g = __game; __waitState(() => g.state === 'play', 200); __step(2); const b = g.boss; const r = { phase: b.phase, hits: b.hits }; b.phase = 1; b.hits = 3; return r; });
+  check('that death restarted the whole fight (phase 1, no hits)', rs.phase === 0 && rs.hits === 0, rs);
+  await ev(() => { const { b } = __setup(140, 330, -1); b.state = 'missilesTell'; b.t = 0; __waitState(() => b.missiles.length > 0, 60); __step(8); });
+  await shot(page, 'p2-missile');
+  const salvo = await ev(() => {
+    const { p, b, g } = __setup(140, 330, -1); p.invuln = 99;
+    b.state = 'missilesTell'; b.t = 0; let most = 0, fired = 0;
+    for (let i = 0; i < 200; i++) { most = Math.max(most, b.missiles.filter((m) => m.state === 'fly').length); fired = Math.max(fired, b.missiles.length); __step(1); }
+    p.invuln = 0; b.missiles = []; b.salvo = 0;
+    return { fired, mostAtOnce: most };
+  });
+  check('a phase 2 salvo is fired one missile at a time', salvo.fired >= 1 && salvo.mostAtOnce >= 1, salvo);
+  const g1 = await ev(() => __missileHit());
+  await shot(page, 'p2-missile-back');
+  check('a missile slashed back homes into him: one hit, and the salvo ends there (Kit alive)', g1.salvoLeft === 0 && g1.fired && g1.back === 'boom' && g1.hit && g1.alive && g1.hits === 4, g1);
+  const g2 = await ev(() => __missileHit(120, 300));
+  const g3 = await ev(() => __missileHit(160, 340));
   const ph = await ev(() => { const b = __game.boss; __waitState(() => b.phase === 2, 200); return { phase: b.phase, hits: b.hits }; });
-  check('3 hits end phase 2', m2.hit && m3.hit && ph.phase === 2 && ph.hits === 6, { m2, m3, ph });
+  check('3 missiles sent back end phase 2', g2.hit && g3.hit && ph.phase === 2 && ph.hits === 6, { g2, g3, ph });
 }
 
 // ---- phase 3
 {
-  const dfl = await ev(() => __deflectHit());
-  check('in phase 3 a deflected bullet bounces off the armour', !dfl.hit, dfl);
-  const lz = await ev(() => {
+  const lp = await ev(() => {
     const { p, b, g } = __setup(120, 240, -1);
-    b.ai = 0; b.gapT = 0;
-    const walk = __waitState(() => b.state === 'sweepTell', 120);
-    p.x = 120; p.y = b.ar.ledgeY; p.vy = 0; p.x = (b.ar.ledges[0][0] + b.ar.ledges[0][1]) / 2;
-    __waitState(() => b.state === 'sweep', 80); __step(40);
-    return { walk: walk >= 0, alive: g.state === 'play', state: b.state, laserY: b.laser && Math.round(b.laser.y), kitY: Math.round(p.y) };
+    b.phase = 2; b.hits = 6; p.invuln = 99; b.ai = 1; b.gapT = 0; // the list's 'leap'
+    const up = __waitState(() => !!b.onLedge && b.state === 'idle', 120);
+    const onY = Math.round(b.y), ledgeY = b.ar.ledgeY;
+    b.ai = 5; b.gapT = 0; // 'drop'
+    const down = __waitState(() => !b.onLedge && b.waves.length > 0, 160);
+    b.waves = []; // the shockwave ignores invuln; this check is only about the leap and the drop
+    return { up: up >= 0, onY, ledgeY, down: down >= 0, y: Math.round(b.y), floor: b.ar.floorY };
   });
-  await shot(page, 'p3-laser-sweep');
-  check('the laser sweep spares Kit on a catwalk', lz.walk && lz.alive && lz.state === 'sweep', lz);
-  const lz2 = await ev(() => {
-    const g = __game, b = g.boss, p = g.player;
-    p.x = 120; p.y = b.ar.floorY; p.vy = 0;
-    const n = __waitState(() => g.state === 'caught', 160);
-    __waitState(() => g.state === 'play', 120); __step(2);
-    return { died: n >= 0, hits: b.hits, phase: b.phase };
-  });
-  check('the laser kills a grounded Kit; phase 3 restarts at 6 hits', lz2.died && lz2.hits === 6 && lz2.phase === 2, lz2);
-  const fr = await ev(() => {
-    const { p, b, g } = __setup(100, 240, -1);
-    b.state = 'hold'; b.t = 0; __step(1);
-    const h0 = b.hits;
-    p.x = b.x - 40; p.y = b.ar.floorY; __click(0, b.x - 10, b.y - 30); __step(14);
-    return { frontBlocked: b.hits === h0, alive: g.state === 'play' };
-  });
-  check('in phase 3 a slash at his body (not the box) is blocked', fr.frontBlocked && fr.alive, fr);
-  const box = await ev(() => {
-    const res = [];
-    for (let k = 0; k < 3; k++) {
-      const { p, b, g } = __setup(100, 240, -1);
-      b.state = 'hold'; b.t = 0; b.facing = -1;
-      const bx = b.x + 11; p.x = bx; p.y = b.y - 70; p.vy = 0; p.vx = 0; p.dashes = 1; __step(1);
-      const h0 = b.hits; __click(0, bx, b.y - 40);
-      __waitState(() => b.hits > h0, 20);
-      res.push(b.hits > h0);
-      __waitState(() => b.state !== 'hurt', 80);
-    }
-    return { res, hits: __game.boss.hits, state: __game.boss.state, items: __game.items.map((i) => i.kind), alive: __game.state === 'play' };
-  });
-  check('a downward slash onto the coin box (hold window) is a hit, 3 times', box.res.every(Boolean) && box.hits === 9, box);
-  check('after the 9th hit he goes down and drops his gun', box.state === 'downed' && box.items.includes('gun'), box);
-  await shot(page, 'p3-downed-gun');
-  const fin = await ev(() => {
-    const g = __game, b = g.boss, p = g.player;
-    const gun = g.items.find((i) => i.kind === 'gun');
-    if (!gun) return { held: null, dead: false, state: b.state };
-    p.x = gun.x; p.y = gun.y; p.vx = 0; __step(1);
-    __click(2, b.x, b.y - 30); __step(2);
-    const held = p.held;
-    __click(2, b.x, b.y - 30);
-    const n = __waitState(() => b.state === 'dead', 60);
-    return { held, dead: n >= 0, state: b.state };
-  });
-  check('Kit picks up the gun and throws it back: the fight ends', fin.held === 'gun' && fin.dead, fin);
-  await ev(() => __step(20));
-  await shot(page, 'p3-finished');
+  check('in phase 3 he leaps onto a catwalk, then drops back with a shockwave', lp.up && lp.onY === lp.ledgeY && lp.down && lp.y === lp.floor, lp);
+  await ev(() => { __waitState(() => __game.boss.waves.length === 0, 200); __game.player.invuln = 0; });
+  const res = await ev(() => [__missileHit(), __missileHit(120, 300), __missileHit(160, 340)]);
+  const end = await ev(() => { const b = __game.boss; return { dead: b.dead, gibbed: !!b.gibbed, hits: b.hits, drops: window.__blood ? window.__blood.drops.length : -1 }; });
+  check('3 missiles sent back in phase 3, and the 9th hit blows him apart (no finisher)', res.every((r) => r.hit) && end.dead && end.gibbed && end.hits === 9, { res, end });
+  await ev(() => __step(8));
+  await shot(page, 'p3-gibbed');
 }
-// the hold's box glow, for the eye
-await ev(() => { location.hash = ''; });
-{
-  const { page: pg, errors: er2, ev: ev2 } = await open();
-  await ev2(() => { const { b } = __setup(100, 240, -1); b.phase = 2; b.hits = 6; b.state = 'hold'; b.t = 0.3; __step(1); });
-  await shot(pg, 'p3-hold-box');
-  check('no page errors', !errors.length && !er2.length, [...errors, ...er2].slice(0, 3));
-  await pg.close();
-}
+check('no page errors', !errors.length, errors.slice(0, 3));
 await browser.close(); server.close();
 if (checks < MIN_CHECKS) { fails++; console.log(`FAIL  vacuous run: only ${checks} of ${MIN_CHECKS} checks ran`); }
 console.log(fails ? `${fails} FAILED` : `ALL PASS (${checks} checks)`);

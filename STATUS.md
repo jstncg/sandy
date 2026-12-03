@@ -270,3 +270,30 @@ only) passes.
 - Track wired in (Dec 3, 16:20Z): Justin's mp3 ("Blade X into The Void (Best Part + Perfect)", 1:31, 64 kbps) is at
   music/track.mp3 and ships as dist/music/track.mp3. Measured output RMS: 0.17 at first (drowned the sfx), now 0.097
   with TRACK_VOL 0.55 vs 0.063 for the synth loop. It is someone else's song: fine for his build, swap before any wide share.
+
+## Dec 3 (afternoon): Justin's voice batch (enemies, deaths, sounds, boss, menus)
+- Enemies: gunman aim 0.22 s + 0.1 s lock with a white glint at the muzzle; shotgunner 0.3 s; turret 0.4 s; thugs run
+  150 with a 0.2 s wind-up; sight 320 px ahead, 190 behind, notice 0.07 s; one enemy hit or killed aggroes the rest
+  ("!" pips). Brute: no front opening at all (no guard drop after a swing, a thrown item staggers but his front still
+  blocks): slide under him and cut his back.
+- Kit has 1 HP; zap water, cables, pits and hazards kill. Enemies that touch a hazard die and count as kills.
+- Death: a gory death by cause (cut in two, smashed, zapped, fall), then LEFT CLICK TO RESTART in the middle; the tape
+  rewinds to the start of the zone. No red box, no death text. A death in the boss fight restarts the whole fight.
+- Scene replays play at 2x when a zone is cleared.
+- No hints and no numbers anywhere: score, combo, $, damage, floor numbers, Collector tips all gone.
+- Sounds: sharp shing slash, slice + gore gush on a kill (no ding), louder gunshots, heavy metal clang on a deflect, an
+  impact hit on room clear, sfx bus at 1.35.
+- Sandevistan: fixed bar, top centre (under the boss bar in the fight); kills, lanterns and boss phases no longer
+  refill it; it recharges only after Shift is let go; walking into the next zone keeps what's left.
+- The Collector: phase 1 charge into the wall, dazed, cut his back x3 (deflected bullets bounce off). Phases 2-3:
+  homing missiles, one at a time, 520 px/s (bullets 330-500); a slash sends one back and it homes into him. One hit per
+  opening ever: a missile hit ends the salvo and the rest fizzle. Phase 3 adds catwalk leaps and drop slams, 0.4 s
+  breathers. The 9th hit blows him apart (no finisher). Coins, greed and phase 2-3 door waves removed.
+- End card: THANKS FOR PLAYING, RETURN TO MENU / SECRET BOSS: SOON. Pause (H/Esc): RESUME, RESTART STAGE (floor start),
+  QUIT TO MENU, with controls and settings beside it.
+- Secret boss: Justin asked for a near 1:1 copy of Zero (Katana Zero). Declined (CLAUDE.md: nothing copies an existing
+  game's characters or art). Building an original rival with his mechanics next (his moves, his own time slow with a
+  tiny tell, 5 slashes, bounce apart, "we can continue this another time..", runs off, game ends).
+- Bugs found on the way: two edits put code after a `//` comment on the same line (a pickup brace and the HUD draw
+  calls), which broke the module; caught by `node --check` on a copy. Lesson: never append a comment mid-line before
+  more code; run `node --check` on every edited module before a test run.

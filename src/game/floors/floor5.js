@@ -14,6 +14,6 @@ export const FLOOR = {
       props: [],
     },
     // 5-1 the boss arena; the boss builder owns the geometry. Entry from boss-arena.js (FLOOR_Y 240, left side).
-    { id: '5-1', room: 'boss', boss: true, box: { x0: 0, y0: 0, x1: 480, y1: 272 }, entry: { x: 76, y: 240 }, prompt: 'HE BLOCKS. DEFLECT SHOTS, CUT HIS BACK' },
+    { id: '5-1', room: 'boss', boss: true, box: { x0: 0, y0: 0, x1: 480, y1: 272 }, entry: { x: 76, y: 240 } },
   ],
 };

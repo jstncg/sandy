@@ -2,7 +2,7 @@
 // a front guard, shotgunners (pellets can't be slashed back: roll through), parry thugs with a short bat (a frontal
 // slash bounces off him), and lookout turrets (wall or ceiling camera-guns: laser, one shot, cooldown).
 // One hit kills anyone, Kit included. Enemies patrol, notice Kit ("!") in 0.12 s, then fight. Every attack has a
-// tell (study rec 16): thug wind-up 0.3 s, brute 0.6 s, gunman aim line 0.4 s, shotgunner pump 0.5 s, turret laser
+// tell (study rec 16): thug wind-up 0.2 s, brute 0.6 s, gunman aim line 0.22 s, shotgunner pump 0.3 s, turret laser
 // 0.6 s. A slash kill cuts the body in two (upper half flies, both bleed); other kills knock out whole.
 // All updates take WORLD dt, so time slow slows them down. Deterministic: nothing here uses Math.random.
 import { approach, clamp, sign, rng, hash2, TILE } from '../engine/core.js';
@@ -12,18 +12,18 @@ import { hex, mix, shade } from '../engine/painter.js';
 // ---------------------------------------------------------------------------------------------------------------
 // Tuning
 export const ENEMY_KINDS = {
-  thug: { w: 8, h: 30, walk: 34, run: 130, windup: 0.3, swing: 0.1, recover: 0.24, reach: 20, swingReach: 23, lunge: 70, hop: 250 },
-  gunman: { w: 8, h: 30, walk: 30, run: 95, aim: 0.4, lock: 0.12, cool: 0.85, near: 90, far: 190, range: 260, bullet: 420, hop: 250 },
+  thug: { w: 8, h: 30, walk: 34, run: 150, windup: 0.2, swing: 0.1, recover: 0.16, reach: 28, swingReach: 26, lunge: 150, hop: 250 },
+  gunman: { w: 8, h: 30, walk: 30, run: 95, aim: 0.22, lock: 0.1, cool: 0.5, near: 90, far: 190, range: 260, bullet: 500, hop: 250 },
   brute: { w: 12, h: 38, walk: 24, run: 80, windup: 0.6, swing: 0.14, recover: 0.42, reach: 20, swingReach: 24, lunge: 40, hop: 230, block: true, stagger: 0.6, seeBack: 24 }, // slow and heavy: feels Kit only at his shoulder, so sneaking up behind him works
-  // pump 0.5 s (aim tracks, the last `lock` it holds still), then 5 pellets in a fan. Short range.
-  shotgunner: { w: 8, h: 30, walk: 28, run: 92, aim: 0.5, lock: 0.18, cool: 1.3, near: 36, far: 110, range: 150, bullet: 330, pellets: 5, spread: 0.13, pelletLife: 0.45, hop: 250 },
+  // pump 0.3 s (aim tracks, the last `lock` it holds still), then 5 pellets in a fan. Short range.
+  shotgunner: { w: 8, h: 30, walk: 28, run: 92, aim: 0.3, lock: 0.12, cool: 0.8, near: 36, far: 110, range: 150, bullet: 330, pellets: 5, spread: 0.13, pelletLife: 0.45, hop: 250 },
   // swings like a thug; parries a frontal slash; `guard` = the beat after a parry before he winds up
   parry: { w: 8, h: 30, walk: 34, run: 125, windup: 0.3, swing: 0.1, recover: 0.45, reach: 20, swingReach: 23, lunge: 60, hop: 250, guard: 0.3 },
-  // fixed mount: laser `aim` 0.6 s (tracks, then locks for `lock`), one shot, `cool` 2.0 s
-  turret: { w: 10, h: 8, walk: 0, run: 0, aim: 0.6, lock: 0.15, cool: 2.0, range: 250, bullet: 380, hop: 0 },
+  // fixed mount: laser `aim` 0.4 s (tracks, then locks for `lock`), one shot, `cool` 1.3 s
+  turret: { w: 10, h: 8, walk: 0, run: 0, aim: 0.4, lock: 0.12, cool: 1.3, range: 250, bullet: 380, hop: 0 },
 };
 export const ENEMY_TUNE = {
-  SEE_FRONT: 230, SEE_BACK: 110, SEE_DY: 100, NOTICE: 0.12, LOSE_DIST: 320, LOSE_TIME: 3,
+  SEE_FRONT: 320, SEE_BACK: 190, SEE_DY: 130, NOTICE: 0.07, // sharper eyes (Justin, Dec 3: 'completely clueless' up close) LOSE_DIST: 320, LOSE_TIME: 3,
   GRAVITY: 830, MAX_FALL: 330, ACCEL: 700,
   KO_SPEED: 260, KO_UP: 120, KO_GRAVITY: 700, BULLET_LIFE: 3, THROW_LIFE: 4, THROW_GRAVITY: 300, THROW_STRAIGHT: 0.5, DEFLECT_MULT: 1.6,
   PARRY_PUSH: 30, PARRY_STAGGER: 0.35, // Kit after a parried / blocked slash
@@ -57,10 +57,10 @@ export function resetEnemy(e, force) {
   Object.assign(e, {
     x: e.x0, y: e.y0, w: K.w, h: K.h, vx: 0, vy: 0, facing: e.face0, state: 'patrol', act: null, actT: 0, timer: 0,
     turnT: e.turnEvery, farT: 0, cool: 0, aim: null, aimDir: null, flashT: 0, recoil: 0, hitDone: false,
-    styleTag: null, anim: 0, clock: (e.seed % 1000) / 100, alertT: 0, dead: false, rest: false, rot: 0, spin: 0, koT: 0, drop: null,
+    styleTag: null, anim: 0, clock: (e.seed % 1000) / 100, alertT: 0, dead: false, rest: false, rot: 0, spin: 0, koT: 0, drop: null, splatted: false,
     staggerT: 0, disabled: false, cut: false, upper: null, bleedT: 0, restT: 0, pump: 0, parryT: 0,
   });
-  if (e.kind === 'turret') { placeTurret(e); e.cool = 1.2; } // its first shot waits: Kit gets to see the gun before it fires
+  if (e.kind === 'turret') { placeTurret(e); e.cool = 0.7; } // its first shot waits: Kit gets to see the gun before it fires
 }
 
 export const isAlive = (e) => !e.dead;
@@ -145,6 +145,13 @@ export function updateEnemy(e, p, room, dt, events, time, bullets) {
   if (e.recoil > 0) e.recoil -= dt;
   if (e.kind === 'turret') { updateTurret(e, p, room, dt, events, bullets); return; }
   if (e.dead) { updateRagdoll(e, room, dt, events); return; }
+  // live floors and pits kill enemies too, and that counts as a kill (a thug who jumps into a zap pit can't hold a gate)
+  if (hazardAt(room, e.x, e.y - 2, 0) || hazardAt(room, e.x, e.y - e.h / 2, 0) || e.y > room.h + 8) {
+    e.styleTag = 'ENVIRONMENT';
+    killEnemy(e, -(e.facing || 1) * 0.3, -1, events, { cut: false });
+    events.push({ type: 'enemyZapped', x: e.x, y: e.y - 6, e });
+    return;
+  }
   const K = ENEMY_KINDS[e.kind];
   const dx = p.x - e.x, dy = p.y - e.y, dist = Math.hypot(dx, dy);
   let targetVx = 0;
@@ -174,7 +181,7 @@ export function updateEnemy(e, p, room, dt, events, time, bullets) {
     if (!p.caught) faceKit(e, dx, dt);
     if (e.timer <= 0) {
       e.state = 'fight'; e.farT = 0;
-      e.act = GUN[e.kind] ? 'move' : 'chase'; e.actT = 0; e.cool = 0.15;
+      e.act = GUN[e.kind] ? 'move' : 'chase'; e.actT = 0; e.cool = 0;
     }
   } else if (e.state === 'fight') {
     if (dist > ET.LOSE_DIST) e.farT += dt; else e.farT = 0;
@@ -209,6 +216,20 @@ export function hearNoise(e, x, y, radius) {
   if (e.dead || e.kind === 'turret' || e.state !== 'patrol' || Math.hypot(e.x - x, e.y - y) > radius) return false;
   e.state = 'notice'; e.timer = ET.NOTICE + 0.1; e.facing = sign(x - e.x) || e.facing;
   return true;
+}
+// A body hits the floor: everyone still standing in the fight (same zone on floors, or within `radius`) is put on
+// alert at once, "!" over each head, staggered a little so the room reads as waking up, and they hunt to the end.
+export function aggroAll(enemies, src, p, events, zoneId, radius = 320) {
+  let i = 0;
+  for (const o of enemies) {
+    if (o === src || o.dead || o.kind === 'turret') continue;
+    if (zoneId != null ? o.zone !== zoneId : Math.hypot(o.x - src.x, o.y - src.y) > radius) continue;
+    o.hunt = true;
+    if (o.state !== 'patrol') continue;
+    o.state = 'notice'; o.timer = ET.NOTICE + 0.06 * i++; o.facing = sign(p.x - o.x) || o.facing; o.alertT = 0;
+    if (o.vy === 0) o.vy = -70;
+    if (events) events.push({ type: 'alert', e: o, aggro: true, quiet: i > 1 });
+  }
 }
 // Optional helper: when one enemy calls 'alert', patrolling friends nearby who can see him join in.
 export function alertNearby(enemies, src, room, events, radius = 220) {
@@ -371,7 +392,7 @@ function inFront(e, p) {
 export function slashBlockedBy(e, p) {
   if (!e || e.dead) return null;
   if (e.kind === 'parry') return e.act === 'recover' || e.staggerT > 0 || !inFront(e, p) ? null : 'parry';
-  if (e.kind === 'brute') return e.staggerT > 0 || e.act === 'recover' || !inFront(e, p) ? null : 'block'; // guard down after a swing
+  if (e.kind === 'brute') return !inFront(e, p) ? null : 'block'; // no front opening at all (Justin, Dec 3): slide under him and cut his back
   return null;
 }
 // Kit's slash bounced: shove him PARRY_PUSH px away, stagger him PARRY_STAGGER s (player.js freeze), end the slash.
@@ -397,7 +418,7 @@ export function slashEnemies(enemies, p, hitFn, room, events) {
       knockBack(p, e, room);
       return; // the slash is spent
     }
-    if ((e.kind === 'brute' || e.kind === 'parry') && !(e.staggerT > 0) && e.act !== 'recover' && !inFront(e, p)) e.styleTag = 'BACKSTAB'; // read by main's score
+    if ((e.kind === 'brute' || (e.kind === 'parry' && !(e.staggerT > 0) && e.act !== 'recover')) && !inFront(e, p)) e.styleTag = 'BACKSTAB'; // read by main's score
     killEnemy(e, p.slash.dx, p.slash.dy, events, { cut: e.kind !== 'turret' });
   }
 }
@@ -1472,6 +1493,20 @@ function drawLaser(D, e, sx, sy) {
     }
     // hot dot where it lands
     for (const [ox2, oy2] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { D.px(x1 + ox2, y1 + oy2, ox2 || oy2 ? [255, 60, 70] : [255, 230, 230]); D.aux(x1 + ox2, y1 + oy2, 0, 255); }
+  }
+  // the split-second glint: a white star flares on the muzzle for the last `lock` seconds before any gun fires
+  if (e.act === 'aim' && !e.dead) {
+    const K2 = ENEMY_KINDS[e.kind];
+    if (e.actT <= K2.lock) {
+      const m = muzzle(e), gx = Math.round(m.x + sx - e.x), gy = Math.round(m.y + sy - e.y);
+      const k = 1 - Math.max(0, e.actT) / K2.lock, r = 2 + Math.round(3 * k);
+      D.px(gx, gy, [255, 255, 255]); D.aux(gx, gy, 0, 255);
+      for (let i = 1; i <= r; i++) for (const [ux, uy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const c = i < r ? [255, 250, 220] : [255, 200, 120];
+        D.px(gx + ux * i, gy + uy * i, c, 255 - i * 30); D.aux(gx + ux * i, gy + uy * i, 0, 255 - i * 30);
+      }
+      for (const [ux, uy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { D.px(gx + ux, gy + uy, [255, 240, 200], 200); D.aux(gx + ux, gy + uy, 0, 200); }
+    }
   }
 }
 

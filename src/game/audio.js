@@ -129,6 +129,17 @@ export function createAudio() {
     if (lp) chain(o, filt('lowpass', lp), g, panner(pan), out); else chain(o, g, panner(pan), out);
     o.start(t); o.stop(t + dur + 0.05);
   }
+  // Gore: a wet squelch (low-mid noise with a sweeping band) then a spatter of short splats, like a body opening and
+  // spilling. v scales it; the spatter is random so no two kills sound the same.
+  function gore(t, v, pan) {
+    burst({ t, dur: 0.16, f0: 1300, f1: 260, Q: 2.2, vol: 0.32 * v, pan, attack: 0.004 });
+    burst({ t, dur: 0.1, type: 'lowpass', f0: 900, f1: 300, vol: 0.22 * v, pan, attack: 0.003 });
+    const n = 4 + ((Math.random() * 4) | 0);
+    for (let i = 0; i < n; i++) {
+      const dt = 0.03 + Math.random() * 0.32;
+      burst({ t: t + dt, dur: rnd(0.02, 0.05), f0: rnd(500, 1600), f1: rnd(250, 600), Q: rnd(1.5, 3.5), vol: rnd(0.06, 0.14) * v, pan: pan + rnd(-0.3, 0.3), attack: 0.002 });
+    }
+  }
   // A small bell: inharmonic sine partials, higher ones fade first.
   function bell(f, t, vol, dur = 0.5, pan = 0) {
     tone({ t, f0: f, dur, vol, pan, attack: 0.002 });
@@ -163,7 +174,7 @@ export function createAudio() {
       const cv = ctx.createConvolver(); cv.buffer = ir;
       slowSend = gain(0); chain(slowSend, filt('highpass', 180, 0.7), cv, filt('lowpass', 5200, 0.6), gain(0.9), master);
       world.connect(slowSend);
-      sfx = gain(1); sfx.connect(master); sfx.connect(slowSend);
+      sfx = gain(1.35); sfx.connect(master); sfx.connect(slowSend); // more punch on every effect (Justin, Dec 3); the limiter catches peaks
     }
     if (ctx.createConstantSource) { tapeNode = ctx.createConstantSource(); tapeNode.offset.value = 0; tapeNode.start(); }
     crunch = ctx.createWaveShaper();
@@ -549,8 +560,8 @@ export function createAudio() {
     land() {
       if (!ctx) return;
       const t = now();
-      tone({ t, f0: 110, f1: 45, dur: 0.12, vol: 0.22 });
-      burst({ t, dur: 0.07, type: 'lowpass', f0: 700, vol: 0.12 });
+      burst({ t, dur: 0.06, type: 'bandpass', f0: 1100, Q: 0.9, vol: 0.09 }); // a shoe scuff (Justin: no thumps)
+      burst({ t, dur: 0.05, type: 'lowpass', f0: 500, vol: 0.07 });
     },
     slide() {
       if (!ctx) return;
@@ -565,11 +576,19 @@ export function createAudio() {
       bell(1568, t + 0.02, 0.09, 0.45, -0.1);
       bell(2093, t + 0.09, 0.08, 0.6, 0.1);
     },
-    pickup() {
+    pickup() { // a quick clack and a breath of air (no bells: Justin, Dec 3)
       if (!ctx) return;
       const t = now();
-      [784, 988, 1175, 1568, 1976].forEach((f, i) => bell(f, t + i * 0.065, 0.075, 0.6, (i - 2) * 0.12));
-      for (const f of [392, 494, 587]) tone({ t: t + 0.05, f0: f, dur: 1.1, type: 'triangle', vol: 0.03, attack: 0.08 });
+      burst({ t, dur: 0.03, type: 'bandpass', f0: 2400, Q: 3, vol: 0.12, attack: 0.001 });
+      burst({ t: t + 0.01, dur: 0.12, f0: 900, f1: 3000, Q: 1, vol: 0.06, attack: 0.01 });
+    },
+    // A room cleared: a deep hit and a rising swell (impact, not chimes).
+    clear() {
+      if (!ctx) return;
+      const t = now();
+      tone({ t, f0: 70, f1: 40, dur: 0.5, vol: 0.4, attack: 0.003 });
+      burst({ t, dur: 0.18, type: 'lowpass', f0: 1800, f1: 200, vol: 0.25, out: crunch, attack: 0.001 });
+      burst({ t: t + 0.05, dur: 0.6, f0: 300, f1: 2400, Q: 1.5, vol: 0.06, attack: 0.3 });
     },
     suspicious() {
       if (!ctx) return;
@@ -593,46 +612,61 @@ export function createAudio() {
     },
 
     // ---- combat one-shots ----
-    // Slash: a bright air swish sweeping up, a metallic shing on top, a sizzle tail.
+    // Slash (Justin, Dec 3: "a hard shing, like a sword unsheathing"; no club, no thump): a metal scrape sweeping up,
+    // a ringing blade (inharmonic partials, two of them detuned so they shimmer), and a thin air cut. Nothing low.
     slash() {
       if (!ctx) return;
-      const t = now(), p = rnd(-0.25, 0.25), up = rnd(0.95, 1.12);
-      burst({ t, dur: 0.13, f0: 900 * up, f1: 6500 * up, Q: 1.6, vol: 0.26, pan: p, attack: 0.006 });
-      burst({ t: t + 0.02, dur: 0.16, type: 'highpass', f0: 6000, vol: 0.07, pan: -p, attack: 0.01 });
-      tone({ t, f0: 2900 * up, f1: 1700 * up, dur: 0.12, type: 'triangle', vol: 0.05, pan: p, attack: 0.002 });
-      tone({ t, f0: 4300 * up, f1: 3800 * up, dur: 0.07, vol: 0.025, pan: p });
+      const t = now(), p = rnd(-0.25, 0.25), up = rnd(0.96, 1.08);
+      burst({ t, dur: 0.012, type: 'highpass', f0: 6000, vol: 0.3, pan: p, attack: 0.0005 }); // the edge: a hard tick
+      burst({ t, dur: 0.09, f0: 2200 * up, f1: 7800 * up, Q: 6, vol: 0.28, pan: p, attack: 0.002 }); // the scrape out of the sheath
+      burst({ t: t + 0.01, dur: 0.12, type: 'highpass', f0: 5200, vol: 0.12, pan: -p, attack: 0.004 }); // air
+      const f = 3150 * up;
+      for (const [r, v, d] of [[1, 0.1, 0.42], [1.006, 0.07, 0.42], [1.58, 0.06, 0.3], [2.31, 0.04, 0.2], [3.07, 0.025, 0.12]]) {
+        tone({ t: t + 0.035, f0: f * r, f1: f * r * 0.985, dur: d, vol: v, pan: p, attack: 0.0015 });
+      }
     },
-    // Kill: a meaty, slightly crunched body hit, a low thump, then a small coin jingle.
+    // Kill: a clean slice (a hiss that snaps shut) and then the guts: a wet squelch and a spatter of small splats as
+    // the body opens. No thump, no coin dings.
     kill() {
       if (!ctx) return;
-      const t = now();
-      tone({ t, f0: 130, f1: 38, dur: 0.26, vol: 0.5, attack: 0.002 });
-      tone({ t, f0: 95, f1: 55, dur: 0.11, type: 'square', vol: 0.16, out: crunch, lp: 900 });
-      burst({ t, dur: 0.12, type: 'lowpass', f0: 2200, f1: 350, vol: 0.32, out: crunch, attack: 0.001 });
-      burst({ t, dur: 0.05, type: 'bandpass', f0: 3200, Q: 1.5, vol: 0.12 }); // wet slice
-      burst({ t: t + 0.03, dur: 0.18, f0: 900, f1: 300, Q: 0.8, vol: 0.08 });
-      bell(2349, t + 0.09, 0.05, 0.3, -0.15);
-      bell(3136, t + 0.14, 0.045, 0.4, 0.15);
-      burst({ t: t + 0.09, dur: 0.04, type: 'highpass', f0: 6000, vol: 0.03 });
+      const t = now(), p = rnd(-0.2, 0.2);
+      burst({ t, dur: 0.045, type: 'highpass', f0: 3800, vol: 0.34, pan: p, attack: 0.001 }); // the slice
+      burst({ t, dur: 0.07, f0: 6000, f1: 2600, Q: 3, vol: 0.12, pan: p, attack: 0.001 });
+      gore(t + 0.012, 1, p);
     },
-    // Gunshot: a sharp crack, a body boom and a short tail. A world sound, so it pitches down in time slow.
+    // Gore on its own (bodies landing, a cut half spurting): smaller.
+    splat(v = 0.5) { if (ctx) gore(now(), v, rnd(-0.3, 0.3)); },
+    // Zap: a live floor takes someone. Crackling arcs over a mains buzz.
+    zap() {
+      if (!ctx) return;
+      const t = now();
+      for (let i = 0; i < 7; i++) burst({ t: t + i * rnd(0.018, 0.04), dur: rnd(0.015, 0.035), type: 'highpass', f0: rnd(2500, 5000), vol: rnd(0.08, 0.16), pan: rnd(-0.3, 0.3), attack: 0.001 });
+      tone({ t, f0: 100, dur: 0.32, type: 'sawtooth', vol: 0.07, lp: 2200 });
+      tone({ t, f0: 150, dur: 0.28, type: 'square', vol: 0.04, lp: 1600 });
+    },
+    // Gunshot: loud and hard (Justin: "I should hear them"). A crack, a clipped blast through the crunch bus and a room
+    // tail. A world sound, so it pitches down in time slow.
     gunshot() {
       if (!ctx) return;
       const t = now(), q = tk(), L = 1 / Math.sqrt(q), p = rnd(-0.3, 0.3);
-      burst({ t, dur: 0.05 * L, type: 'highpass', f0: 2500 * q, vol: 0.32, pan: p, attack: 0.001 });
-      burst({ t, dur: 0.22 * L, type: 'lowpass', f0: 1800 * q, f1: 200 * q, vol: 0.3, pan: p, out: crunch, attack: 0.001 });
-      tone({ t, f0: 170 * q, f1: 45 * q, dur: 0.18 * L, vol: 0.34, pan: p });
-      burst({ t: t + 0.04 * L, dur: 0.45 * L, f0: 700 * q, f1: 180 * q, Q: 0.6, vol: 0.05, pan: -p, attack: 0.02 }); // room tail
+      burst({ t, dur: 0.035 * L, type: 'highpass', f0: 3000 * q, vol: 0.55, pan: p, attack: 0.0008 });
+      burst({ t, dur: 0.07 * L, type: 'bandpass', f0: 1400 * q, Q: 0.8, vol: 0.5, pan: p, out: crunch, attack: 0.0008 });
+      burst({ t, dur: 0.28 * L, type: 'lowpass', f0: 2400 * q, f1: 220 * q, vol: 0.42, pan: p, out: crunch, attack: 0.001 });
+      tone({ t, f0: 150 * q, f1: 50 * q, dur: 0.16 * L, vol: 0.3, pan: p });
+      burst({ t: t + 0.03 * L, dur: 0.6 * L, f0: 900 * q, f1: 200 * q, Q: 0.5, vol: 0.09, pan: -p, attack: 0.015 }); // room tail
     },
-    // Deflect: a metallic ping (inharmonic partials) on a hard click, with a rising zing.
+    // Deflect: a bullet hit back off the blade. A hard crack, a heavy clang body and a bright ringing ping on top,
+    // with a short ricochet whine. Loud on purpose: the best moment in the game (Justin, Dec 3: more impact).
     deflect() {
       if (!ctx) return;
-      const t = now(), f = rnd(1650, 1850);
-      burst({ t, dur: 0.03, type: 'highpass', f0: 4000, vol: 0.22, attack: 0.001 });
-      for (const [r, v, d] of [[1, 0.1, 0.55], [2.41, 0.06, 0.35], [3.93, 0.04, 0.22], [5.62, 0.025, 0.12]]) {
-        tone({ t, f0: f * r, dur: d, vol: v, attack: 0.001, pan: rnd(-0.2, 0.2) });
+      const t = now(), f = rnd(2050, 2250), p = rnd(-0.2, 0.2);
+      burst({ t, dur: 0.025, type: 'highpass', f0: 3500, vol: 0.45, pan: p, attack: 0.0007 });
+      burst({ t, dur: 0.12, type: 'bandpass', f0: 900, Q: 1.2, vol: 0.32, pan: p, out: crunch, attack: 0.0008 });
+      tone({ t, f0: 180, f1: 90, dur: 0.12, vol: 0.28, pan: p });
+      for (const [r, v, d] of [[1, 0.16, 0.9], [1.004, 0.1, 0.9], [2.76, 0.08, 0.5], [4.1, 0.05, 0.3], [5.9, 0.03, 0.18]]) {
+        tone({ t, f0: f * r, dur: d, vol: v, attack: 0.0008, pan: p + rnd(-0.1, 0.1) });
       }
-      tone({ t: t + 0.01, f0: 1200, f1: 3800, dur: 0.16, type: 'sawtooth', vol: 0.025, lp: 6000 });
+      tone({ t: t + 0.03, f0: 3400, f1: 1700, dur: 0.22, type: 'sawtooth', vol: 0.03, lp: 7000, pan: -p }); // ricochet whine
     },
     // Time slow in: a deep whoosh falling away, a sub drop, then two heartbeat thumps.
     slowIn() {
@@ -663,11 +697,32 @@ export function createAudio() {
       tone({ t, f0: 110, f1: 30, dur: 0.6, vol: 0.5 });
       burst({ t, dur: 0.35, type: 'lowpass', f0: 3000, f1: 200, vol: 0.4, out: crunch, attack: 0.001 });
       tone({ t: t + 0.02, f0: 320, f1: 55, dur: 0.9, type: 'sawtooth', vol: 0.12, lp: 1300 });
-      [880, 660, 440].forEach((f, i) => tone({ t: t + 0.08 + i * 0.07, f0: f, dur: 0.05, type: 'square', vol: 0.03, lp: 3000 }));
+      gore(t + 0.01, 1.2, 0);
       world.gain.cancelScheduledValues(t);
       world.gain.setTargetAtTime(0.2, t, 0.05);
       world.gain.setTargetAtTime(1, t + 0.9, 0.35);
       setChase(false);
+    },
+    // A missile leaving the tube: a hard pop, then a rising hiss of burning fuel.
+    missile() {
+      if (!ctx) return;
+      const t = now();
+      burst({ t, dur: 0.05, type: 'lowpass', f0: 900, Q: 1, vol: 0.35, attack: 0.001 });
+      burst({ t: t + 0.02, dur: 0.45, f0: 900, f1: 3800, Q: 1.5, vol: 0.16, attack: 0.03 });
+    },
+    // A missile going off: a thick boom with grit on top.
+    boom() {
+      if (!ctx) return;
+      const t = now();
+      tone({ t, f0: 120, f1: 38, dur: 0.35, type: 'sine', vol: 0.5 });
+      burst({ t, dur: 0.3, type: 'lowpass', f0: 1800, f1: 300, Q: 0.8, vol: 0.4, attack: 0.002 });
+    },
+    // Rewind: the tape whirring backward, pitch climbing, for d seconds.
+    rewind(d = 0.5) {
+      if (!ctx) return;
+      const t = now();
+      burst({ t, dur: d, f0: 600, f1: 4200, Q: 4, vol: 0.12, attack: 0.02, out: master });
+      tone({ t, f0: 220, f1: 1300, dur: d, type: 'sawtooth', vol: 0.035, lp: 2500, out: master });
     },
     // Dash: a short burst of air.
     dash() {

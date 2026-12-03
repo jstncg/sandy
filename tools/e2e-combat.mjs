@@ -87,6 +87,14 @@ async function open(q = 'room=m1') {
   check('the meter runs out and time snaps back to full speed while Shift is still held', !r2.on && r2.emptyAfterSteps > 120 && r2.lock && r2.k > 0.9, r2);
   const r3 = await ev(() => { const g = __game; __key('ShiftLeft', false); __step(60 * 5); return { meter: +g.slow.meter.toFixed(2) }; });
   check('the meter refills after letting go', r3.meter > 0.5, r3);
+  const r4 = await ev(async () => { // a kill gives nothing back (Justin, Dec 3: a fixed bar that only recharges after release)
+    const { createEnemy } = await import('/src/game/enemies.js');
+    const g = __game, p = g.player; g.slow.meter = 0.5; __key('ShiftLeft', true); __step(2);
+    const before = g.slow.meter; const e = createEnemy({ kind: 'thug', x: p.x + 18, y: p.y, face: -1 }); g.enemies.push(e);
+    p.slashCD = 0; __click(0, p.x + 40, p.y - 7); __step(8); const after = g.slow.meter; __key('ShiftLeft', false);
+    return { dead: !!e.dead, before: +before.toFixed(3), after: +after.toFixed(3) };
+  });
+  check('a kill does not refill the Sandevistan', r4.dead && r4.after <= r4.before, r4);
   await page.close();
 }
 { // 4. bullets: one kills Kit; a slash sends it back and kills the shooter

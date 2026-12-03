@@ -34,7 +34,7 @@ async function open(zone) {
         if (g.enemies.some((e) => e.zone === zid && e.state !== 'patrol')) __key('KeyD', false);
         const b = g.bullets.find((q) => q.owner === 'enemy');
         if (b && !shooter) shooter = g.enemies.filter((e) => e.zone === zid && !e.dead).sort((a, c) => Math.hypot(a.x - b.x, a.y - b.y) - Math.hypot(c.x - b.x, c.y - b.y))[0];
-        if (b && Math.hypot(b.x - p.x, b.y - (p.y - 8)) < 40) { __key('ShiftLeft', true); __step(1); __click(shooter.x, shooter.y - 14); __step(30); __key('ShiftLeft', false); __step(60); break; }
+        if (b && Math.hypot(b.x - p.x, b.y - (p.y - 8)) < 40) { __key('ShiftLeft', true); __step(1); __click(shooter.x, shooter.y - 14); for (let k = 0; k < 60 && !shooter.dead; k++) __step(1); __key('ShiftLeft', false); break; } // (the rest of the room now wakes up: alive is read the moment he drops)
         __step(1);
       }
       return { secs: +(f / 60).toFixed(2), shooterDead: !!(shooter && shooter.dead), alive: !p.caught, deaths: g.floor.deaths };
@@ -58,7 +58,7 @@ async function open(zone) {
     __key('ShiftLeft', false); __step(1);
     return { seenAimAt: +(seenAim / 60).toFixed(2), deflected, alive: !p.caught && g.state === 'play', deaths: g.floor.deaths };
   });
-  check('2-4: the turret holds its laser at least 1.2 s after a (re)start, before any shot', r.seenAimAt >= 1.2, r);
+  check('2-4: the turret waits about 1 s after a (re)start before it aims (faster guns, Justin Dec 3)', r.seenAimAt >= 0.9, r);
   check('2-4: slow time + a slash when the shot is 40 px away sends it back, Kit alive', r.deflected && r.alive && r.deaths === 0, r);
   await page.screenshot({ path: path.join(out, '2-4-deflect.png') }); await page.close();
 }
@@ -237,14 +237,14 @@ async function open(zone) {
   check('5-1: roll his charge, run him down and cut his back during the stun', r.hit && r.alive && r.stateAtReach === 'stun', r);
   await page.close();
 }
-{ // 5-1: a death costs the Collector back one hit, not the whole phase
+{ // 5-1: a death restarts the whole fight (Justin, Dec 3)
   const { page, ev } = await open('5-1');
   const r = await ev(() => {
-    const g = __game, p = g.player, B = g.boss; __step(30); B.hits = 2; B.waveSent = true; p.graceT = 0; p.invuln = 0;
+    const g = __game, p = g.player, B = g.boss; __step(30); B.hits = 4; B.phase = 1; B.waveSent = true; p.graceT = 0; p.invuln = 0;
     let f = 0; while (f++ < 900 && g.floor.deaths === 0) __step(1);
-    __step(60); return { deaths: g.floor.deaths, hits: B.hits, phase: B.phase };
+    __step(80); return { deaths: g.floor.deaths, hits: g.boss.hits, phase: g.boss.phase, fresh: g.boss !== B };
   });
-  check('5-1: after a death he regains one hit (2 -> 1), not the phase', r.deaths === 1 && r.hits === 1, r);
+  check('5-1: after a death the whole fight restarts (phase 1, 0 hits)', r.deaths === 1 && r.hits === 0 && r.phase === 0 && r.fresh, r);
   await page.close();
 }
 { // 5-1: a roll into the Collector passes through him and leaves Kit at his back
@@ -259,18 +259,19 @@ async function open(zone) {
   check('5-1: rolling into the Collector comes out behind him', r.side1 === -r.side0 && r.alive, r);
   await page.close();
 }
-{ // 5-1: the boss's first volley: slow time near the first shot and slash it back = a hit
+{ // 5-1: the boss's first volley: a shot slashed back at him bounces off (Justin, Dec 3: deflects never hurt him)
   const { page, ev } = await open('5-1');
   const r = await ev(() => {
-    const g = __game, p = g.player, B = g.boss; let f = 0;
-    for (; f < 900 && !p.caught && B.hits === 0; f++) {
+    const g = __game, p = g.player, B = g.boss; let f = 0, deflected = false;
+    for (; f < 600 && !p.caught && !deflected; f++) {
       const b = g.bullets.find((q) => q.owner === 'enemy');
-      if (b && Math.hypot(b.x - p.x, b.y - (p.y - 8)) < 40) { __key('ShiftLeft', true); __step(1); __click(b.x, b.y); __step(1); __key('ShiftLeft', false); }
+      if (b && Math.hypot(b.x - p.x, b.y - (p.y - 8)) < 40) { __key('ShiftLeft', true); __step(1); __click(b.x, b.y); __step(1); __key('ShiftLeft', false); deflected = g.bullets.some((q) => q.owner === 'player'); }
       __step(1);
     }
-    return { secs: +(f / 60).toFixed(2), hits: B.hits, alive: !p.caught, deaths: g.floor.deaths, state: B.state };
+    for (let i = 0; i < 60 && !p.caught; i++) __step(1);
+    return { secs: +(f / 60).toFixed(2), deflected, hits: B.hits };
   });
-  check('5-1: deflecting a volley shot lands a hit on the Collector', r.hits >= 1, r);
+  check('5-1: a volley shot slashed back at him bounces off (no hit)', r.deflected && r.hits === 0, r);
   await page.close();
 }
 if (checks < MIN_CHECKS) { fails++; console.log(`FAIL  vacuous run: ${checks} checks < ${MIN_CHECKS}`); }

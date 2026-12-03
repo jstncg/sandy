@@ -137,7 +137,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(out, name) });
   check('no page errors (parry)', !errors.length, errors.slice(0, 3));
   await page.close();
 }
-{ // 3. brute: blocks from the front; a thrown item staggers him (guard down); then a frontal slash kills
+{ // 3. brute: blocks from the front, always; a thrown item staggers him but his front stays guarded (Justin, Dec 3)
   const { page, errors, ev } = await open();
   const r = await ev(() => {
     const p = __arena(), g = __game;
@@ -152,11 +152,11 @@ const shot = (page, name) => page.screenshot({ path: path.join(out, name) });
     const [e] = __spawn([{ kind: 'brute', x: p.x + 70, y: p.y, face: -1, turnEvery: 0 }]);
     g.bullets.push({ x: p.x + 30, y: p.y - 14, vx: 340, vy: 0, owner: 'player', kind: 'throw', item: 'brick', t: 0 });
     let stag = 0; for (let i = 0; i < 20; i++) { __step(1); stag = Math.max(stag, e.staggerT); }
-    const alive = !e.dead, blocked = E.slashBlockedBy(e, { x: e.x - 15, y: e.y });
-    p.x = e.x - 16; const evs = __slashAt(1, 0);
-    return { alive, stag: +stag.toFixed(2), blockedWhileStaggered: blocked, evs, dead: !!e.dead };
+    const alive = !e.dead;
+    const front = E.slashBlockedBy(e, { x: e.x + e.facing * 15, y: e.y }), back = E.slashBlockedBy(e, { x: e.x - e.facing * 15, y: e.y });
+    return { alive, stag: +stag.toFixed(2), front, back, dead: !!e.dead };
   });
-  check('a thrown item staggers the brute ~0.6 s with his guard down, and a slash then kills', r2.alive && r2.stag >= 0.5 && r2.blockedWhileStaggered === null && r2.dead, r2);
+  check('a thrown item staggers the brute ~0.6 s, his front still blocks, his back is open', r2.alive && r2.stag >= 0.5 && r2.front === 'block' && r2.back === null, r2);
   await ev(() => __step(4));
   await shot(page, '3-brute.png');
   check('no page errors (brute)', !errors.length, errors.slice(0, 3));
@@ -174,7 +174,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(out, name) });
     }
     return { aimedFrames: aimed, firstShot, shots, counts: E.countsForClear(t) };
   });
-  check('turret lasers ~0.6 s, fires one shot, then cools down (1 shot in the next 2 s)', r.aimedFrames >= 30 && r.firstShot >= 30 && r.shots === 1 && r.counts === false, r);
+  check('turret lasers ~0.45 s (Justin, Dec 3: faster shots, a glint before), fires one shot, then cools down (1 shot in the next 2 s)', r.aimedFrames >= 24 && r.firstShot >= 24 && r.shots === 1 && r.counts === false, r);
   await shot(page, '4-turret.png');
   const r2 = await ev(() => {
     const p = __game.player, g = __game, t = g.enemies[0];

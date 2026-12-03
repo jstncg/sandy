@@ -60,20 +60,22 @@ async function open(q) {
     __step(70); // grace over
     const [a] = __zoneEnemies(); a.x += 30; // move things so a reset must put them back
     p.x = a.x - 20; p.y = a.y; let steps = 0;
-    for (let i = 0; i < 300 && g.state !== 'rewind'; i++) __step(1);
-    const died = g.state === 'rewind';
-    while (g.state !== 'play' && steps < 120) { __step(1); steps++; }
+    for (let i = 0; i < 300 && g.state !== 'dead'; i++) __step(1);
+    const died = g.state === 'dead', gore = !!g.kitDeath && g.kitDeath.cause, noMark = !g.deathMark;
+    __step(29); // the body comes apart; the centred prompt is up by now
+    const prompt = g.state === 'dead' && g.deadT > 0.45;
+    while (g.state !== 'play' && steps < 200) { __step(1); steps++; }
     const es = __zoneEnemies();
     return {
       died, steps, ms: Math.round(steps * 1000 / 60), caught: p.caught, at: [p.x, p.y], entry: [z.entry.x, z.entry.y],
       enemies: es.map((e) => [e.x, e.y, e.dead]), defs: z.enemies.map((d) => [d.x, d.y]), deaths: g.floor.deaths, bullets: g.bullets.length,
-      meter: g.slow.meter, grace: +p.graceT.toFixed(2), mark: g.deathMark && { label: g.deathMark.label, t: +g.deathMark.t.toFixed(2), killerFar: Math.hypot(g.deathMark.kx - g.deathMark.x, g.deathMark.ky - g.deathMark.y) },
+      meter: g.slow.meter, grace: +p.graceT.toFixed(2), gore, noMark, prompt,
     };
   });
   await page.screenshot({ path: path.join(out, '1b-death-cause.png') });
-  check('after a death the cause stays on screen: label names the thug, marker on the killer, gone within 0.9 s of the new try', !!r1.mark && r1.mark.label === 'CUT DOWN BY A THUG' && r1.mark.t > 0.5 && r1.mark.t <= 0.9 && r1.mark.killerFar > 4, r1.mark);
+  check('a thug cuts Kit in two (slice gore), no death label or marker, then the centred restart prompt', r1.gore === 'slice' && r1.noMark && r1.prompt, r1);
   check('a thug kills Kit and the zone rewinds', r1.died && r1.deaths === 1, r1);
-  check('death to control under 0.3 s', r1.died && r1.ms < 300 && !r1.caught, { ms: r1.ms });
+  check('restart (auto in test mode) rewinds the tape to control within 1.5 s', r1.died && r1.ms < 1500 && !r1.caught, { ms: r1.ms });
   check('restart puts Kit at the entry and respawns the zone enemies at their def positions', r1.at[0] === r1.entry[0] && r1.at[1] === r1.entry[1]
     && r1.enemies.length === r1.defs.length && r1.enemies.every((e, i) => e[0] === r1.defs[i][0] && e[1] === r1.defs[i][1] && !e[2]) && r1.bullets === 0 && r1.meter === 1 && r1.grace > 0.9, r1);
 
@@ -90,7 +92,7 @@ async function open(q) {
     const killedB = __slashKill(b); __step(2);
     return { killed, afterKill: +afterKill.toFixed(3), afterAct: +afterAct.toFixed(4), on, k: +k.toFixed(2), gateBefore, killedB, gateAfter: __gateTiles(), cleared: g.zone.cleared, pop: g.clearPop > 0 };
   });
-  check('a kill adds 0.2 to the meter', r2.killed && r2.afterKill >= 0.49 && r2.afterKill <= 0.51, r2);
+  check('a kill gives the Sandevistan nothing back (Justin, Dec 3)', r2.killed && r2.afterKill >= 0.29 && r2.afterKill <= 0.31, r2);
   check('slow engages the frame Shift goes down and costs 0.05', r2.on && r2.k <= 0.21 && r2.afterAct > 0.5 - 0.05 - 0.005 && r2.afterAct < 0.5 - 0.05 + 0.0001, r2);
   check('gate SOLID before clear, EMPTY after, with the CLEAR pop', r2.gateBefore.every((t) => t === 1) && r2.killedB && r2.gateAfter.every((t) => t === 0) && r2.cleared && r2.pop, r2);
   await page.evaluate(() => { const p = __game.player; p.x = 470; p.y = 328; __step(20); });
