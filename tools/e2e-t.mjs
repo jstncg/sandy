@@ -168,27 +168,16 @@ await run('t1 tower face: gangway -> slot -> signs -> roof door (exit 2 -> t2)',
     p = await note(S, 'hook S2');
     if (!p.g) return { pass: false, detail: { missed: 'S2' } };
   }
-  // the roof sign hides behind the tower's top corner from under the jade sign: swing right into the tower face,
-  // let go (second click), wall-jump back out and spend the dash the hook gave back straight up, then hook it
-  p = await pump(S, (q) => q.x >= 459 && q.vy < -110, 420); await note(S, 'swung into tower');
-  // jump off the rope up the tower face, kick off the face at the top of that, then the up-dash
-  await S.down('ArrowRight'); await S.tap('Space', 6); await note(S, 'let go');
-  p = await until(S, (q) => q.vy > -40, 40);
-  await S.up('ArrowRight'); await S.down('ArrowLeft'); await S.down('Space'); await S.fast(2); await S.up('ArrowLeft');
-  p = await until(S, (q) => q.vy > -40, 40); await note(S, 'kick apex');
-  await S.down('ArrowUp'); await S.tap('ShiftLeft', 3); await S.up('Space');
-  p = await until(S, (q) => q.vy > -50, 30); await S.up('ArrowUp'); await note(S, 'dash apex');
-  await S.click(gs[2].x + 8, gs[2].y + 9); await S.fast(2);
+  // the roof sign hangs off an arm over the canyon: swing back left on the jade sign, jump off, hook it at the top
+  p = await pump(S, (q) => Math.hypot(gs[2].x - q.x, gs[2].y - (q.y - 10)) < 150 && q.vy < 0, 300);
+  await S.tap('Space', 4);
+  await S.click(gs[2].x + 5, gs[2].y + 6); await S.fast(2);
   p = await note(S, 'hook S1');
   if (!p.g || Math.abs((await S.page.evaluate(() => __game.player.grapple && __game.player.grapple.y)) - gs[2].y) > 2) return { pass: false, detail: { missed: 'S1', at: [p.x, p.y] } };
-  // ride the roof sign over onto the roof
-  await S.down('ArrowRight');
-  p = await until(S, (q) => q.gr || !q.g || (q.x >= 460 && Math.abs(q.vx) < 30 && q.y > 80), 240);
-  if (p.g && !p.gr) { // hanging just under the roof lip: let go with a jump and dash up over it (the hook gave the dash back)
-    await S.react(); await S.tap('Space', 4); await S.down('ArrowUp'); await S.tap('ShiftLeft', 3); await S.up('ArrowUp');
-    p = await until(S, (q) => q.gr, 120);
-  }
-  p = await note(S, 'roof');
+  // one swing up into the tower's top corner, then jump off the rope over the lip onto the roof
+  p = await pump(S, (q) => q.x >= 457 && q.vy < -140, 420); await note(S, 'swing up');
+  await S.down('ArrowRight'); await S.tap('Space', 4);
+  p = await until(S, (q) => q.gr, 120); p = await note(S, 'roof');
   // along the roof and in at the stair hut door (exit 2)
   p = await until(S, (q) => q.room !== 't1', 400); await S.up('ArrowRight');
   p = await note(S, 'after exit');
@@ -281,7 +270,13 @@ await run('t4 chute escape: wires -> shutter -> slabs -> street (exit 2 -> end)'
   const drop = async (key, x, label) => { const p = await sneakPast(S, x, 600); await until(S, (q) => q.gr, 200); return note(S, label); };
   let p = await until(S, (q) => q.gr, 120); await note(S, 'arrive'); await S.react();
   // slab 1: east past the guard, over the wires (x 320-448)
-  p = await sneakPast(S, 220); p = await dashJump('ArrowRight', 262, 'over wires 1');
+  // the plain way over the first wires: jump at them, hook the plate above, swing across, let go
+  p = await sneakPast(S, 250);
+  const hk = await S.page.evaluate(() => __game.room.grapplePoints[0]);
+  await S.down('ArrowRight'); await until(S, (q) => q.x >= 300, 200); await S.down('Space'); await S.fast(8);
+  await S.click(hk.x + 6, hk.y + 6); await S.up('Space'); await S.fast(2); await note(S, 'hook over wires 1');
+  await until(S, (q) => q.x > hk.x + 20 && q.vy < 0, 160); await S.tap('Space', 4);
+  p = await until(S, (q) => q.gr, 120); await S.up('ArrowRight'); p = await note(S, 'over wires 1');
   if (p.x < 452 || p.y !== 336) return { pass: false, detail: { stuck: 'wires 1', at: [p.x, p.y] } };
   p = await drop('ArrowRight', 720, 'slab 2'); await S.react();
   // slab 2: west over the wires (x 400-488)

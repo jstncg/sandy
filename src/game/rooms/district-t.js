@@ -687,12 +687,18 @@ function dressT1(room) {
   for (let y = 44; y < ROOF; y++) for (let x = 690; x < 712; x++) { play.px(x, y, mix(hex('#3a5a40'), hex('#18221a'), (y - 44) / 40)); play.aux(x, y, 0, 40); }
   exitSign(play, 690, 32);
   lights.push({ x: 704, y: 50, radius: 70, ...rgb(LIGHT.green, 0.8), haze: 0.5 });
-  // S1 hangs from a sign mast on the roof
-  const g1 = room.grapplePoints[0];
-  for (const g of room.grapplePoints) { if (g.y < g1.y) Object.assign(g1, g); }
-  play.rect(g1.x + 9, g1.y - 20, 2, ROOF - g1.y + 20, P.steelD); play.rect(g1.x + 9, g1.y - 20, 1, ROOF - g1.y + 20, P.steel);
-  play.line(g1.x + 10, g1.y + 30, g1.x + 30, ROOF, P.steelD);
-
+  // S1 (softened for a first run): moved off the far side of the roof to an outrigger arm the tower holds out over
+  // the canyon, so it is in reach from the jade sign's back-swing and its swing carries Kit up over the roof lip
+  const g1 = room.grapplePoints.reduce((a, g) => (g.y < a.y ? g : a));
+  g1.x = 392; g1.y = 60;
+  const BEAM = g1.y - 20;
+  play.rect(g1.x - 8, BEAM, TOWER + 14 - (g1.x - 8), 3, P.steel); play.rect(g1.x - 8, BEAM, TOWER + 14 - (g1.x - 8), 1, P.steelL);
+  for (let x = g1.x - 8; x < TOWER + 6; x++) play.aux(x, BEAM, 0, 70); // wet top edge catches the sign's glow
+  for (let x = g1.x - 6; x < TOWER + 12; x += 8) play.line(x, BEAM + 3, x + 4, BEAM + 7, P.steelD); // lattice under the arm
+  play.rect(g1.x - 8, BEAM + 7, TOWER + 14 - (g1.x - 8), 1, P.steelD);
+  play.rect(TOWER + 10, BEAM - 6, 3, ROOF - BEAM + 6, P.steelD); play.rect(TOWER + 10, BEAM - 6, 1, ROOF - BEAM + 6, P.steel); // post on the roof
+  play.line(TOWER + 10, BEAM - 6, g1.x + 20, BEAM, P.cable); // stay cable
+  play.line(g1.x - 4, BEAM + 3, g1.x - 4, g1.y - 16, P.steelD); play.line(g1.x + 4, BEAM + 3, g1.x + 4, g1.y - 16, P.steelD); // hangers
   // the grapple signs: S1 red on the roof mast, S2 jade off a bracket on the tower, S3 red hung on the canyon cable
   const signs = room.grapplePoints.slice().sort((a, b) => a.y - b.y);
   signs.forEach((g, i) => {
@@ -1167,6 +1173,22 @@ function dressT4(room) {
   for (let k = 0; k < 3; k++) washer(play, 420 + k * 34, 336);
   linenShelf(play, 500, 1056); linenShelf(play, 40, 720); boiler(play, 640, 528);
   for (const [x, y] of [[300, 400], [100, 780], [480, 980]]) meterBox(play, x, y, 3);
+  // a hook over the first live wires (added for an easy first run): an overhead laundry conveyor rail with a red
+  // hook plate hanging off its carriage. Jump at the wires, hook, swing over, let go.
+  {
+    const g = { x: 384, y: 210, w: 18, h: 18 }; room.grapplePoints.push(g);
+    const RAIL = 150;
+    for (const rx of [232, 360, 520]) play.line(rx, 8, rx, RAIL, P.steelD); // rods up to the slab above
+    play.rect(220, RAIL, 330, 4, P.steel); play.rect(220, RAIL, 330, 1, P.steelL);
+    for (let x = 300; x < 470; x++) play.aux(x, RAIL + 3, 0, 60); // underside lit red by the plate
+    for (let x = 226; x < 548; x += 10) play.px(x, RAIL + 2, P.steel);
+    play.rect(g.x - 6, RAIL + 4, 13, 5, hex('#2a2628')); play.px(g.x - 4, RAIL + 6, P.steelL); play.px(g.x + 4, RAIL + 6, P.steelL); // carriage
+    play.line(g.x, RAIL + 9, g.x, g.y - 10, P.steel); play.line(g.x + 1, RAIL + 9, g.x + 1, g.y - 10, P.steelL);
+    play.rect(g.x - 9, g.y - 9, 19, 19, hex('#16141a')); play.rect(g.x - 9, g.y - 9, 19, 1, P.steelL);
+    for (let j = -7; j <= 7; j++) for (let i = -7; i <= 7; i++) { const edge = Math.abs(i) === 7 || Math.abs(j) === 7; play.px(g.x + i, g.y + j, edge ? shade(P.redGlow, 1.6) : shade(P.redGlow, 0.85 + 0.2 * bayer(i, j))); play.aux(g.x + i, g.y + j, 0, edge ? 150 : 70); }
+    hanzi((qx, qy) => { play.px(qx, qy, P.redTube); play.aux(qx, qy, 0, 255); }, g.x - 3, g.y - 3, g.x + 7);
+    lights.push({ x: g.x, y: g.y, radius: 110, ...rgb(LIGHT.red, 0.9), haze: 0.8 });
+  }
   // the fallen shutter (solid): slats, rust, a bent bottom lip with warning paint; guide rails up to the ceiling
   for (const gx of [236, 330]) for (let y = 544; y < 712; y++) { play.px(gx, y, P.steelL); play.px(gx + 1, y, P.steelD); }
   // exit at the bottom: the street door is below the floor gap, cool light comes up through it

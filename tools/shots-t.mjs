@@ -13,7 +13,7 @@ const base = `http://localhost:${server.address().port}/`;
 
 // [name, kit x, kit y]  (room px). Kit is held in place; the camera follows him as in play.
 export const SPOTS = {
-  t1: [['1-roof', 600, 80], ['2-signs', 330, 330], ['3-slot', 440, 640], ['4-base', 260, 1056]],
+  t1: [['1-roof', 470, 80], ['2-signs', 330, 330], ['3-slot', 440, 640], ['4-base', 260, 1056]],
   t2: [['1-floor1', 200, 632], ['2-floor2', 600, 488], ['3-floor4', 300, 200], ['4-shaft', 830, 104]],
   t3: [['1-entry', 160, 248], ['2-tables', 420, 224], ['3-balcony', 820, 152], ['4-safe', 1050, 96]],
   t4: [['1-top', 120, 336], ['2-slab2', 500, 528], ['3-shutter', 200, 720], ['4-street', 500, 1056]],
