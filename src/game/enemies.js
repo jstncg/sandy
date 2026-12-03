@@ -229,7 +229,7 @@ function fightGunman(e, p, room, dt, events, bullets, K, dx, dy, dist) {
     const m = muzzle(e);
     e.aim = raycast(room, m.x, m.y, e.aimDir.x, e.aimDir.y);
     if (e.actT <= 0) {
-      if (bullets) bullets.push({ x: m.x, y: m.y, vx: e.aimDir.x * K.bullet, vy: e.aimDir.y * K.bullet, owner: 'enemy', t: 0, kind: 'bullet', px: m.x, py: m.y });
+      if (bullets) bullets.push({ x: m.x, y: m.y, vx: e.aimDir.x * K.bullet, vy: e.aimDir.y * K.bullet, owner: 'enemy', from: e, t: 0, kind: 'bullet', px: m.x, py: m.y });
       events.push({ type: 'shoot', x: m.x, y: m.y, e });
       e.act = 'move'; e.cool = K.cool; e.flashT = 0.09; e.recoil = 0.16; e.aim = null;
     }
