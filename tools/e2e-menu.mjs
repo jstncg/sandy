@@ -1,6 +1,6 @@
 // Main menu checks (Justin, Dec 3): Continue / New Game / Level Select (only stages you can reach) / Settings / Controls,
 // Esc backs out of a page and never opens the pause overlay on the title, Quit to Menu lands here with Continue on,
-// the secret fight shows up once the ending was seen. Step-driven (?test&saves), real DOM keys. Usage: node tools/e2e-menu.mjs [outDir]
+// every stage, the sewers (floor 6) included, is open. Step-driven (?test&saves), real DOM keys. Usage: node tools/e2e-menu.mjs [outDir]
 import { createRequire } from 'node:module';
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
 const { chromium } = createRequire(import.meta.url)(process.env.PW || 'playwright');
@@ -40,7 +40,7 @@ check('Esc on the title does not open the pause overlay', !m.paused && m.page ==
 await page.evaluate(() => { __press('ArrowDown'); __press('Enter'); });
 m = await page.evaluate(() => __menu()); it = await items();
 const floors = it.filter((i) => i.id === 'floor');
-check('Level Select: every stage and the secret fight are open on a fresh save', m.page === 'levels' && floors.length >= 5 && floors.every((f) => !f.off && f.s !== '???') && it.some((i) => i.id === 'secret' && !i.off), { page: m.page, it: it.map((i) => i.s + (i.off ? '(off)' : '')) });
+check('Level Select: every stage, the sewers included, is open on a fresh save', m.page === 'levels' && floors.length >= 6 && floors.every((f) => !f.off && f.s !== '???') && !it.some((i) => i.id === 'secret'), { page: m.page, it: it.map((i) => i.s + (i.off ? '(off)' : '')) });
 await page.evaluate(() => __press('Escape'));
 m = await page.evaluate(() => __menu());
 check('Esc backs out to the main menu', m.page === 'main' && !m.paused, m);
@@ -68,11 +68,11 @@ await load({ 'small-change-progress': JSON.stringify({ beaten: [1, 2], endSeen: 
 await page.evaluate(() => { __game.menu.sel = 2; __press('Enter'); });
 it = await items();
 const fl = it.filter((i) => i.id === 'floor');
-check('Level Select still opens everything on a later save', fl.every((f) => !f.off) && it.some((i) => i.id === 'secret'), it.map((i) => i.s + (i.off ? '(off)' : '')));
+check('Level Select still opens everything on a later save', fl.length >= 6 && fl.every((f) => !f.off), it.map((i) => i.s + (i.off ? '(off)' : '')));
 await page.screenshot({ path: path.join(out, 'menu-levels.png') });
-await page.evaluate(() => { const g = __game; g.menu.sel = __menuItems().findIndex((i) => i.id === 'secret'); __press('Enter'); __step(5); });
+await page.evaluate(() => { const g = __game; g.menu.sel = __menuItems().findIndex((i) => i.id === 'floor' && /SEWER/.test(i.s)); __press('Enter'); __step(5); });
 const sec = await page.evaluate(() => ({ state: __game.state, ronin: !!__game.ronin, boss: !!__game.boss, n: __game.floor.n }));
-check('THE RONIN starts the secret fight', sec.state === 'play' && sec.ronin && !sec.boss && sec.n === 99, sec);
+check('THE SEWERS starts the Ronin fight', sec.state === 'play' && sec.ronin && !sec.boss && sec.n === 6, sec);
 await load({ 'small-change-floor': '3' });
 await page.evaluate(() => { __game.menu.sel = 0; __press('Enter'); __step(5); });
 const cont = await page.evaluate(() => ({ state: __game.state, n: __game.floor.n }));

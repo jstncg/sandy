@@ -327,3 +327,36 @@ only) passes.
 - Bugs found on the way: two edits put code after a `//` comment on the same line (a pickup brace and the HUD draw
   calls), which broke the module; caught by `node --check` on a copy. Lesson: never append a comment mid-line before
   more code; run `node --check` on every edited module before a test run.
+
+## Dec 3 (~19:15-20:30Z): the Ronin rebuild and the sewers (Justin's voice message, 2:09 PM Toronto)
+- Kit's slash lunge is gone entirely: a slash never moves Kit (e2e-combat checks it). Levels already pass check-floors
+  on plain jumps.
+- New floor 6, THE SEWERS (src/game/rooms/sewer.js, floors/floor6.js): after the Collector, Kit drops into a dark
+  vaulted sewer (sodium cage lamps, a cold beam down the manhole, a green-lit channel, catwalks at 40 px steps, a solid
+  shelf on each wall). Level Select lists it as a normal stage; the old SECRET BOSS entry is gone.
+- The Ronin (src/game/ronin.js, rewritten): never parks. He keeps a shifting gap, routes up to Kit's perch step by step
+  (arena.perches), wall-kicks, drops through catwalks, and attacks with the slash lunge Kit lost: plain lunges, hop
+  into an air cut, vault over Kit and cut back down, roll through Kit, hop back. He reads Kit's swings: every third one
+  he rolls through Kit, the rest he blocks. Kit can't hurt him in normal time.
+- His Sandevistan: 0.24 s tell (eyes and a ring, in his own time), then the world runs at 0.1x. If Kit's Sandevistan is
+  off, Kit crawls too and gets cut down. If it's on, both run in real time; Kit parries the strike (slash at the glint)
+  or rolls through it, which opens him for exactly one cut (0.5 s); the cut throws them apart and snaps Kit's slow off.
+  5 cuts: they part, his line, he leaves up the manhole, the game ends. A death restarts the fight.
+- Art stays our own design (kasa hat, long coat, Justin's palette); the ponytail / open kimono from his sheets is Zero's
+  look and is declined per CLAUDE.md.
+- Tests: tools/e2e-ronin.mjs rewritten (16 checks); e2e-combat lunge checks now assert no lunge; e2e-menu expects
+  floors 1-6 and no secret entry; e2e-solve roll-then-cut bots cut out of the roll or step in (no lunge).
+- Bug found: Kit's Sandevistan slowed the Ronin's tell 5x (the tell ran on world time). The tell now runs on his time.
+- Justin's follow-ups (2:38-2:43 PM): timing much tighter. Kit's Sandevistan must go ON within the window after the
+  tell starts (0.45 s for the first, then 0.38, 0.33, 0.30, 0.30: never below reaction time plus input lag; holding it from before doesn't count). Miss it and
+  Kit never sees him move: he blinks through Kit (afterimage line) and Kit dies at ~0.3 s. His Sandevistans come on a
+  fixed pattern of 4-6.5 s gaps, not a countable beat. Wind-ups tighter (lunge 0.14 s, Sandevistan strike 0.13 s).
+  New moves: air dashes (up to 2 chained, then a cut), a leap into dashes, a slide under Kit into a pop-up cut, and a
+  real parry of Kit's swing (Kit staggers 0.15 s, he counter-cuts after 0.2 s). Kit's meter refills in 5.5 s in this
+  fight (7 elsewhere): a duel costs about a third of the bar.
+- Opening after a dodge is 0.75 s (Kit has to turn and run back); after a parry 0.5 s (he's right there).
+- CRASH FIX (Justin, 2:53 PM: "the level just crashes when the level ends"): since dd5a5e5 every stage end threw
+  `Cannot read properties of null (reading 'def')`. nextZone() on the last zone starts the stage replay, which sets
+  game.zone = null, and the very next line read game.zone.def. No test saw it because ?test runs turn stage replays
+  off. New gate: tools/e2e-stages.mjs clears all 5 stages on the BUILT bundle with replays on and checks the next
+  stage (and the sewers after 5) starts. Lesson: any flow that ?test switches off needs one test that switches it on.

@@ -1,4 +1,4 @@
-// Combat checks (Katana Zero controls): slash kills, air lunge, time slow meter, deflect, throw, roll, bullets kill.
+// Combat checks (Katana Zero controls): slash kills, no slash lunge, time slow meter, deflect, throw, roll, bullets kill.
 // Step-driven (?test), real DOM key and mouse events. Usage: PW=... node tools/e2e-combat.mjs <outDir>
 import { createRequire } from 'node:module';
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
@@ -61,27 +61,24 @@ async function open(q = 'room=m1') {
   check('no page errors', !errors.length, errors.slice(0, 3));
   await page.close();
 }
-{ // 2. air lunge: jump, slash straight up gives a big boost once
+{ // 2. no slash lunge (Justin, Dec 3: removed from Kit, given to the Ronin): a slash never moves Kit
   const { page, ev } = await open();
-  const r = await ev(() => {
-    const p = __arena();
-    __key('KeyW', true); __step(6); // Up held toward the aim: the lunge is asked for (Justin, Dec 3)
-    const y0 = p.y; __click(0, p.x, p.y - 200); let minVy = 0; for (let i = 0; i < 12; i++) { __step(1); minVy = Math.min(minVy, p.vy); }
-    __key('KeyW', false);
-    const rise1 = y0 - p.y;
-    return { minVy: Math.round(minVy), rise1: Math.round(rise1) };
+  const r = await ev(() => { // in the air with Up held, slashing straight up: no boost
+    const p = __arena(); __key('Space', true); __step(2); __key('Space', false); __step(6);
+    __key('KeyW', true); const vy0 = p.vy; __click(0, p.x, p.y - 200); let minVy = 0; for (let i = 0; i < 12; i++) { __step(1); minVy = Math.min(minVy, p.vy); } __key('KeyW', false);
+    return { vy0: Math.round(vy0), minVy: Math.round(minVy) };
   });
-  check('a slash in the air lunges toward the cursor (air dash)', r.minVy < -220, r);
-  const r3 = await ev(() => { // a plain click on the ground (no direction held) slashes in place
+  check('a slash in the air never boosts Kit (no air dash)', r.minVy >= r.vy0 - 5, r);
+  const r3 = await ev(() => { // a plain click on the ground slashes in place
     const p = __arena(); __step(20); p.vx = 0; const x0 = p.x; __click(0, p.x + 80, p.y - 8); __step(15);
-    return { moved: Math.round(Math.abs(p.x - x0)), dashed: p.dashes === 0 };
-  });
-  check('a plain click slashes in place (no lunge without a held direction)', r3.moved <= 8 && !r3.dashed, r3);
-  const r4 = await ev(() => { // holding toward the aim lunges
-    const p = __arena(); __step(20); p.vx = 0; const x0 = p.x; __key('KeyD', true); __click(0, p.x + 80, p.y - 8); __step(8); __key('KeyD', false);
     return { moved: Math.round(Math.abs(p.x - x0)) };
   });
-  check('holding toward the aim lunges', r4.moved >= 14, r4);
+  check('a plain click slashes in place', r3.moved <= 8, r3);
+  const r4 = await ev(() => { // holding toward the aim: no faster than a run
+    const p = __arena(); __step(20); p.vx = 0; const x0 = p.x; __key('KeyD', true); __click(0, p.x + 80, p.y - 8); let maxVx = 0; for (let i = 0; i < 8; i++) { __step(1); maxVx = Math.max(maxVx, Math.abs(p.vx)); } __key('KeyD', false);
+    return { moved: Math.round(Math.abs(p.x - x0)), maxVx: Math.round(maxVx) };
+  });
+  check('holding toward the aim while slashing never moves Kit faster than a run', r4.maxVx <= 130, r4);
   await page.close();
 }
 { // 3. time slow: Shift slows the world, drains the meter, snaps back when empty

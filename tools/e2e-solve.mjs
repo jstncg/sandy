@@ -116,11 +116,14 @@ async function open(zone) {
       for (; f < 600 && !p.caught && !e.dead; f++) {
         if (rolled < 0 && Math.abs(e.x - p.x) < 90) __key('KeyD', false);
         if (rolled < 0 && e.act === 'aim' && e.actT < lead) { __key('KeyD', true); __key('KeyS', true); __step(1); __key('KeyS', false); __key('KeyD', false); rolled = f; continue; }
-        if (rolled >= 0 && slashed < 0 && !(p.roll > 0)) { slashed = f; const tk = e.x < p.x ? 'KeyA' : 'KeyD'; __key(tk, true); __click(e.x, e.y - 12); __step(1); __key(tk, false); } // turn and hold toward him: the lunge is opt-in (Dec 3)
-        if (slashed >= 0 && f > slashed + 20) break;
+        if (rolled >= 0 && (!(p.roll > 0) || Math.sign(e.x - p.x) !== p.rollDir)) { // no slash lunge (Dec 3): once past him, cut out of the roll or step back in
+          const d = e.x - p.x, tk = d < 0 ? 'KeyA' : 'KeyD', ok = d < 0 ? 'KeyD' : 'KeyA'; __key(ok, false); __key(tk, Math.abs(d) > 20);
+          if (Math.abs(d) < 28 && !p.slash && p.slashCD <= 0 && (e.kind !== 'parry' || e.act === 'recover')) { if (slashed < 0) slashed = f; __click(e.x, e.y - 12); }
+        }
+        if (rolled >= 0 && f > rolled + 70) break;
         __step(1);
       }
-      __key('KeyD', false);
+      __key('KeyD', false); __key('KeyA', false);
       return { lead, dead: e.dead, alive: !p.caught };
     }, lead);
     check(`3-6: roll through the shotgun spread (${lead} s before the blast) and cut the shotgunner`, r.dead && r.alive, r);
@@ -136,8 +139,11 @@ async function open(zone) {
       for (; f < 600 && !p.caught && !e.dead; f++) {
         if (rolled < 0 && Math.abs(e.x - p.x) < 34) __key('KeyD', false);
         if (rolled < 0 && e.act === 'windup' && e.actT < lead) { __key('KeyD', true); __key('KeyS', true); __step(1); __key('KeyS', false); __key('KeyD', false); rolled = f; continue; }
-        if (rolled >= 0 && slashed < 0 && !(p.roll > 0)) { slashed = f; const tk = e.x < p.x ? 'KeyA' : 'KeyD'; __key(tk, true); __click(e.x, e.y - 12); __step(1); __key(tk, false); } // turn and hold toward him: the lunge is opt-in (Dec 3)
-        if (slashed >= 0 && f > slashed + 20) break;
+        if (rolled >= 0 && (!(p.roll > 0) || Math.sign(e.x - p.x) !== p.rollDir)) { // no slash lunge (Dec 3): once past him, cut out of the roll or step back in
+          const d = e.x - p.x, tk = d < 0 ? 'KeyA' : 'KeyD', ok = d < 0 ? 'KeyD' : 'KeyA'; __key(ok, false); __key(tk, Math.abs(d) > 20);
+          if (Math.abs(d) < 28 && !p.slash && p.slashCD <= 0 && (e.kind !== 'parry' || e.act === 'recover')) { if (slashed < 0) slashed = f; __click(e.x, e.y - 12); }
+        }
+        if (rolled >= 0 && f > rolled + 70) break;
         __step(1);
       }
       __key('KeyD', false);
@@ -156,8 +162,11 @@ async function open(zone) {
       p.x = e.x - 30; p.y = e.y; __step(2); e.state = 'fight'; e.act = 'chase';
       for (; f < 600 && !p.caught && !e.dead; f++) {
         if (rolled < 0 && e.act === 'windup' && e.actT < lead) { __key('KeyD', true); __key('KeyS', true); __step(1); __key('KeyS', false); __key('KeyD', false); rolled = f; continue; }
-        if (rolled >= 0 && slashed < 0 && !(p.roll > 0)) { slashed = f; const tk = e.x < p.x ? 'KeyA' : 'KeyD'; __key(tk, true); __click(e.x, e.y - 14); __step(1); __key(tk, false); } // turn and hold toward him: the lunge is opt-in (Dec 3)
-        if (slashed >= 0 && f > slashed + 20) break;
+        if (rolled >= 0 && (!(p.roll > 0) || Math.sign(e.x - p.x) !== p.rollDir)) { // no slash lunge (Dec 3): once past him, cut out of the roll or step back in
+          const d = e.x - p.x, tk = d < 0 ? 'KeyA' : 'KeyD', ok = d < 0 ? 'KeyD' : 'KeyA'; __key(ok, false); __key(tk, Math.abs(d) > 20);
+          if (Math.abs(d) < 28 && !p.slash && p.slashCD <= 0 && (e.kind !== 'parry' || e.act === 'recover')) { if (slashed < 0) slashed = f; __click(e.x, e.y - 14); }
+        }
+        if (rolled >= 0 && f > rolled + 70) break;
         __step(1);
       }
       return { lead, dead: e.dead, alive: !p.caught, rolled, slashed };

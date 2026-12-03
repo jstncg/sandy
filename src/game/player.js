@@ -1,6 +1,5 @@
 // Kit: controller (game-feel numbers in tuning.js) and a procedural pixel rig drawn every frame.
-// Katana Zero style controls: slash toward the aim (with a direction held toward the aim, the first slash of each airtime is a strong lunge, the air
-// mobility), dodge roll on S/Down, wall slide + wall jump, walk on Ctrl, fast fall on Down in the air.
+// Katana Zero style controls: slash toward the aim (no lunge: a slash never moves Kit, Justin Dec 3), dodge roll on S/Down, wall slide + wall jump, walk on Ctrl, fast fall on Down in the air.
 // While time is slowed (p.slowmo, set by main) and during a lunge, Kit leaves Sandevistan afterimages.
 import { T } from './tuning.js';
 import { approach, clamp, sign, TILE } from '../engine/core.js';
@@ -83,34 +82,14 @@ function startSlash(p, input, room, cam, events) {
   p.slashCD = T.SLASH_COOLDOWN;
   if (Math.abs(a.x) > 0.15) p.facing = sign(a.x);
   if (p.grounded) p.airSwings = 0;
-  const launch = p.grounded ? a.y < -T.SLASH_LAUNCH_DY : true;
-  // Justin, Dec 3: a slash only lunges when you ask for it, by holding a direction toward the aim (or Up when aiming up).
-  // A plain click slashes in place, so a swing near a ledge, a hazard or a boss never drags Kit along.
-  const held = (input.right() ? 1 : 0) - (input.left() ? 1 : 0);
-  const intent = (held !== 0 && Math.abs(a.x) > 0.15 && sign(held) === sign(a.x)) || (input.up() && a.y < -T.SLASH_LAUNCH_DY);
-  let boost = false;
-  if (launch && intent && p.dashes > 0 && p.dashT <= 0) {
-    if (p.grounded) dust(p, 6, 0, 1.2);
-    // the strong lunge: velocity held for LUNGE_TIME, gravity off, invulnerable, a tiny hit-freeze first
-    boost = true; p.dashes = 0;
-    p.vx = a.x * T.SLASH_BOOST; p.vy = a.y * T.SLASH_BOOST;
-    p.dashT = T.LUNGE_TIME; p.dashDir = { x: a.x, y: a.y }; p.freeze = T.LUNGE_FREEZE;
-    p.invuln = Math.max(p.invuln, T.LUNGE_FREEZE + T.LUNGE_INVULN);
-    p.jumping = false; p.fling = 0; p.wallLock = 0;
-  } else if (p.grounded) {
-    dust(p, 6, -(Math.abs(a.x) > 0.15 ? sign(a.x) : p.facing));
-    const hx = Math.abs(a.x) > 0.15 ? sign(a.x) : p.facing;
-    p.vx = intent ? hx * T.SLASH_GROUND_LUNGE * Math.max(0.5, Math.abs(a.x)) + p.vx * 0.35 : p.vx * 0.35 + hx * 25; // in place: a small step
-  } else if (p.dashT <= 0) {
-    // later air slashes (and any air slash without a held direction): a push along the aim that shrinks with each swing (Katana Zero: you can't fly forever).
-    // Aimed up, it gives a little lift, so a swing at the top of a jump can still reach a ledge.
-    const f = Math.pow(0.55, p.airSwings || 0);
+  // Justin, Dec 3: Kit has no slash lunge at all (the Ronin has it). A slash never moves Kit: on the ground he plants
+  // his feet, in the air his jump carries on, with a short hang on the first swing so a cut at the apex can still land.
+  const boost = false;
+  if (p.grounded) { dust(p, 4, -(Math.abs(a.x) > 0.15 ? sign(a.x) : p.facing)); p.vx *= 0.35; }
+  else {
+    const f = Math.pow(0.5, p.airSwings || 0);
     p.airSwings = (p.airSwings || 0) + 1;
-    p.vx = p.vx * 0.6 + a.x * T.SLASH_PUSH * (0.5 + 0.5 * f);
-    if (a.y > 0.5) p.vy = Math.max(p.vy, a.y * T.SLASH_PUSH * 1.4);
-    else if (a.y < -0.3) p.vy = Math.min(p.vy, a.y * T.SLASH_BOOST * 0.55 * f);
-    else if (p.vy > 0) p.vy *= 1 - (1 - T.SLASH_AIR_FLOAT) * f;
-    if (Math.abs(p.vx) > T.RUN) p.fling = 1;
+    if (p.vy > 0) p.vy *= 1 - (1 - T.SLASH_AIR_FLOAT) * f;
   }
   events.push({ type: 'slash', x: p.x, y: p.y, cx: p.x, cy: p.y - 7, dx: a.x, dy: a.y, boost });
 }

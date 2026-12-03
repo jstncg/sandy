@@ -13,7 +13,7 @@ import { updateDoors } from './game/blockout.js';
 import { getFloor, zoneIndex, FLOORS, TEAL, counted, aliveCount, closeGate, openGate, gateRect, gateCells, inRect, clampCam, fmtTime, slashBlockedBy } from './game/zones.js';
 import { createProps, resetProps, updateProps, slashProps, losBlocked, drawProps, propLights } from './game/props.js';
 import { createBoss, resetBossPhase, updateBoss, slashBoss, drawBoss, bossLights, drawBossBar } from './game/boss.js';
-import { createRonin, updateRonin, slashRonin, drawRonin, roninLights, drawRoninBar, drawRoninLine } from './game/ronin.js';
+import { createRonin, updateRonin, slashRonin, drawRonin, roninLights, drawRoninBar, drawRoninLine, roninSandeOn, roninRealTime, RONIN } from './game/ronin.js';
 
 const canvas = document.getElementById('game');
 function resize() {
@@ -48,7 +48,7 @@ const game = {
   settings: loadSettings(),
 };
 window.__game = game;
-if (params.has('test')) { window.__menuItems = () => menuItems(); window.__startReplay = (segs) => startReplay(segs); window.__resetZone = (m) => resetZone(m); } // test hooks
+if (params.has('test')) { window.__menuItems = () => menuItems(); window.__startReplay = (segs) => startReplay(segs); window.__resetZone = (m) => resetZone(m); window.__goOn = (n) => goOnFrom(n); } // test hooks
 function loadSettings() {
   const s = { shake: true, hitpause: true, master: 0.8, music: 1, sfx: 1 };
   try { Object.assign(s, JSON.parse(localStorage.getItem('small-change-settings') || '{}')); } catch (e) { /* storage off */ }
@@ -184,28 +184,21 @@ function startFloor(n, zoneId) {
   game.titleCard = { s: f.name, sub: f.sub || '', t: 3.2, fast: true };
   if (game.state !== 'title' && (!params.has('test') || params.has('saves'))) try { localStorage.setItem('small-change-floor', String(n)); } catch (e) { /* storage off */ }
 }
-// The end (Justin, Dec 3): THANKS FOR PLAYING, then two buttons: back to the menu, or the secret boss (not built yet).
-const END_BTNS = [{ id: 'menu', s: 'RETURN TO MENU' }, { id: 'secret', s: 'FIGHT THE SECRET BOSS' }];
-// The secret boss (Justin, Dec 3): the Ronin, in the Collector's arena, after the end card. Not a numbered floor.
-const SECRET_FLOOR = { name: 'THE RONIN', sub: '', zones: [{ id: 'S-1', room: 'boss', ronin: true, box: { x0: 0, y0: 0, x1: 480, y1: 272 }, entry: { x: 76, y: 240 } }] };
-function startSecret() {
-  game.floor = { n: 99, secret: true, def: SECRET_FLOOR, t: 0, deaths: 0, kills0: game.kills, replays: [], score: 0, zoneScore0: 0, bestCombo: 0 };
-  game.results = null; game.ended = false; game.msgT = 0; game.roninEndT = 0; game.bossEndT = 0;
-  enterZone(0, true);
-  game.titleCard = { s: SECRET_FLOOR.name, sub: '', t: 2.4, fast: true };
-  game.state = 'play'; game.missQuietT = 0.4;
-}
+// The end (Justin, Dec 3): THANKS FOR PLAYING, then back to the menu. The Ronin is the real last fight now (floor 6,
+// the sewers, after the Collector), so the old "secret boss" button is gone.
+const END_BTNS = [{ id: 'menu', s: 'RETURN TO MENU' }];
+const RONIN_FLOOR = 6;
+function startSecret() { startFloor(RONIN_FLOOR); game.state = 'play'; game.missQuietT = 0.4; game.roninEndT = 0; game.bossEndT = 0; }
 function endBtnRects() { return END_BTNS.map((b, i) => { const w = textWidth(b.s) + 16; return { ...b, x: Math.floor((W - w) / 2), y: 150 + i * 22, w, h: 15 }; }); }
 function updateEnd(dt) {
   game.endT = (game.endT || 0) + dt;
   const rs = endBtnRects(), mx = input.mouse.x, my = input.mouse.y;
   game.endHover = rs.findIndex((r) => mx >= r.x && mx < r.x + r.w && my >= r.y && my < r.y + r.h);
   if (input.pressed.has('KeyW') || input.pressed.has('ArrowUp')) game.endSel = 0;
-  if (input.pressed.has('KeyS') || input.pressed.has('ArrowDown')) game.endSel = 1;
+  if (input.pressed.has('KeyS') || input.pressed.has('ArrowDown')) game.endSel = END_BTNS.length - 1;
   if (game.endHover >= 0) game.endSel = game.endHover;
   const go = game.endT > 0.8 && ((input.mouse.clicked && game.endHover >= 0) || input.jumpPressed() || input.pressed.has('Enter'));
   if (go && END_BTNS[game.endSel || 0].id === 'menu') { game.state = 'title'; startFloor(1); game.endT = 0; game.menu = null; }
-  else if (go) { game.endT = 0; startSecret(); }
   if (game.endNope > 0) game.endNope -= dt;
 }
 function drawEnd() {
@@ -272,7 +265,6 @@ function menuItems() {
   if (m.page === 'levels') {
     // Justin, Dec 3: every stage and the secret fight are open from the start
     const out = FLOORS.map((f, i) => ({ id: 'floor', n: i + 1, s: f.name }));
-    out.push({ id: 'secret', s: 'THE RONIN' });
     out.push({ id: 'back', s: 'BACK' });
     return out;
   }
@@ -346,7 +338,7 @@ function drawMenu() {
   });
 }
 function endGame() {
-  progress.endSeen = true; if (game.floor && game.floor.secret) progress.ronin = true; saveRun();
+  progress.endSeen = true; if (game.floor && game.floor.n === RONIN_FLOOR) progress.ronin = true; saveRun();
   game.state = 'end'; game.endT = 0; game.endSel = 0; game.results = null; game.msgT = 0;
   if (!params.has('test')) try { localStorage.removeItem('small-change-floor'); } catch (e) { /* storage off */ }
   return;
@@ -1153,7 +1145,7 @@ function update(dt) {
   const wantSlow = input.slowHeld() && !p.caught;
   if (!wantSlow) { sl.lock = false; sl.forced = false; }
   if (!sl.on && wantSlow && !sl.lock && sl.meter > SLOW.MIN) { // engages the frame Shift goes down, costs a little
-    sl.on = true; sl.k = SLOW.K; sl.meter = Math.max(0, sl.meter - SLOW.COST);
+    sl.on = true; sl.onAt = game.time; sl.k = SLOW.K; sl.meter = Math.max(0, sl.meter - SLOW.COST);
     audio.slowIn && audio.slowIn(); game.flash = Math.max(game.flash, 0.12); game.flashCol = [0.3, 1, 0.45]; game.used.slow = (game.used.slow || 0) + 1;
   }
   if (sl.on && (!wantSlow || sl.meter <= 0)) {
@@ -1161,12 +1153,15 @@ function update(dt) {
     if (sl.meter <= 0) { sl.lock = true; audio.emptyMeter && audio.emptyMeter(); }
   }
   if (sl.on) { sl.meter = Math.max(0, sl.meter - dt / SLOW.DRAIN); sl.idle = 0; }
-  else { sl.idle += dt; if (sl.idle > SLOW.DELAY) sl.meter = Math.min(1, sl.meter + dt / SLOW.REFILL); }
+  else { sl.idle += dt; if (sl.idle > SLOW.DELAY) sl.meter = Math.min(1, sl.meter + dt / (game.ronin ? RONIN.REFILL : SLOW.REFILL)); }
   sl.k += ((sl.on ? SLOW.K : 1) - sl.k) * Math.min(1, dt * (sl.on ? 14 : 22));
-  sl.vis += ((sl.on ? 1 : 0) - sl.vis) * Math.min(1, dt * (sl.on ? 10 : 16));
-  if (audio.setTimeScale) audio.setTimeScale(sl.k);
+  // the Ronin's own Sandevistan slows the whole world, Kit included, unless Kit's is on too (then both are in real time)
+  const ronSande = !!(game.ronin && game.floor && roninSandeOn(game.ronin));
+  const kWorld = ronSande ? Math.min(sl.k, RONIN.SANDE_K) : sl.k, pdt = ronSande && !(sl.on && game.ronin.matched) ? dt * RONIN.SANDE_K : dt; // Kit keeps real time only if he switched on during the tell
+  sl.vis += ((sl.on || ronSande ? 1 : 0) - sl.vis) * Math.min(1, dt * (sl.on || ronSande ? 10 : 16));
+  if (audio.setTimeScale) audio.setTimeScale(kWorld);
   if (game.finisherT > 0) game.finisherT -= dt;
-  const wdt = dt * sl.k * (game.finisherT > 0 ? 0.22 + 0.78 * (1 - game.finisherT / 0.75) ** 3 : 1);
+  const wdt = dt * kWorld * (game.finisherT > 0 ? 0.22 + 0.78 * (1 - game.finisherT / 0.75) ** 3 : 1);
   game.wtime += wdt;
 
   p.slowmo = sl.on;
@@ -1177,8 +1172,8 @@ function update(dt) {
   if (game.readyKeys) { for (const k of game.readyKeys) if (!input.held.has(k)) game.readyKeys.delete(k); }
   if (game.readyT > 0) { game.readyT -= dt; p.vx = 0; if (!p.grounded) updatePlayer(p, NOINPUT, room, dt, events, game.cam); }
   else if (game.respawnFreeze > 0) { game.respawnFreeze -= dt; p.vx = 0; }
-  else if (game.staggerT > 0) { game.staggerT -= dt; updatePlayer(p, NOINPUT, room, dt, events, game.cam); } // parried
-  else updatePlayer(p, game.readyKeys && game.readyKeys.size ? GATED : input, room, dt, events, game.cam);
+  else if (game.staggerT > 0) { game.staggerT -= dt; updatePlayer(p, NOINPUT, room, pdt, events, game.cam); } // parried
+  else updatePlayer(p, game.readyKeys && game.readyKeys.size ? GATED : input, room, pdt, events, game.cam);
   // one hit point: a zap or a fall is death, straight back to the start of the scene
   if (!p.caught && room.hazards && room.hazards.some((z) => p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - p.h < z.y + z.h))
     zapKill(p, events);
@@ -1188,7 +1183,7 @@ function update(dt) {
     const hitting = slashActive(p) || p.roll > 0 || p.invuln > 0;
     updateDoors(room, { ...p, dashT: hitting ? 1 : 0, w: p.w + (slashActive(p) ? 16 : 0) }, () => { say('CRASH!', 1); audio.land(); game.flash = 0.25; game.shake = Math.max(game.shake, 3); });
   }
-  if (game.time > 1 && !game.floor) hint('move', 'CLICK SLASHES TOWARD THE CURSOR. A SLASH IN THE AIR LUNGES. HOLD SHIFT FOR SANDEVISTAN.', 5);
+  if (game.time > 1 && !game.floor) hint('move', 'CLICK SLASHES TOWARD THE CURSOR. HOLD SHIFT FOR SANDEVISTAN.', 5);
 
   // throw: right click picks up an item at Kit's feet, or throws the one in hand toward the cursor
   const aim = aimDir(p);
@@ -1245,7 +1240,7 @@ function update(dt) {
   updateBullets(game.bullets, game.enemies, room, p, wdt, events);
   if (game.props) updateProps(game.props, { room, player: p, enemies: game.enemies, bullets: game.bullets, wtime: game.wtime }, wdt, events);
   if (game.boss && game.floor) updateBoss(game.boss, { room, player: p, bullets: game.bullets, enemies: game.enemies, wtime: game.wtime, meter: game.slow.meter, items: game.items }, wdt, events);
-  if (game.ronin && game.floor) updateRonin(game.ronin, { room, player: p }, wdt, events);
+  if (game.ronin && game.floor) updateRonin(game.ronin, { room, player: p, slow: game.slow, time: game.time }, roninRealTime(game.ronin) ? dt : wdt, events); // his own time runs at real speed
   if (audio.setChase) audio.setChase(game.enemies.some((e) => !e.dead && (e.state === 'fight' || e.state === 'chase')));
 
   // pickups (coins only now; every move is there from the start)
@@ -1302,9 +1297,17 @@ function update(dt) {
       if (audio.kill) audio.kill(); if (audio.deflect) audio.deflect();
       if (ev.slow && game.slow.on) { game.slow.on = false; game.slow.lock = true; game.slow.forced = true; if (audio.slowOut) audio.slowOut(); game.flash = Math.max(game.flash, 0.25); game.flashCol = [0.4, 1, 1]; }
     }
+    if (ev.type === 'roninBlock') { sparks(ev.x, ev.y, 8, [255, 240, 170]); if (audio.deflect) audio.deflect(); game.shake = Math.max(game.shake, 2); }
+    if (ev.type === 'roninOpen') { game.flash = Math.max(game.flash, ev.parried ? 0.22 : 0.12); game.flashCol = [1, 0.95, 0.85]; }
+    if (ev.type === 'roninSlowEnd') { if (audio.slowOut) audio.slowOut(); }
+    if (ev.type === 'roninJump' || ev.type === 'roninKick') { if (audio.jump) audio.jump(); }
     if (ev.type === 'roninClash') { sparks(ev.x, ev.y, 12, [255, 240, 170]); game.rings.push({ x: ev.x, y: ev.y, t: 0.2 }); if (audio.deflect) audio.deflect(); if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.05); }
     if (ev.type === 'roninSlowTell') { if (audio.roninTell) audio.roninTell(); }
-    if (ev.type === 'roninSlow') { game.flash = Math.max(game.flash, 0.18); game.flashCol = [0.3, 0.95, 1]; if (audio.slowIn) audio.slowIn(); }
+    if (ev.type === 'roninSlow') {
+      game.flash = Math.max(game.flash, 0.18); game.flashCol = [0.3, 0.95, 1]; if (audio.slowIn) audio.slowIn();
+    }
+    if (ev.type === 'roninMatched') { game.flash = 0.3; game.flashCol = [0.5, 1, 0.8]; game.rings.push({ x: ev.x, y: ev.y, t: 0.25 }); if (audio.deflect) audio.deflect(); } // Kit made the window: both in real time
+    if (ev.type === 'roninParryKit') { game.staggerT = Math.max(game.staggerT || 0, ev.stagger); game.hitFlash = 0.8; game.shake = Math.max(game.shake, 3); }
     if (ev.type === 'roninSlash') { if (audio.slash) audio.slash(); }
     if (ev.type === 'roninDash' || ev.type === 'roninRoll') { if (audio.dash) audio.dash(); }
     if (ev.type === 'roninParting') { game.hitstop = 0.25; game.shake = 6; game.flash = 0.4; game.flashCol = [0.5, 1, 1]; if (audio.deflect) audio.deflect(); }
@@ -1374,7 +1377,7 @@ function update(dt) {
     if (game.zone.cleared && game.zone.def.next && inRect(p, game.zone.def.next)) nextZone();
     // a breather (no gate) has no fail state, so a long fall out of its box silently cost the player whole zones
     // (fun check 2-5: "fell all the way back to the 2-1 street"). Land well below the box: back to its entry.
-    const zd = game.zone.def;
+    const zd = game.zone && game.state === 'play' ? game.zone.def : null; // nextZone() above may have ended the stage (results/replay): no zone then
     if (zd && !zd.gate && zd.box && zd.entry && p.grounded && p.y > zd.box.y1 + 48) {
       p.x = zd.entry.x; p.y = zd.entry.y; p.vx = 0; p.vy = 0; snapCamera(); game.spawnPulse = 1.4;
     }
@@ -1505,11 +1508,11 @@ function drawHud() {
     // fade by opacity over a dark band, not by darkening the colour (fun check: the first screen read dark-on-dark)
     if (tc.small) drawText(hud, tc.s, Math.floor((W - textWidth(tc.s)) / 2), 22, DIM, Math.round(255 * a));
     else if (a > 0.05) {
-      const tw = textWidth(tc.s) * 2;
-      hud.rect(0, 25, W, 33, [6, 4, 12], Math.round(130 * a));
-      hud.rect(Math.floor((W - tw) / 2) - 6, 57, tw + 12, 1, [255, 150, 225], Math.round(120 * a));
-      bigText(hud, tc.s, Math.floor((W - tw) / 2), 30, 2, [255, 150, 225], Math.round(255 * a));
-      if (tc.sub) drawText(hud, tc.sub, Math.floor((W - textWidth(tc.sub)) / 2), 47, [200, 190, 215], Math.round(255 * a));
+      const tw = textWidth(tc.s) * 2, oy = (game.boss || game.ronin) && game.floor ? 28 : 0; // under the boss bar and meter
+      hud.rect(0, 25 + oy, W, 33, [6, 4, 12], Math.round(130 * a));
+      hud.rect(Math.floor((W - tw) / 2) - 6, 57 + oy, tw + 12, 1, [255, 150, 225], Math.round(120 * a));
+      bigText(hud, tc.s, Math.floor((W - tw) / 2), 30 + oy, 2, [255, 150, 225], Math.round(255 * a));
+      if (tc.sub) drawText(hud, tc.sub, Math.floor((W - textWidth(tc.sub)) / 2), 47 + oy, [200, 190, 215], Math.round(255 * a));
     }
   }
   if (game.msgT > 0 && game.msg) {
@@ -1574,7 +1577,7 @@ function drawCrosshair(p) {
 const CONTROLS = [
   [['A', 'D'], 'MOVE  (OR ARROWS)'],
   [['W', 'SPACE'], 'JUMP. ON A WALL: WALL JUMP'],
-  [['CLICK'], 'SLASH TOWARD THE CURSOR (LUNGES)'],
+  [['CLICK'], 'SLASH TOWARD THE CURSOR'],
   [['SHIFT'], 'HOLD: SANDEVISTAN, SLOWS TIME'],
   [['R-CLICK'], 'PICK UP / THROW AN ITEM'],
   [['S'], 'ROLL (DODGES, GOES UNDER LOW GAPS)'],
