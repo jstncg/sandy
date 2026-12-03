@@ -65,12 +65,23 @@ async function open(q = 'room=m1') {
   const { page, ev } = await open();
   const r = await ev(() => {
     const p = __arena();
-    __key('KeyW', true); __step(6); __key('KeyW', false);
+    __key('KeyW', true); __step(6); // Up held toward the aim: the lunge is asked for (Justin, Dec 3)
     const y0 = p.y; __click(0, p.x, p.y - 200); let minVy = 0; for (let i = 0; i < 12; i++) { __step(1); minVy = Math.min(minVy, p.vy); }
+    __key('KeyW', false);
     const rise1 = y0 - p.y;
     return { minVy: Math.round(minVy), rise1: Math.round(rise1) };
   });
   check('a slash in the air lunges toward the cursor (air dash)', r.minVy < -220, r);
+  const r3 = await ev(() => { // a plain click on the ground (no direction held) slashes in place
+    const p = __arena(); __step(20); p.vx = 0; const x0 = p.x; __click(0, p.x + 80, p.y - 8); __step(15);
+    return { moved: Math.round(Math.abs(p.x - x0)), dashed: p.dashes === 0 };
+  });
+  check('a plain click slashes in place (no lunge without a held direction)', r3.moved <= 8 && !r3.dashed, r3);
+  const r4 = await ev(() => { // holding toward the aim lunges
+    const p = __arena(); __step(20); p.vx = 0; const x0 = p.x; __key('KeyD', true); __click(0, p.x + 80, p.y - 8); __step(8); __key('KeyD', false);
+    return { moved: Math.round(Math.abs(p.x - x0)) };
+  });
+  check('holding toward the aim lunges', r4.moved >= 14, r4);
   await page.close();
 }
 { // 3. time slow: Shift slows the world, drains the meter, snaps back when empty

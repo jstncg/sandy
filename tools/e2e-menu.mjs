@@ -40,7 +40,7 @@ check('Esc on the title does not open the pause overlay', !m.paused && m.page ==
 await page.evaluate(() => { __press('ArrowDown'); __press('Enter'); });
 m = await page.evaluate(() => __menu()); it = await items();
 const floors = it.filter((i) => i.id === 'floor');
-check('Level Select: only stage 1 is open on a fresh save, no secret fight', m.page === 'levels' && floors.length >= 3 && !floors[0].off && floors.slice(1).every((f) => f.off) && !it.some((i) => i.id === 'secret'), { page: m.page, it: it.map((i) => i.s + (i.off ? '(off)' : '')) });
+check('Level Select: every stage and the secret fight are open on a fresh save', m.page === 'levels' && floors.length >= 5 && floors.every((f) => !f.off && f.s !== '???') && it.some((i) => i.id === 'secret' && !i.off), { page: m.page, it: it.map((i) => i.s + (i.off ? '(off)' : '')) });
 await page.evaluate(() => __press('Escape'));
 m = await page.evaluate(() => __menu());
 check('Esc backs out to the main menu', m.page === 'main' && !m.paused, m);
@@ -68,7 +68,7 @@ await load({ 'small-change-progress': JSON.stringify({ beaten: [1, 2], endSeen: 
 await page.evaluate(() => { __game.menu.sel = 2; __press('Enter'); });
 it = await items();
 const fl = it.filter((i) => i.id === 'floor');
-check('Level Select opens every beaten stage plus the next one, and the secret fight after the ending', !fl[0].off && !fl[1].off && !fl[2].off && (fl.length < 4 || fl[3].off) && it.some((i) => i.id === 'secret'), it.map((i) => i.s + (i.off ? '(off)' : '')));
+check('Level Select still opens everything on a later save', fl.every((f) => !f.off) && it.some((i) => i.id === 'secret'), it.map((i) => i.s + (i.off ? '(off)' : '')));
 await page.screenshot({ path: path.join(out, 'menu-levels.png') });
 await page.evaluate(() => { const g = __game; g.menu.sel = __menuItems().findIndex((i) => i.id === 'secret'); __press('Enter'); __step(5); });
 const sec = await page.evaluate(() => ({ state: __game.state, ronin: !!__game.ronin, boss: !!__game.boss, n: __game.floor.n }));

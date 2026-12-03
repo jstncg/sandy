@@ -346,9 +346,9 @@ vec4 rawAt(vec2 p){
 }
 float luma(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
 // Sandevistan ramp: near-black green -> deep green -> saturated acid green -> hot pale green.
-vec3 coolRamp(float l){
+vec3 greenRamp(float l){
   l = clamp(pow(l, 0.95) * 1.05, 0., 1.);
-  vec3 a = vec3(0.004, 0.008, 0.03), b = vec3(0.02, 0.10, 0.30), c = vec3(0.10, 0.62, 0.82), d = vec3(0.62, 0.95, 1.0); // night blue -> aqua -> pale cyan
+  vec3 a = vec3(0.002, 0.025, 0.01), b = vec3(0.01, 0.24, 0.06), c = vec3(0.22, 0.80, 0.14), d = vec3(0.62, 0.92, 0.50);
   if (l < 0.33) return mix(a, b, l / 0.33);
   if (l < 0.75) return mix(b, c, (l - 0.33) / 0.42);
   return mix(c, d, (l - 0.75) / 0.25);
@@ -390,7 +390,7 @@ void main(){
   // in time slow the bloom drops by more than half, so figures stay crisp instead of glowing blobs
   vec3 c = tonemap(raw.rgb + bloomAt(sq) * (1. - 0.6 * uSlow));
   if (uSlow > 0.001) {
-    // Sandevistan: the world becomes a cold blue-to-aqua luminance ramp. Emissive pixels (Kit's afterimages, the
+    // Sandevistan: the world becomes a saturated green luminance ramp. Emissive pixels (Kit's afterimages, the
     // slash arc) keep part of their hue, pushed more saturated, so the coloured trail reads over the green.
     float l = luma(c);
     float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
@@ -398,27 +398,27 @@ void main(){
     // skin-toned, and get a 1 px ink outline, so a mob doesn't melt into green blobs (3 of 5 fun checks said so)
     float actor = smoothstep(0.45, 0.58, raw.a);
     float keep = smoothstep(0.08, 0.5, raw.a) * max(smoothstep(0.08, 0.3, (mx - mn) / max(mx, 1e-3)), actor * 0.8);
-    vec3 g = coolRamp(l);
+    vec3 g = greenRamp(l);
     vec3 hue = clamp(c + (c - vec3(l)) * 1.6, 0., 1.) * 1.05 + g * 0.15;
     c = mix(c, mix(g, hue, keep * 0.85), uSlow * 0.9);
     float na = max(max(rawAt(sp + vec2(1., 0.)).a, rawAt(sp - vec2(1., 0.)).a), max(rawAt(sp + vec2(0., 1.)).a, rawAt(sp - vec2(0., 1.)).a));
     float edge = smoothstep(0.45, 0.58, na) * (1. - actor);
-    c = mix(c, vec3(0.01, 0.015, 0.05), edge * uSlow * 0.85);
+    c = mix(c, vec3(0.01, 0.035, 0.02), edge * uSlow * 0.85);
     // chromatic split: 1 px in the middle, 2 px toward the screen edges (and during the pulse).
-    // Magenta fringe from the right-hand neighbour, aqua from the left.
+    // Magenta fringe from the right-hand neighbour, green from the left.
     float spl = 1. + floor(smoothstep(0.25, 0.5, rad) + ring * 1.5 + 0.5);
     float lr = luma(tonemap(rawAt(sp + vec2(spl, 0.)).rgb)), ll = luma(tonemap(rawAt(sp - vec2(spl, 0.)).rgb));
     float ek = uSlow * mix(0.45, 1.2, smoothstep(0.15, 0.55, rad));
-    c += ek * (vec3(1.0, 0., 0.85) * max(lr - l, 0.) + vec3(0., 0.75, 1.0) * max(ll - l, 0.));
+    c += ek * (vec3(1.0, 0., 0.85) * max(lr - l, 0.) + vec3(0., 1.0, 0.3) * max(ll - l, 0.));
     // faint scanlines, a slow bright sweep line, a thin world-aligned grid
     c *= 1. - uSlow * 0.12 * mod(ip.y, 2.);
     float sweep = 1. - smoothstep(0., 3., abs(ip.y - mod(uTime * 70., uScreen.y + 40.) + 20.));
-    c += uSlow * sweep * vec3(0.02, 0.06, 0.10);
+    c += uSlow * sweep * vec3(0.02, 0.08, 0.03);
     vec2 gp = mod(ip + uCam - uShake, 24.);
-    c += uSlow * ((gp.x < 1. || gp.y < 1.) ? 1. : 0.) * vec3(0.01, 0.03, 0.06);
+    c += uSlow * ((gp.x < 1. || gp.y < 1.) ? 1. : 0.) * vec3(0.01, 0.05, 0.02);
   }
-  // time-slow ripple: a bright aqua ring with a pale core
-  c += ring * vec3(0.3, 0.8, 1.0) * 0.6;
+  // time-slow ripple: a bright green ring with a pale core
+  c += ring * vec3(0.25, 0.85, 0.4) * 0.6;
   float vig = smoothstep(0.95, 0.3, rad * 1.15);
   c *= mix(mix(0.5, 0.12, uSlow), 1., vig);
   // hit flash: a 1-2 frame inverted, bleached frame

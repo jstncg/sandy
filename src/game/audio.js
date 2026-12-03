@@ -591,6 +591,22 @@ export function createAudio() {
       burst({ t: t + 0.01, dur: 0.12, f0: 900, f1: 3000, Q: 1, vol: 0.06, attack: 0.01 });
     },
     // A room cleared: a deep hit and a rising swell (impact, not chimes).
+    // CRT switching on: a static burst and a thin rising whine
+    tvOn() {
+      if (!ctx) return;
+      const t = now();
+      burst({ t, dur: 0.22, type: 'bandpass', f0: 3000, f1: 1200, Q: 0.7, vol: 0.12, attack: 0.002 });
+      tone({ t, f0: 6000, f1: 15000, dur: 0.35, type: 'sine', vol: 0.012 });
+      tone({ t, f0: 60, f1: 120, dur: 0.12, vol: 0.12, attack: 0.002 });
+    },
+    // CRT switching off: a falling blip, a soft thump, the static dying
+    tvOff() {
+      if (!ctx) return;
+      const t = now();
+      tone({ t, f0: 900, f1: 60, dur: 0.3, type: 'sine', vol: 0.07 });
+      tone({ t: t + 0.02, f0: 110, f1: 40, dur: 0.25, vol: 0.18, attack: 0.002 });
+      burst({ t, dur: 0.4, type: 'lowpass', f0: 4000, f1: 200, vol: 0.06, attack: 0.002 });
+    },
     clear() {
       if (!ctx) return;
       const t = now();

@@ -116,7 +116,7 @@ async function open(zone) {
       for (; f < 600 && !p.caught && !e.dead; f++) {
         if (rolled < 0 && Math.abs(e.x - p.x) < 90) __key('KeyD', false);
         if (rolled < 0 && e.act === 'aim' && e.actT < lead) { __key('KeyD', true); __key('KeyS', true); __step(1); __key('KeyS', false); __key('KeyD', false); rolled = f; continue; }
-        if (rolled >= 0 && slashed < 0 && !(p.roll > 0)) { slashed = f; __click(e.x, e.y - 12); }
+        if (rolled >= 0 && slashed < 0 && !(p.roll > 0)) { slashed = f; const tk = e.x < p.x ? 'KeyA' : 'KeyD'; __key(tk, true); __click(e.x, e.y - 12); __step(1); __key(tk, false); } // turn and hold toward him: the lunge is opt-in (Dec 3)
         if (slashed >= 0 && f > slashed + 20) break;
         __step(1);
       }
@@ -136,7 +136,7 @@ async function open(zone) {
       for (; f < 600 && !p.caught && !e.dead; f++) {
         if (rolled < 0 && Math.abs(e.x - p.x) < 34) __key('KeyD', false);
         if (rolled < 0 && e.act === 'windup' && e.actT < lead) { __key('KeyD', true); __key('KeyS', true); __step(1); __key('KeyS', false); __key('KeyD', false); rolled = f; continue; }
-        if (rolled >= 0 && slashed < 0 && !(p.roll > 0)) { slashed = f; __click(e.x, e.y - 12); }
+        if (rolled >= 0 && slashed < 0 && !(p.roll > 0)) { slashed = f; const tk = e.x < p.x ? 'KeyA' : 'KeyD'; __key(tk, true); __click(e.x, e.y - 12); __step(1); __key(tk, false); } // turn and hold toward him: the lunge is opt-in (Dec 3)
         if (slashed >= 0 && f > slashed + 20) break;
         __step(1);
       }
@@ -156,7 +156,7 @@ async function open(zone) {
       p.x = e.x - 30; p.y = e.y; __step(2); e.state = 'fight'; e.act = 'chase';
       for (; f < 600 && !p.caught && !e.dead; f++) {
         if (rolled < 0 && e.act === 'windup' && e.actT < lead) { __key('KeyD', true); __key('KeyS', true); __step(1); __key('KeyS', false); __key('KeyD', false); rolled = f; continue; }
-        if (rolled >= 0 && slashed < 0 && !(p.roll > 0)) { slashed = f; __click(e.x, e.y - 14); }
+        if (rolled >= 0 && slashed < 0 && !(p.roll > 0)) { slashed = f; const tk = e.x < p.x ? 'KeyA' : 'KeyD'; __key(tk, true); __click(e.x, e.y - 14); __step(1); __key(tk, false); } // turn and hold toward him: the lunge is opt-in (Dec 3)
         if (slashed >= 0 && f > slashed + 20) break;
         __step(1);
       }

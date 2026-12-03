@@ -15,6 +15,19 @@ only) passes.
 
 ## Log
 
+## Dec 3 ~18:35-19:00Z: Justin's replay / control batch
+
+- Sandevistan back to green (Justin asked; the blue/aqua grade was reverted).
+- Slash lunge is opt-in: it fires only with a direction held toward the aim (or Up when aiming up); a plain click
+  slashes in place. `check-floors` now models plain jumps (8 tiles across, measured ~11 in game) and passes.
+- Replays: one per stage after it is cleared (all clearing runs back to back, looping), CRT switch-on, input ignored
+  for the first 1 s, click switches the set off and the next stage opens from a line. J/L: rewind 2x/1x, 1x, 2x, 4x
+  (starts at 2x). No impact frames. Frames Kit spent in the Sandevistan are cut out (static burst), no slow grade.
+- Ready beat: every scene/stage start plants Kit for 0.5 s and ignores keys held across the start until re-pressed
+  (off in step tests unless `&ready`; `tools/e2e-ready.mjs`).
+- Level Select opens every stage and the Ronin from the start.
+- Ronin art: more detail (shading, folds, woven hat, wrapped hilt), Justin's exact palette, our own silhouette.
+
 ## Dec 3 ~18:00-18:40Z: secret Ronin fight, main menu, blue/aqua time slow
 
 - Secret boss "The Ronin" (`src/game/ronin.js`, `tools/e2e-ronin.mjs` 9/9): Kit's moves (dash, roll, wall kick), his

@@ -138,22 +138,39 @@ async function open(q) {
     return { start, cleared, res, results };
   });
   await page.screenshot({ path: path.join(out, '2a-results.png') });
-  // replay (rec 28): R on the results card plays the clearing try back, with a held impact frame on each kill
+  // replay (rec 28): R on the results card plays the clearing try back; no impact frames (Justin, Dec 3)
   const rp = await ev(() => {
     const g = __game, before = { room: g.roomId, x: g.player.x, n: g.enemies.length };
     __tap('KeyR'); const st = g.state, frames = g.replay ? g.replay.segs.reduce((a, s) => a + s.frames.length, 0) : 0;
-    let i = 0; while (g.replay && !(g.replay.hold > 0) && i++ < 4000) __step(1);
-    const flash = +g.hitFlash.toFixed(2), ray = !!g.hitRay;
-    __step(12); // into the held frame
-    return { st, frames, cuts: g.replay && g.replay.cuts, held: !!g.replay && g.replay.hold > 0 && g.hitFlash === 0, flash, ray, before };
+    let i = 0, held = false, maxFlash = 0; while (g.replay && !(g.replay.cuts >= 1) && i++ < 4000) { __step(1); held = held || g.replay.hold > 0; maxFlash = Math.max(maxFlash, g.hitFlash); }
+    const fi0 = g.replay && g.replay.fi; __step(12); const moved = g.replay ? g.replay.fi !== fi0 || g.replay.si > 0 : true;
+    held = held || (g.replay && g.replay.hold > 0);
+    return { st, frames, cuts: g.replay && g.replay.cuts, held, flash: +maxFlash.toFixed(2), moved, before };
   });
-  await page.screenshot({ path: path.join(out, '2b-replay-impact.png') });
+  await page.screenshot({ path: path.join(out, '2b-replay-kill.png') });
   const rp2 = await ev((before) => {
-    const g = __game; __tap('KeyX'); __step(2);
-    return { st: g.state, back: g.roomId === before.room && g.player.x === before.x && g.enemies.length === before.n, ghost: !!__blood.ghost };
+    const g = __game; while (g.replay && g.replay.t < 1.05) __step(1); // the first beat ignores input
+    __tap('KeyX'); __step(2); const closing = g.state === 'replay' && g.replay.offT != null; __step(40);
+    return { closing, st: g.state, back: g.roomId === before.room && g.player.x === before.x && g.enemies.length === before.n, ghost: !!__blood.ghost };
   }, rp.before);
-  check('R on the results card plays the replay and freezes on an inverted cut frame at a kill', rp.st === 'replay' && rp.frames > 10 && rp.cuts >= 1 && rp.flash >= 0.85 && rp.ray && rp.held, rp);
-  check('any key skips the replay back to the untouched results card', rp2.st === 'results' && rp2.back && !rp2.ghost, rp2);
+  check('R on the results card plays the replay straight through a kill (no impact frame, no freeze)', rp.st === 'replay' && rp.frames > 10 && rp.cuts >= 1 && rp.flash < 0.5 && !rp.held && rp.moved, rp);
+  check('a key after the first beat switches the replay off (TV close) and goes back to the untouched results card', rp2.closing && rp2.st === 'results' && rp2.back && !rp2.ghost, rp2);
+  const rp3 = await ev(() => { // an early key (still slashing from the fight) does not skip it
+    const g = __game; __tap('KeyR'); __step(3); __tap('KeyX'); g.player && __step(10); const st = g.state, loops0 = g.replay && g.replay.loops;
+    while (g.replay && g.replay.t < 1.05) __step(1); __tap('KeyX'); __step(50);
+    return { early: st, after: g.state, revealed: g.revealT === 0 };
+  });
+  check('an early key does not skip the replay; it waits for the first beat', rp3.early === 'replay' && rp3.after === 'results', rp3);
+  const rp4 = await ev(() => { // J / L: 1x 2x 4x and rewind, never a skip
+    const g = __game; __tap('KeyR'); __step(40); const R = g.replay, sp0 = R.sp;
+    const T = R.segs.reduce((a, sg) => a + sg.frames.length, 0), pos = () => R.loops * T + R.segs.slice(0, R.si).reduce((a, sg) => a + sg.frames.length, 0) + R.fi;
+    __tap('KeyL'); __tap('KeyL'); const fast = R.sp; const p1 = pos(); __step(10); const adv4 = pos() - p1;
+    __tap('KeyJ'); __tap('KeyJ'); __tap('KeyJ'); __tap('KeyJ'); __step(1); const p2 = pos(); __step(4); const back = pos() - p2;
+    const still = g.state === 'replay';
+    while (g.replay && g.replay.t < 1.05) __step(1); __tap('KeyX'); __step(50);
+    return { sp0, fast, adv4, back, still, after: g.state };
+  });
+  check('J / L change the replay speed (4x forward, rewind) without skipping it', rp4.sp0 === 3 && rp4.fast === 4 && rp4.adv4 >= 30 && rp4.back < 0 && rp4.still && rp4.after === 'results', rp4);
   const r2 = await ev(() => {
     const g = __game;
     __tap('Space'); __step(2);
