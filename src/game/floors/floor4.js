@@ -161,7 +161,7 @@ export const FLOOR = {
       props: [
         { kind: 'door', tx: 121, ty: 28, th: 4, face: 1 },
       ],
-      prompt: 'ALARM. THE VAULT OPENS LAST',
+      prompt: 'ALARM! MORE WAIT BEHIND THE FAR DOOR',
     },
   ],
 };

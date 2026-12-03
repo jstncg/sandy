@@ -210,7 +210,7 @@ function checkClear(silent) {
     zs.pending = []; game.flash = Math.max(game.flash, 0.35); game.flashCol = [1, 0.15, 0.2]; say(game.props && game.props.list.some((q) => q.kind === 'door' && !q.open) ? 'ALARM. SLASH THE DOOR INTO THEM' : 'ALARM', 2); game.shake = Math.max(game.shake, 3);
     return;
   }
-  zs.cleared = true; bloodKeep(blood);
+  zs.cleared = true; bloodKeep(blood); game.msgT = 0; // a fight hint must not linger over CLEAR
   if (zs.gateSaved) { openGate(game.room, zs.gateSaved); zs.gateSaved = null; zs.openT = 0.4; }
   if (silent) return;
   game.flash = Math.max(game.flash, 0.3); game.flashCol = TEAL.map((v) => v / 255);
@@ -397,6 +397,17 @@ function deathMark(ev, p) {
   else if (typeof by === 'string' && !KILL_LABEL[by]) label = 'THE COLLECTOR: ' + by.toUpperCase();
   if (by === 'pellet') label = KILL_LABEL.pellet;
   game.deathMark = { x: p.x, y: p.y - 8, kx, ky, label: label || 'DEAD', t: 1.8, zone: game.zone && game.zone.id };
+}
+// Kit inside a crowd (an enemy's body over his): a small yellow chevron over his head, so the one-hit hero is never
+// lost in a brute or a red glow (fun check 4-5/4-7: "I couldn't find the yellow hero").
+function drawKitTag(cam) {
+  const p = game.player;
+  if (game.state !== 'play' || p.caught) return;
+  const crowd = game.enemies.some((e) => !e.dead && Math.abs(e.x - p.x) < (e.w || 10) / 2 + 6 && p.y > e.y - (e.h || 24) && p.y - 22 < e.y)
+    || (game.boss && !game.boss.dead && Math.abs(game.boss.x - p.x) < 18);
+  if (!crowd) return;
+  const x = Math.round(p.x - cam.x), y = Math.round(p.y - 34 - cam.y) + Math.round(Math.sin(game.time * 8)), c = [255, 214, 90];
+  for (let r = 0; r < 3; r++) for (let i = -(2 - r); i <= 2 - r; i++) hud.px(x + i, y + r, c, 235);
 }
 function drawSpawnPulse(cam) {
   if (!(game.spawnPulse > 0) || game.state !== 'play') return;
@@ -1309,7 +1320,7 @@ function render() {
   if (game.room.hooks && game.room.hooks.drawDyn) game.room.hooks.drawDyn(api, dyn, cam);
   if (game.state !== 'replay') drawHud();
   if (game.state !== 'title' && game.room.hooks && game.room.hooks.drawHud) game.room.hooks.drawHud(api, hud);
-  if (game.state !== 'title' && game.state !== 'replay' && game.floor) { drawZoneHud(); if (game.state !== 'results') drawCombo(); drawDeathMark(cam); drawSpawnPulse(cam); drawLastEnemy(cam); }
+  if (game.state !== 'title' && game.state !== 'replay' && game.floor) { drawZoneHud(); if (game.state !== 'results') drawCombo(); drawDeathMark(cam); drawSpawnPulse(cam); drawKitTag(cam); drawLastEnemy(cam); }
   if (game.state === 'results' && game.results) drawResults();
   if (game.state === 'replay' && game.replay) drawReplay();
   if (game.paused) { drawControls(game.state === 'title' ? 'CONTROLS' : 'PAUSED: CLICK OR H TO GO ON'); drawSettings(); }

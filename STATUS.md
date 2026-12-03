@@ -218,3 +218,10 @@ only) passes.
 - Loop 16: a death now gives the Collector back ONE hit, never past the phase start (was: the whole phase). The door
   wave is not re-sent if he stays at 2+ hits. New e2e-solve check (22). Design call, revert in resetBossPhase.
 - Left open: the pink hit particles briefly cover the boss after a back hit.
+
+## Loop 17 (Dec 3, floor 4 re-check after loop 13)
+- Fresh player cleared 4-5, 4-7, 4-8 with 0 deaths (step mode helps). Confirmed: slow meter now feels limited ("a
+  real limited resource", ran it empty in 4-7); the alarm door slash was the best moment (2 kills, +150, 6x combo).
+- Fixed: a yellow chevron over Kit whenever an enemy or the boss overlaps him (still lost in brutes and red glow);
+  fight hints are cleared on CLEAR; the 4-8 prompt now says ALARM! MORE WAIT BEHIND THE FAR DOOR (there's no vault art).
+- Left open (room art, bigger): 4-7 tables are solid but read as background; 4-8 balcony looks reachable but isn't.
