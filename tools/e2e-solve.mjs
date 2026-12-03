@@ -9,7 +9,7 @@ const out = path.resolve(process.argv[2] || 'test-results/solve'); fs.mkdirSync(
 const server = http.createServer((req, res) => { const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(p)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(p).pipe(res); }).listen(0);
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-let fails = 0, checks = 0; const MIN_CHECKS = 14;
+let fails = 0, checks = 0; const MIN_CHECKS = 15;
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 const HELPERS = () => {
   window.__key = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code }));
@@ -157,6 +157,15 @@ async function open(zone) {
     return { frames: f, px: Math.round(p.x), dead: b.dead, alive: !p.caught, deaths: g.floor.deaths };
   });
   check('4-3: slashing the shop door open knocks out the brute behind it', r.dead && r.alive, r);
+  await page.close();
+}
+{ // 4-3: Kit drops back out of the zone's box into 4-2's floor below; the camera must follow him, not stay on 4-3
+  const { page, ev } = await open('4-3');
+  const r = await ev(() => {
+    const g = __game, p = g.player; p.x = 100; p.y = 632; p.vy = 0; __step(90);
+    return { py: Math.round(p.y), camY: Math.round(g.cam.y), onScreen: p.y > g.cam.y + 10 && p.y < g.cam.y + 262 };
+  });
+  check('4-3: Kit outside the zone box stays on screen (camera follows him)', r.onScreen, r);
   await page.close();
 }
 { // 5-1: the boss's first volley: slow time near the first shot and slash it back = a hit

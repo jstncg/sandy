@@ -144,3 +144,9 @@ only) passes.
   3-4 breaker glows brighter and has a bobbing red chevron. A thrown item that hits a wall shatters visibly
   ("SMASH", shards, ring). The SHIFT prompt no longer shows while time is already slowed. All suites pass.
   Not done: the 3-4 camera doesn't follow Kit up off the pillar; 3-2 brute felt like a non-event to the tester.
+- Loop 6 (~08:10-08:45Z): floor 3 follow-ups (BACKSTAB +100 popup when a brute or parry thug is cut from behind, the
+  lesson said out loud; 3-4 camera headroom). Fun check of floor 4 (7 min, ~149k tokens, 4-1 to 4-4, 2 deaths).
+  Fixed: Kit could fall from 4-3 back to 4-2's floor and walk around off screen (camera now follows Kit whenever he
+  leaves the zone box; bot check added, 15 checks); brute and parry hits now say BLOCKED / PARRIED plus what works;
+  the last enemy of a zone gets a bobbing marker, or an edge arrow when he is off screen or under the HUD.
+  Not done: slow-time readability of overlapping enemies/bodies; 4-8 prompt sits over the enemies' floor.

@@ -406,6 +406,21 @@ function drawSpawnPulse(cam) {
     hud.px(cx + sx * r - sx * i, cy + sy * r, c, a); hud.px(cx + sx * r, cy + sy * r - sy * i, c, a);
   }
 }
+// The last enemy of a zone gets a bobbing red marker, clamped inside the screen below the HUD so a man standing under
+// the score or off screen is still findable (floor 4 fun check: "the zone didn't end and nothing told me why").
+function drawLastEnemy(cam) {
+  const zs = game.zone;
+  if (game.state !== 'play' || !zs || zs.cleared) return;
+  const list = counted(game.enemies, zs.id), live = list.filter((e) => !e.dead);
+  if (list.length < 2 || live.length !== 1) return;
+  const e = live[0], red = [255, 80, 90], a = Math.round(170 + 85 * Math.sin(game.time * 6));
+  let x = Math.round(e.x - cam.x), y = Math.round(e.y - e.h - 8 - cam.y) + Math.round(Math.sin(game.time * 5) * 2);
+  const off = x < 6 || x > W - 6 || y < 30 || y > H - 6;
+  x = clamp(x, 8, W - 8); y = clamp(y, 30, H - 10);
+  if (!off) { for (let r = 0; r < 4; r++) for (let i = -(3 - r); i <= 3 - r; i++) hud.px(x + i, y + r, red, a); return; } // a down chevron over his head
+  const ang = Math.atan2(e.y - e.h / 2 - cam.y - y, e.x - cam.x - x), ux = Math.cos(ang), uy = Math.sin(ang);
+  for (let k = 0; k < 7; k++) for (let w = -(6 - k) >> 1; w <= (6 - k) >> 1; w++) hud.px(Math.round(x + ux * k - uy * w), Math.round(y + uy * k + ux * w), red, a); // an arrow at the screen edge pointing at him
+}
 function drawDeathMark(cam) {
   const m = game.deathMark;
   if (!m || m.t <= 0 || !game.zone || m.zone !== game.zone.id) return;
@@ -846,6 +861,11 @@ function update(dt) {
     if (ev.type === 'alert') { audio.alert(); if (ev.e) alertNearby(game.enemies, ev.e, room, events); }
     if (ev.type === 'shoot') { if (audio.gunshot) audio.gunshot(); game.shake = Math.max(game.shake, 1.5); for (const e of game.enemies) hearNoise(e, ev.x, ev.y, 160); }
     if (ev.type === 'deflect') { game.hitFlash = 1; /* impact frame */ recEvent('deflect', ev.x ?? p.x, ev.y ?? p.y - 10, ev.dx ?? p.facing, ev.dy ?? 0); game.popups.push({ x: ev.x ?? p.x, y: (ev.y ?? p.y - 10) - 12, s: 'RETURNED', t: 0.7, c: [140, 230, 255] }); game.rings.push({ x: ev.x ?? p.x, y: ev.y ?? p.y - 10, t: 0.22 }); if (audio.deflect) audio.deflect(); if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.05); game.shake = Math.max(game.shake, 2); sparks(ev.x, ev.y, 8, [255, 240, 160]); }
+    if ((ev.type === 'parry' || ev.type === 'block') && ev.e && !events.some((q) => q.type === 'stagger' && q.e === ev.e)) { // say what happened and what works (floor 4 fun check: three slashes, no idea why)
+      game.popups.push({ x: ev.x ?? p.x, y: (ev.y ?? p.y) - 18, s: ev.type === 'parry' ? 'PARRIED' : 'BLOCKED', t: 0.6, c: ev.type === 'parry' ? [255, 220, 120] : [170, 220, 255] });
+      game.rings.push({ x: ev.x ?? p.x, y: ev.y ?? p.y, t: 0.22 });
+      if (msgIdle()) say(ev.type === 'parry' ? 'ROLL THROUGH HIS SWING, THEN CUT' : 'CUT HIS BACK, OR THROW SOMETHING', 2.2);
+    }
     if (ev.type === 'parry' || ev.type === 'block') { game.hitFlash = 0.8; if (audio.deflect) audio.deflect(); game.shake = Math.max(game.shake, 2.5); sparks(ev.x ?? p.x, ev.y ?? p.y - 10, 10, ev.type === 'parry' ? [255, 220, 120] : [200, 220, 255]); game.staggerT = Math.max(game.staggerT || 0, 0.35); }
     if (ev.type === 'propKill' && ev.e) ev.e.styleTag = 'ENVIRONMENT';
     if (ev.type === 'propKill' && ev.e) killEnemy(ev.e, ev.dx || 0, ev.dy || 0, events);
@@ -962,7 +982,11 @@ function updateCamera(dt) {
   const look = clamp(p.vx * 0.5, -50, 50);
   let tx = clamp(p.x + look - W / 2, 0, r.w - W);
   let ty = clamp(p.y - H * 0.62, 0, Math.max(0, r.h - H));
-  if (game.floor && game.zone) ({ x: tx, y: ty } = clampCam(p.x + look - W / 2, p.y - H * 0.62, game.zone.def.box, r)); // camera stays inside the zone
+  const bx = game.floor && game.zone && game.zone.def.box;
+  // camera stays inside the zone, unless Kit has left its box (dropped back into the zone before): then it follows him
+  // (floor 4 fun check: falling back from 4-3 into 4-2 left Kit walking around off screen)
+  const inside = bx && p.x >= bx.x0 - 8 && p.x <= bx.x1 + 8 && p.y - 20 <= bx.y1 && p.y >= bx.y0 - 8;
+  if (inside) ({ x: tx, y: ty } = clampCam(p.x + look - W / 2, p.y - H * 0.62, bx, r));
   game.cam.x = lerp(game.cam.x, tx, 1 - Math.exp(-dt * 5));
   game.cam.y = lerp(game.cam.y, ty, 1 - Math.exp(-dt * 5));
 }
@@ -1225,7 +1249,7 @@ function render() {
   if (game.room.hooks && game.room.hooks.drawDyn) game.room.hooks.drawDyn(api, dyn, cam);
   if (game.state !== 'replay') drawHud();
   if (game.state !== 'title' && game.room.hooks && game.room.hooks.drawHud) game.room.hooks.drawHud(api, hud);
-  if (game.state !== 'title' && game.state !== 'replay' && game.floor) { drawZoneHud(); if (game.state !== 'results') drawCombo(); drawDeathMark(cam); drawSpawnPulse(cam); }
+  if (game.state !== 'title' && game.state !== 'replay' && game.floor) { drawZoneHud(); if (game.state !== 'results') drawCombo(); drawDeathMark(cam); drawSpawnPulse(cam); drawLastEnemy(cam); }
   if (game.state === 'results' && game.results) drawResults();
   if (game.state === 'replay' && game.replay) drawReplay();
   if (game.paused) { drawControls(game.state === 'title' ? 'CONTROLS' : 'PAUSED: CLICK OR H TO GO ON'); drawSettings(); }
