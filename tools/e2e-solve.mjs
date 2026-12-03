@@ -9,7 +9,7 @@ const out = path.resolve(process.argv[2] || 'test-results/solve'); fs.mkdirSync(
 const server = http.createServer((req, res) => { const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(p)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(p).pipe(res); }).listen(0);
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-let fails = 0, checks = 0; const MIN_CHECKS = 18;
+let fails = 0, checks = 0; const MIN_CHECKS = 19;
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 const HELPERS = () => {
   window.__key = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code }));
@@ -185,6 +185,16 @@ async function open(zone) {
     return { py: Math.round(p.y), camY: Math.round(g.cam.y), onScreen: p.y > g.cam.y + 10 && p.y < g.cam.y + 262 };
   });
   check('4-3: Kit outside the zone box stays on screen (camera follows him)', r.onScreen, r);
+  await page.close();
+}
+{ // 3-7: falling into the electric pit below the walkway ends the try (restart on the jib) instead of bouncing forever
+  const { page, ev } = await open('3-7');
+  const r = await ev(() => {
+    const g = __game, p = g.player; p.x = 840; p.y = 480; p.vy = 0; let f = 0;
+    for (; f < 400 && g.floor.deaths === 0; f++) __step(1);
+    return { secs: +(f / 60).toFixed(2), deaths: g.floor.deaths };
+  });
+  check('3-7: a fall into the electric pit ends the try within 4 s', r.deaths === 1 && r.secs <= 4, r);
   await page.close();
 }
 { // 5-1: a roll into the Collector passes through him and leaves Kit at his back

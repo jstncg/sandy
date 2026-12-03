@@ -371,8 +371,8 @@ function drawCable(p, P, t) {
   const dot = (q, k) => {
     if (live) {
       const flick = (Math.floor(t * 24) + k) % 5 === 0;
-      P(q.x, q.y, flick ? [255, 250, 190] : [255, 200, 40].map((v) => Math.round(v * hum)), flick ? 140 : 70, 255, true);
-      P(q.x - 1, q.y, [255, 150, 20], 30, 200, true); P(q.x + 1, q.y, [255, 150, 20], 30, 200, true);
+      P(q.x, q.y, flick ? [255, 250, 190] : [255, 210, 60].map((v) => Math.round(v * hum)), flick ? 200 : 130, 255, true);
+      P(q.x - 1, q.y, [255, 150, 20], 70, 220, true); P(q.x + 1, q.y, [255, 150, 20], 70, 220, true);
       if ((Math.floor(t * 12) * 13 + k * 7) % 23 === 0) { const d = (k % 2 ? 1 : -1) * (2 + (k % 3)); P(q.x + d, q.y - 1, [255, 240, 160], 160, 255, true); P(q.x + d * 1.5, q.y - 2, [255, 210, 80], 90, 220, true); }
     } else { P(q.x, q.y, C.wire); P(q.x, q.y - 1, C.wireL, 0, 120); }
     if (live && (Math.floor(t * 20) + k * 7) % 41 === 0) { P(q.x, q.y, C.sparkHot, 255); P(q.x + 1, q.y - 1, C.spark, 220); P(q.x - 1, q.y + 1, C.spark, 200); }

@@ -146,7 +146,7 @@ function startFloor(n, zoneId) {
   game.floor = { n, def: f, t: 0, deaths: 0, kills0: game.kills, replays: [], score: 0, zoneScore0: 0, bestCombo: 0 };
   game.results = null; game.ended = false; game.msgT = 0;
   enterZone(zoneId ? zoneIndex(f, zoneId) : 0, true);
-  game.titleCard = { s: f.name, sub: 'FLOOR ' + n + (f.sub ? ': ' + f.sub : ''), t: 3.2 };
+  game.titleCard = { s: f.name, sub: 'FLOOR ' + n + (f.sub ? ': ' + f.sub : ''), t: 3.2, fast: true };
   if (!params.has('test')) try { localStorage.setItem('small-change-floor', String(n)); } catch (e) { /* storage off */ }
 }
 function endGame() {
@@ -664,6 +664,9 @@ function aimDir(p) {
 // Zap water no longer kills: it throws Kit up and back (and gives the lunge back) so a missed jump is a do-over.
 function zapBounce(p) {
   if (p.zapT > 0) return;
+  // on floors, a third zap within 4 s ends the try (fun check: Kit bounced in a pit for 100+ frames with no way out)
+  game.zapLog = (game.zapLog || []).filter((t) => game.time - t < 4); game.zapLog.push(game.time);
+  if (game.floor && game.zapLog.length >= 3) { game.zapLog = []; game.zapDie = true; return; }
   p.zapT = 0.35; p.vy = -330; p.vx = -(Math.sign(p.vx) || p.facing) * 90; p.grounded = false; refillDash(p);
   say('ZAP!', 0.5); audio.land(); sparks(p.x, p.y - 2, 12, [150, 230, 255]); game.shake = Math.max(game.shake, 2.5); game.flash = 0.12; game.flashCol = [0.5, 0.8, 1];
 }
@@ -786,6 +789,7 @@ function update(dt) {
   if (!p.caught && room.hazards && room.hazards.some((z) => p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - p.h < z.y + z.h))
     zapBounce(p); // the rooms' electric water throws Kit back up (the rooftop gaps were built for that); zap props kill
   if (!p.caught && room.hazards && p.y > room.h + 24) events.push({ type: 'die', why: '' });
+  if (game.zapDie) { game.zapDie = false; if (!p.caught) events.push({ type: 'killPlayer', by: 'zap' }); }
   // cracked grates and shutters break under a slash or a roll
   if (room.doors) {
     const hitting = slashActive(p) || p.roll > 0 || p.invuln > 0;
@@ -803,6 +807,7 @@ function update(dt) {
     } else {
       let best = null, bd = 22;
       for (const it of game.items) { const d = Math.hypot(it.x - p.x, it.y - p.y + 4); if (d < bd) { bd = d; best = it; } }
+      if (!best && !(game.nothingT > 0)) { game.popups.push({ x: p.x, y: p.y - 30, s: 'NOTHING TO PICK UP', t: 0.7, c: [170, 170, 185] }); game.nothingT = 0.8; } // fun check: presses did nothing visible
       if (best) { p.held = best.kind; game.items = game.items.filter((q) => q !== best); audio.pickup(); }
     }
   }
@@ -950,7 +955,11 @@ function update(dt) {
   if (game.msgT > 0) game.msgT -= dt;
   if (game.combo) { if (game.combo.t > 0) game.combo.t -= dt; if (game.combo.pop > 0) game.combo.pop -= dt * 6; }
   if (game.miss) { game.miss.t -= dt; if (game.miss.t <= 0) game.miss = null; }
-  if (game.titleCard) { game.titleCard.t -= dt; if (game.titleCard.t <= 0) game.titleCard = null; }
+  if (game.titleCard) {
+    // a floor title gets out of the way once Kit moves (fun check: it covered the first fights)
+    if (game.titleCard.fast && game.titleCard.t < 2.6 && game.player && Math.abs(game.player.vx) > 10) game.titleCard.t = Math.min(game.titleCard.t, 0.5);
+    game.titleCard.t -= dt; if (game.titleCard.t <= 0) game.titleCard = null;
+  }
   if (game.state === 'play' && game.floor) recFrame();
   input.endStep();
 }
@@ -966,7 +975,7 @@ function computePrompts(p, room) {
   if (near && teach('kill') && teach('slash')) out.push({ id: 'slash', x: p.x, y: p.y - 24, keys: ['CLICK'], text: 'SLASH' });
   else if (near && (game.used.kill || 0) >= 1 && teach('slow') && !game.slow.on && game.slow.meter > 0.5) out.push({ id: 'slow', x: p.x, y: p.y - 24, keys: ['SHIFT'], text: 'HOLD: SLOW TIME' });
   if (p.held && teach('throw')) out.push({ id: 'throw', x: p.x, y: p.y - 24, keys: ['R-CLICK'], text: 'THROW' });
-  else if (!p.held && teach('throw') && game.items.some((it) => Math.hypot(it.x - p.x, it.y - p.y + 4) < 22)) out.push({ id: 'pickup', x: p.x, y: p.y - 24, keys: ['R-CLICK'], text: 'PICK UP' });
+  else if (!p.held && game.items.some((it) => Math.hypot(it.x - p.x, it.y - p.y + 4) < 22)) out.push({ id: 'pickup', x: p.x, y: p.y - 24, keys: ['R-CLICK'], text: 'PICK UP' });
   if (p.abilities.walljump && !p.grounded && p.wallDir && teach('walljump'))
     out.push({ id: 'walljump', x: p.x, y: p.y - 24, keys: ['W'], text: 'WALL JUMP' });
   if (p.grounded && !(p.roll > 0)) {
@@ -1019,6 +1028,7 @@ function updateParticles(rdt) {
   game.hitFlash = Math.max(0, game.hitFlash - rdt * 20);
   if (game.deathMark && game.state !== 'rewind') game.deathMark.t -= rdt;
   if (game.gateHintT > 0) game.gateHintT -= rdt;
+  if (game.nothingT > 0) game.nothingT -= rdt;
   if (game.spawnPulse > 0) game.spawnPulse -= rdt;
   if (game.hitRay && (game.hitRay.t -= rdt) <= 0) game.hitRay = null;
   for (const r of game.rings) r.t -= rdt; game.rings = game.rings.filter((r) => r.t > 0);

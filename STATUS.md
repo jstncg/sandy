@@ -182,3 +182,8 @@ only) passes.
   tester got lost in 2-5); the camera leads vertically while climbing or falling (Kit was near the top edge, shot by
   an unseen gunman); the title band is lighter. Noted, not changed: floor 2 never threatened the tester (slow meter
   5 s, refills in 6 s; slow-time lunges beat everything) - a difficulty call for Justin.
+- Loop 12 (~11:40-12:20Z): re-check of 3-5 to 4-1 (9 min, ~150k tokens). Confirmed: the brute rework plays well
+  (roll his swing, BACKSTAB, 4x combo in 3-7 was the tester's best moment). Fixed: falling into 3-7's electric pit
+  bounced Kit for 100+ frames with no way out; on floors a third zap within 4 s now ends the try (bot check, 19);
+  a pick-up press with nothing in reach says NOTHING TO PICK UP, and the PICK UP prompt shows whenever an item is in
+  reach; live cables glow brighter; the floor title fades as soon as Kit moves.
