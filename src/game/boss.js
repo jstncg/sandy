@@ -1,15 +1,688 @@
-// STUB (engine builder). The boss builder replaces this file; keep the API (docs/ZONES-SPEC.md section 5).
-// main.js: a zone whose room is 'boss' gets game.boss = createBoss(room) on first entry. A null boss (this stub)
-// means the zone clears on its enemies alone. On Kit's death main calls resetBossPhase(b) (not createBoss), removes
-// enemies the boss spawned and re-creates the zone's own enemy defs. The zone counts as cleared once b.dead is true
-// (or a 'bossDead' event arrives) and every counted enemy is down.
-// updateBoss(b, { room, player, bullets, enemies, wtime, meter }, worldDt, events) every play frame.
-// slashBoss(b, hitFn, dx, dy, player, events) on every frame a slash is active (same hitFn object per slash).
-// Events main handles: bossHit { x, y }, bossPhase { n, msg? }, bossDead, killPlayer, spawn { defs }, shake { amount }.
-export function createBoss(room) { return null; }
-export function resetBossPhase(b) { }
-export function updateBoss(b, ctx, dt, events) { }
-export function slashBoss(b, hitFn, dx, dy, player, events) { }
-export function drawBoss(b, dyn, cam, t) { }
-export function bossLights(b) { return []; }
-export function drawBossBar(b, hud) { }
+// The Collector: the floor 5 boss (docs/ZONES-SPEC.md section 5, katana-zero-study.md section 16). Our own design: a
+// heavy-set debt collector in a long dark coat with a steel coin box strapped to his back. 9 hits in 3 phases plus a
+// throw finisher. One hit still kills Kit. He blocks every frontal slash; damage only comes from openings:
+//   Phase 1 Volley:   3-shot burst (0.4 s red aim line; a deflected shot = hit) and a charge (0.6 s crouch tell; he
+//                     stuns himself on the wall for 1.0 s; a slash from behind = hit). After hit 2, one door wave.
+//   Phase 2 Mines:    bats 3 blinking coin mines (slash one back into him = hit) and a stomp (0.5 s raised foot, a
+//                     shockwave along the floor; jump it or be off the floor; 0.8 s back-open recover = hit).
+//   Phase 3 Armour:   a slow chest-height laser sweep (not deflectable) forces Kit off the floor; then he holds still
+//                     1.0 s and the glowing coin box on his back takes a downward slash from above = hit.
+//   Finisher:         he drops his gun; Kit throws it back.
+// Every attack has the same tell every time; the order inside a phase cycles a fixed shuffled list. Each phase is a
+// checkpoint (resetBossPhase). All updates take WORLD dt, so time slow slows him. No Math.random anywhere.
+import { clamp, sign, hash2 } from '../engine/core.js';
+import { solidAtPx, tileAt, ONEWAY } from './world.js';
+import { killEnemy } from './enemies.js';
+import { drawText, textWidth } from '../engine/painter.js';
+
+// ---------------------------------------------------------------------------------------------------------------
+// Tuning (world seconds, px)
+export const BOSS = {
+  W: 24, H: 58, WALK: 52, KEEP: 130, HITS: 9, PER_PHASE: 3, INTRO: 1.2,
+  GAP: [0.9, 0.7, 0.6],
+  AIM_FIRST: 0.4, AIM_NEXT: 0.35, AIM_LOCK: 0.12, SHOTS: 3, BULLET: 330,
+  CHARGE_TELL: 0.6, CHARGE_SPEED: 340, STUN: 1.0,
+  MINE_TELL: 0.4, MINE_EVERY: 0.2, MINE_FLIGHT: 0.7, MINE_G: 600, MINE_LIFE: 7, MINE_BACK: 320, MINE_BLAST: 16,
+  STOMP_TELL: 0.5, WAVE_SPEED: 250, WAVE_H: 10, RECOVER: 0.8,
+  SWEEP_WALK: 70, SWEEP_TELL: 0.8, SWEEP_TIME: 2.4, SWEEP_TOP: 44, SWEEP_LOW: 4, HOLD: 1.0,
+  HURT: 0.6, SHIFT: 1.6, REDROP: 1.0,
+};
+const K = BOSS;
+// fixed shuffled attack lists (cycled); in phase 2 every stomp follows a volley so the meter is often low
+export const ORDER = [
+  ['volley', 'charge', 'volley', 'volley', 'charge', 'volley', 'charge'],
+  ['volley', 'stomp', 'mines', 'volley', 'stomp', 'mines'],
+  ['sweep', 'volley', 'sweep', 'stomp', 'sweep', 'mines'],
+];
+
+function arenaOf(room) {
+  if (room.arena) return room.arena;
+  const fy = room.h - 32;
+  return { floorY: fy, x0: 24, x1: room.w - 24, cx: room.w / 2, doors: [{ x: 14, y: fy, face: 1 }, { x: room.w - 14, y: fy, face: -1 }], bossStart: { x: room.w - 120, y: fy, face: -1 }, ledges: [], ledgeY: fy - 56 };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Lifecycle
+
+export function createBoss(room) {
+  const ar = arenaOf(room);
+  const b = {
+    room, ar, w: K.W, h: K.H, x: ar.bossStart.x, y: ar.floorY, facing: ar.bossStart.face, phase: 0, hits: 0,
+    state: 'idle', t: 0, ai: 0, gapT: K.INTRO, anim: 0, clock: 0, mines: [], waves: [], laser: null, aim: null,
+    waveSent: false, hurtT: 0, flashT: 0, barFlash: 0, gunOut: false, gunT: 0, bulletsRef: null, dead: false,
+    shot: 0, aimT: 0, aimDir: null, dir: 1, minesLeft: 0, mineT: 0, blocked: 0, sparks: [], lastSlash: null,
+  };
+  return b;
+}
+
+// Restart the current phase (Kit died): his spot, hits back to the phase start, the attack list from the top.
+export function resetBossPhase(b) {
+  const ar = b.ar;
+  Object.assign(b, {
+    x: ar.bossStart.x, y: ar.floorY, facing: ar.bossStart.face, hits: b.phase * K.PER_PHASE, state: 'idle', t: 0,
+    ai: 0, gapT: K.INTRO, mines: [], waves: [], laser: null, aim: null, waveSent: false, hurtT: 0, flashT: 0,
+    gunOut: false, gunT: 0, dead: false, shot: 0, aimT: 0, minesLeft: 0, sparks: [], lastSlash: null,
+  });
+  if (b.bulletsRef) for (let i = b.bulletsRef.length - 1; i >= 0; i--) if (b.bulletsRef[i].boss) b.bulletsRef.splice(i, 1);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Helpers
+
+const kitBox = (p) => ({ x0: p.x - 3, x1: p.x + 3, y0: p.y - (p.h || 14), y1: p.y });
+const bodyBox = (b) => ({ x0: b.x - b.w / 2, x1: b.x + b.w / 2, y0: b.y - b.h, y1: b.y });
+const overlap = (a, c) => a.x0 < c.x1 && a.x1 > c.x0 && a.y0 < c.y1 && a.y1 > c.y0;
+const inBox = (x, y, q, pad = 0) => x > q.x0 - pad && x < q.x1 + pad && y > q.y0 - pad && y < q.y1 + pad;
+export function boxPoint(b) { return { x: b.x - b.facing * 11, y: b.y - 50 }; } // the coin box (weak point) centre
+function muzzle(b) {
+  const d = b.aimDir || { x: b.facing, y: 0 };
+  return { x: b.x + b.facing * 7 + d.x * 21, y: b.y - 44 + d.y * 21 };
+}
+function raycast(room, x, y, dx, dy, max = 640) {
+  for (let d = 0; d < max; d += 2) { const px = x + dx * d, py = y + dy * d; if (solidAtPx(room, px, py)) return { x: px, y: py }; }
+  return { x: x + dx * max, y: y + dy * max };
+}
+function killKit(p, events, by) {
+  if (p.caught) return;
+  if (!events.some((e) => e.type === 'killPlayer')) events.push({ type: 'killPlayer', by });
+}
+const alive = (b) => !['downed', 'dead'].includes(b.state);
+const vulnerableState = (b) => !['hurt', 'shift', 'downed', 'dead'].includes(b.state);
+
+function setState(b, s, t = 0) { b.state = s; b.t = t; }
+function nextAttack(b) { const list = ORDER[b.phase]; const a = list[b.ai % list.length]; b.ai++; return a; }
+function toIdle(b) { setState(b, 'idle'); b.gapT = K.GAP[b.phase]; b.aim = null; b.laser = null; }
+
+function hit(b, events, how) {
+  if (!vulnerableState(b)) return false;
+  b.hits++; b.flashT = 0.12; b.barFlash = 0.5; b.aim = null; b.laser = null;
+  events.push({ type: 'bossHit', hits: b.hits, phase: b.phase + 1, how, x: b.x, y: b.y - b.h * 0.6 });
+  events.push({ type: 'shake', k: 5 });
+  if (b.phase === 0 && b.hits === 2 && !b.waveSent) { // one door wave of 2 gunmen
+    b.waveSent = true;
+    events.push({ type: 'spawn', defs: b.ar.doors.map((d) => ({ kind: 'gunman', x: d.x, y: d.y, face: d.face, patrol: null, turnEvery: 0 })) });
+  }
+  setState(b, 'hurt'); b.hurtT = K.HURT;
+  return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Update. ctx = { room, player, bullets, enemies, items?, wtime, meter }
+
+export function updateBoss(b, ctx, dt, events) {
+  const p = ctx.player, ar = b.ar, room = ctx.room || b.room;
+  b.bulletsRef = ctx.bullets;
+  b.anim += dt; b.clock += dt; b.t += dt;
+  b.flashT = Math.max(0, b.flashT - dt); b.barFlash = Math.max(0, b.barFlash - dt);
+  for (const s of b.sparks) s.t -= dt; b.sparks = b.sparks.filter((s) => s.t > 0);
+  const calm = p.caught || p.graceT > 0; // safe entry: nothing starts while Kit has grace
+  const dx = p.x - b.x;
+
+  switch (b.state) {
+    case 'idle': {
+      // keep a working distance from Kit, face him, then start the next attack in the list
+      if (Math.abs(dx) > 2) b.facing = sign(dx);
+      const want = Math.abs(dx) < K.KEEP - 20 ? -sign(dx) : Math.abs(dx) > K.KEEP + 40 ? sign(dx) : 0;
+      b.vx = want * K.WALK;
+      b.x = clamp(b.x + b.vx * dt, ar.x0 + b.w / 2 + 2, ar.x1 - b.w / 2 - 2);
+      if (!calm) b.gapT -= dt;
+      if (b.gapT <= 0) startAttack(b, nextAttack(b), p, events);
+      break;
+    }
+    case 'volley': {
+      b.vx = 0;
+      b.aimT -= dt;
+      if (b.aimT > K.AIM_LOCK || !b.aimDir) { // tracking; the last AIM_LOCK seconds the line freezes
+        if (Math.abs(dx) > 2) b.facing = sign(dx);
+        const sx = b.x + b.facing * 7, sy = b.y - 44, ax = p.x - sx, ay = (p.y - 8) - sy, n = Math.hypot(ax, ay) || 1;
+        let ux = ax / n, uy = ay / n;
+        if (ux * b.facing < 0.3) { ux = b.facing * 0.3; uy = sign(uy || 1) * Math.sqrt(1 - 0.09); }
+        b.aimDir = { x: ux, y: uy };
+      }
+      const m = muzzle(b);
+      b.aim = { x0: m.x, y0: m.y, ...raycast(room, m.x, m.y, b.aimDir.x, b.aimDir.y), locked: b.aimT <= K.AIM_LOCK };
+      if (b.aimT <= 0) {
+        if (ctx.bullets) ctx.bullets.push({ x: m.x, y: m.y, px: m.x, py: m.y, vx: b.aimDir.x * K.BULLET, vy: b.aimDir.y * K.BULLET, owner: 'enemy', t: 0, kind: 'bullet', boss: true });
+        events.push({ type: 'shoot', x: m.x, y: m.y, boss: true });
+        b.shot++; b.gunT = 0.09;
+        if (b.shot >= K.SHOTS) toIdle(b); else b.aimT = K.AIM_NEXT;
+      }
+      break;
+    }
+    case 'chargeTell': { // crouch, lowered head, coat drawn back: 0.6 s, always the same
+      if (b.t >= K.CHARGE_TELL) { setState(b, 'charge'); events.push({ type: 'shake', k: 1.5 }); }
+      break;
+    }
+    case 'charge': {
+      b.vx = b.dir * K.CHARGE_SPEED;
+      const lim = b.dir > 0 ? ar.x1 - b.w / 2 : ar.x0 + b.w / 2;
+      b.x += b.vx * dt;
+      if (!p.caught && !(p.invuln > 0) && overlap(kitBox(p), bodyBox(b))) killKit(p, events, 'charge');
+      if ((b.dir > 0 && b.x >= lim) || (b.dir < 0 && b.x <= lim)) {
+        b.x = lim; b.vx = 0; setState(b, 'stun'); events.push({ type: 'shake', k: 6 }); events.push({ type: 'bossStun', x: b.x + b.dir * b.w / 2, y: b.y - 30 });
+      }
+      break;
+    }
+    case 'stun': { if (b.t >= K.STUN) { b.facing = -b.facing; toIdle(b); } break; }
+    case 'minesTell': {
+      if (b.t >= K.MINE_TELL) { setState(b, 'mines'); b.minesLeft = 3; b.mineT = 0; }
+      break;
+    }
+    case 'mines': {
+      b.mineT -= dt;
+      if (b.mineT <= 0 && b.minesLeft > 0) {
+        const k = 3 - b.minesLeft, hx = b.x + b.facing * 12, hy = b.y - 50;
+        const offs = [-44, 0, 44], tx = clamp(p.x + offs[k] * b.facing, ar.x0 + 10, ar.x1 - 10), ty = ar.floorY - 2, T = K.MINE_FLIGHT;
+        b.mines.push({ x: hx, y: hy, vx: (tx - hx) / T, vy: (ty - hy - 0.5 * K.MINE_G * T * T) / T, state: 'fly', t: 0, seed: k + b.ai * 3 });
+        events.push({ type: 'bossBat', x: hx, y: hy });
+        b.minesLeft--; b.mineT = K.MINE_EVERY;
+      }
+      if (b.minesLeft <= 0 && b.mineT <= 0) toIdle(b);
+      break;
+    }
+    case 'stompTell': { // the raised foot, 0.5 s
+      if (b.t >= K.STOMP_TELL) {
+        setState(b, 'recover');
+        for (const d of [-1, 1]) b.waves.push({ x: b.x + d * (b.w / 2), dir: d, t: 0 });
+        events.push({ type: 'shake', k: 6 }); events.push({ type: 'bossStomp', x: b.x, y: b.y });
+      }
+      break;
+    }
+    case 'recover': { if (b.t >= K.RECOVER) toIdle(b); break; } // hunched forward: back open
+    case 'sweepWalk': { // walks to the middle (part of the tell, every time)
+      const d = ar.cx - b.x;
+      if (Math.abs(d) < 2) { b.x = ar.cx; setState(b, 'sweepTell'); }
+      else { b.facing = sign(d); b.x += sign(d) * Math.min(Math.abs(d), K.SWEEP_WALK * dt); }
+      break;
+    }
+    case 'sweepTell': {
+      if (Math.abs(dx) > 2) b.facing = -sign(dx); // he plants facing away from Kit: the glowing box is in plain view
+      b.laser = { y: ar.floorY - K.SWEEP_TOP, hot: false, k: b.t / K.SWEEP_TELL };
+      if (b.t >= K.SWEEP_TELL) setState(b, 'sweep');
+      break;
+    }
+    case 'sweep': {
+      const u = clamp(b.t / K.SWEEP_TIME, 0, 1);
+      const off = K.SWEEP_TOP - (K.SWEEP_TOP - K.SWEEP_LOW) * Math.sin(Math.PI * u);
+      const y = ar.floorY - off;
+      const L = raycast(room, b.x, y, -1, 0), R = raycast(room, b.x, y, 1, 0);
+      b.laser = { y, x0: L.x, x1: R.x, hot: true, k: 1 };
+      const kb = kitBox(p);
+      if (!p.caught && kb.y0 < y + 1.5 && kb.y1 > y - 1.5 && p.x > L.x && p.x < R.x) killKit(p, events, 'laser');
+      if (u >= 1) { b.laser = null; setState(b, 'hold'); }
+      break;
+    }
+    case 'hold': { if (b.t >= K.HOLD) toIdle(b); break; } // steam from the box, the box glows: the opening
+    case 'hurt': {
+      b.hurtT -= dt; b.x = clamp(b.x - b.facing * 30 * dt, ar.x0 + b.w / 2, ar.x1 - b.w / 2);
+      if (b.hurtT <= 0) {
+        if (b.hits >= K.HITS) { setState(b, 'downed'); dropGun(b, ctx, events); events.push({ type: 'bossDown' }); }
+        else if (b.hits % K.PER_PHASE === 0) { setState(b, 'shift'); b.mines = []; b.waves = []; clearBossBullets(b); }
+        else toIdle(b);
+      }
+      break;
+    }
+    case 'shift': { // a roar between phases; the next phase starts here (and restarts here after a death)
+      if (b.t >= K.SHIFT) {
+        b.phase++; b.ai = 0; b.waveSent = false; toIdle(b); b.gapT = 0.5;
+        events.push({ type: 'bossPhase', phase: b.phase + 1 });
+      }
+      break;
+    }
+    case 'downed': {
+      // the finisher: the dropped gun thrown back. If it's lost (thrown into a wall), it clatters back by his knee.
+      const items = ctx.items;
+      const thrown = (ctx.bullets || []).some((q) => q.kind === 'throw' && q.item === 'gun');
+      const lying = items ? items.some((it) => it.kind === 'gun') : true;
+      if (!thrown && !lying && p.held !== 'gun') { b.gunT += dt; if (b.gunT > K.REDROP) dropGun(b, ctx, events); } else b.gunT = 0;
+      break;
+    }
+    default: break;
+  }
+
+  // body contact: shoves Kit out (only the charge kills)
+  if (b.state !== 'dead' && !p.caught && b.state !== 'charge') {
+    const kb = kitBox(p), bb = bodyBox(b);
+    if (overlap(kb, bb) && p.y > bb.y0 + 6) {
+      const s = sign(p.x - b.x) || -b.facing;
+      p.x = clamp(b.x + s * (b.w / 2 + 3.5), ar.x0 + 4, ar.x1 - 4);
+      if (sign(p.vx) === -s) p.vx = 0;
+    }
+  }
+
+  updateMines(b, ctx, dt, events, room);
+  updateWaves(b, p, dt, events);
+  checkBullets(b, ctx, events);
+  if (b.gunT > 0 && b.state !== 'downed') b.gunT = Math.max(0, b.gunT - dt);
+}
+
+function startAttack(b, a, p, events) {
+  const dx = p.x - b.x;
+  b.aim = null;
+  if (a === 'volley') { setState(b, 'volley'); b.shot = 0; b.aimT = K.AIM_FIRST; b.aimDir = null; events.push({ type: 'aim', boss: true }); }
+  else if (a === 'charge') { b.dir = sign(dx) || b.facing; b.facing = b.dir; setState(b, 'chargeTell'); }
+  else if (a === 'mines') { b.facing = sign(dx) || b.facing; setState(b, 'minesTell'); }
+  else if (a === 'stomp') { b.facing = sign(dx) || b.facing; setState(b, 'stompTell'); }
+  else if (a === 'sweep') setState(b, 'sweepWalk');
+}
+
+function clearBossBullets(b) {
+  if (b.bulletsRef) for (let i = b.bulletsRef.length - 1; i >= 0; i--) if (b.bulletsRef[i].boss && b.bulletsRef[i].owner === 'enemy') b.bulletsRef.splice(i, 1);
+}
+
+function dropGun(b, ctx, events) {
+  const item = { kind: 'gun', x: clamp(b.x + b.facing * 20, b.ar.x0 + 8, b.ar.x1 - 8), y: b.ar.floorY, bossGun: true };
+  if (ctx.items) ctx.items.push(item); else events.push({ type: 'drop', item });
+  b.gunOut = true; b.gunT = 0;
+}
+
+// Coin mines: fly in an arc, land and blink; a slash sends one back (player-owned); touching one kills Kit.
+function updateMines(b, ctx, dt, events, room) {
+  const p = ctx.player, ar = b.ar;
+  for (const m of b.mines) {
+    m.t += dt;
+    const px = m.x, py = m.y;
+    if (m.state === 'fly') {
+      m.vy += K.MINE_G * dt; m.x += m.vx * dt; m.y += m.vy * dt;
+      // lands on the floor or on a catwalk it falls onto
+      const tx = Math.floor(m.x / 8), ty = Math.floor((m.y + 2) / 8), tyPrev = Math.floor((py + 2) / 8);
+      if (m.vy > 0 && ty !== tyPrev && tileAt(room, tx, ty) === ONEWAY) { m.y = ty * 8 - 2; m.state = 'armed'; m.t = 0; }
+      if (m.y >= ar.floorY - 2) { m.y = ar.floorY - 2; m.state = 'armed'; m.t = 0; }
+      if (solidAtPx(room, m.x, m.y - 2) && m.state === 'fly') { m.vx *= -0.3; m.x = px; }
+    } else if (m.state === 'back') {
+      m.x += m.vx * dt; m.y += m.vy * dt;
+      if (alive(b) && inBox(m.x, m.y, bodyBox(b), 3)) {
+        m.state = 'boom'; m.t = 0;
+        if (b.phase === 1 && hit(b, events, 'mine')) { /* counted */ } else block(b, m.x, m.y, events);
+        continue;
+      }
+      for (const e of ctx.enemies || []) if (!e.dead && Math.abs(e.x - m.x) < e.w / 2 + 3 && m.y > e.y - e.h && m.y < e.y) { killEnemy(e, m.vx, m.vy, events); m.state = 'boom'; m.t = 0; }
+      if (m.state === 'back' && (solidAtPx(room, m.x, m.y) || m.t > 2)) { m.state = 'boom'; m.t = 0; }
+    } else if (m.state === 'armed') {
+      if (m.t > K.MINE_LIFE) { m.state = 'boom'; m.t = 0; if (Math.hypot(p.x - m.x, p.y - 6 - m.y) < K.MINE_BLAST && !(p.invuln > 0)) killKit(p, events, 'mine'); }
+    } else if (m.state === 'boom') continue;
+    if ((m.state === 'fly' || m.state === 'armed') && !p.caught && !(p.invuln > 0) && inBox(m.x, m.y, kitBox(p), 3)) {
+      killKit(p, events, 'mine'); m.state = 'boom'; m.t = 0;
+    }
+  }
+  b.mines = b.mines.filter((m) => !(m.state === 'boom' && m.t > 0.35));
+}
+
+// Floor shockwaves: run along the floor to the walls; anyone with feet near the floor at the crest dies.
+function updateWaves(b, p, dt, events) {
+  const ar = b.ar;
+  for (const w of b.waves) {
+    w.t += dt; w.x += w.dir * K.WAVE_SPEED * dt;
+    if (!p.caught && Math.abs(p.x - w.x) < 7 && p.y > ar.floorY - K.WAVE_H) killKit(p, events, 'shockwave');
+  }
+  b.waves = b.waves.filter((w) => w.x > ar.x0 - 20 && w.x < ar.x1 + 20);
+}
+
+// Player-owned bullets (deflected shots) and thrown items that reach him.
+function checkBullets(b, ctx, events) {
+  const bs = ctx.bullets; if (!bs || b.state === 'dead') return;
+  const box = bodyBox(b);
+  for (let i = bs.length - 1; i >= 0; i--) {
+    const q = bs[i];
+    if (q.owner !== 'player') continue;
+    const x0 = q.px ?? q.x, y0 = q.py ?? q.y;
+    let touch = false;
+    const n = Math.max(1, Math.ceil(Math.hypot(q.x - x0, q.y - y0) / 2));
+    for (let k = 0; k <= n && !touch; k++) touch = inBox(x0 + (q.x - x0) * k / n, y0 + (q.y - y0) * k / n, box, 1);
+    if (!touch) continue;
+    bs.splice(i, 1);
+    if (q.kind === 'throw') {
+      if (b.state === 'downed' && q.item === 'gun') {
+        setState(b, 'dead'); b.dead = true; b.flashT = 0.3; b.barFlash = 1;
+        events.push({ type: 'bossDead', x: b.x, y: b.y - 30 }); events.push({ type: 'shake', k: 8 });
+      } else block(b, q.x, q.y, events);
+    } else if (b.phase === 0 && vulnerableState(b)) hit(b, events, 'deflect');
+    else block(b, q.x, q.y, events);
+  }
+}
+
+function block(b, x, y, events) {
+  b.sparks.push({ x, y, t: 0.18 });
+  events.push({ type: 'spark', x, y }); events.push({ type: 'bossBlock', x, y });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Kit's slash. Call once per frame while the slash is active; each slash connects at most once with the boss and once
+// with each mine. Returns true if the slash touched him (hit or block).
+
+export function slashBoss(b, hitFn, dx, dy, player, events) {
+  const p = player, slash = p && p.slash;
+  // mines first: a slash sends a mine back the way Kit swung
+  for (const m of b.mines) {
+    if ((m.state !== 'fly' && m.state !== 'armed') || m.lastSlash === slash) continue;
+    if (!hitFn(m.x, m.y, 4)) continue;
+    m.lastSlash = slash;
+    const n = Math.hypot(dx, dy) || 1;
+    m.state = 'back'; m.t = 0; m.vx = dx / n * K.MINE_BACK; m.vy = dy / n * K.MINE_BACK;
+    events.push({ type: 'deflect', x: m.x, y: m.y });
+  }
+  if (b.state === 'dead' || (slash && b.lastSlash === slash)) return false;
+  const box = bodyBox(b);
+  let touched = false;
+  for (const k of [0.1, 0.35, 0.6, 0.85]) {
+    const y = b.y - b.h * k;
+    if (hitFn(b.x, y, b.w / 2) || hitFn(b.x - b.w / 2, y, 1) || hitFn(b.x + b.w / 2, y, 1)) { touched = true; break; }
+  }
+  const bp = boxPoint(b), onBox = hitFn(bp.x, bp.y, 6);
+  if (!touched && !onBox) return false;
+  b.lastSlash = slash;
+  const behind = (p.x - b.x) * b.facing < -2;
+  const above = p.y < b.y - 44;
+  let opening = false;
+  if (b.state === 'stun' && behind) opening = true; // phase 1: stunned on the wall, his back to Kit
+  if (b.state === 'recover' && (behind || above)) opening = true; // phase 2: hunched after the stomp
+  if (b.phase === 2) opening = b.state === 'hold' && onBox && dy > 0.25 && p.y < bp.y + 4; // phase 3: armour; only the box, from above
+  if (opening && hit(b, events, b.state === 'hold' ? 'box' : 'back')) {
+    if (b.state === 'hurt' && p.vy > 0 && b.phase === 2) p.vy = -200; // bounce off the box
+    return true;
+  }
+  if (b.state === 'downed') return true;
+  // blocked: a spark and a shove, never a kill
+  const s = sign(p.x - b.x) || -b.facing;
+  const sx = b.x + s * b.w / 2, sy = clamp(p.y - 8, box.y0 + 2, box.y1 - 2);
+  block(b, sx, sy, events);
+  p.vx = s * 170; if (!p.grounded) p.vy = Math.min(p.vy, -90);
+  if (p.dashT > 0) p.dashT = 0;
+  return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Lights (world space): a rim light, the coin box glow, tells (aim, charge, emitters), the laser, blinking mines.
+
+export function bossLights(b) {
+  const out = [];
+  if (!b) return out;
+  const f = b.facing, bp = boxPoint(b);
+  out.push({ x: b.x + f * 8, y: b.y - 36, radius: 40, r: 0.45, g: 0.4, b: 0.75, haze: 0.3, shadow: false, flash: true });
+  const boxHot = b.phase === 2 && b.state === 'hold';
+  out.push({ x: bp.x, y: bp.y - 2, radius: boxHot ? 60 : 26, r: boxHot ? 2.4 : 1.0, g: boxHot ? 1.6 : 0.62, b: 0.2, haze: boxHot ? 1.2 : 0.5, shadow: false, flash: true });
+  if (b.aim) {
+    out.push({ x: b.aim.x0, y: b.aim.y0, radius: 18, r: 2.0, g: 0.1, b: 0.18, haze: 0.9, shadow: false, flash: true });
+    out.push({ x: b.aim.x, y: b.aim.y, radius: 16, r: 2.2, g: 0.12, b: 0.2, haze: 0.6, shadow: false, flash: true });
+  }
+  if (b.gunT > 0 && b.state !== 'downed') { const m = muzzle(b); out.push({ x: m.x, y: m.y, radius: 90, r: 2.8, g: 2.0, b: 1.0, haze: 1.5, shadow: false, flash: true }); }
+  if (b.state === 'chargeTell' || b.state === 'stompTell' || b.state === 'minesTell') {
+    const tell = b.state === 'chargeTell' ? K.CHARGE_TELL : b.state === 'stompTell' ? K.STOMP_TELL : K.MINE_TELL, k = clamp(b.t / tell, 0, 1), g = 0.6 + 1.6 * k;
+    out.push({ x: b.x, y: b.y - b.h - 4, radius: 30 + 20 * k, r: 2.0 * g, g: 0.5 * g, b: 0.55 * g, haze: 0.8, shadow: false, flash: true });
+  }
+  if (b.laser) {
+    const y = b.laser.y;
+    if (b.laser.hot) for (const x of [b.laser.x0 + 30, b.x, b.laser.x1 - 30]) out.push({ x, y, radius: 70, r: 2.4, g: 0.2, b: 0.25, haze: 1.0, shadow: false, flash: true });
+    else out.push({ x: b.x + f * 9, y: b.y - 38, radius: 20 + 30 * b.laser.k, r: 2.2, g: 0.25, b: 0.3, haze: 1.0, shadow: false, flash: true });
+  }
+  let nm = 0;
+  for (const m of b.mines) {
+    if (nm >= 3) break;
+    if (m.state === 'boom') { out.push({ x: m.x, y: m.y, radius: 60 * (1 - m.t / 0.35), r: 2.8, g: 1.6, b: 0.6, haze: 1.2, shadow: false, flash: true }); nm++; }
+    else if (mineBlink(m)) { out.push({ x: m.x, y: m.y - 2, radius: 22, r: 2.2, g: 0.2, b: 0.2, haze: 0.8, shadow: false, flash: true }); nm++; }
+  }
+  for (const w of b.waves.slice(0, 2)) out.push({ x: w.x, y: b.ar.floorY - 4, radius: 36, r: 2.0, g: 1.1, b: 0.4, haze: 0.9, shadow: false, flash: true });
+  return out;
+}
+function mineBlink(m) {
+  if (m.state === 'back') return true;
+  const rate = m.state === 'armed' && m.t > K.MINE_LIFE - 2 ? 10 : 3;
+  return Math.floor(m.t * rate * 2) % 2 === 0;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Art. Painted into a small local buffer (x forward, y up from his feet), outlined, then flipped onto the layer.
+
+const INK = [8, 7, 12];
+const C = {
+  coat: [34, 30, 38], coatL: [56, 50, 62], coatD: [20, 18, 24], lapel: [74, 64, 80], trouser: [28, 28, 34], trouserL: [44, 44, 52],
+  boot: [16, 14, 18], bootL: [60, 56, 66], skin: [170, 118, 88], skinD: [124, 82, 62], stub: [92, 66, 56], cap: [44, 40, 36], capL: [76, 70, 60],
+  glass: [6, 6, 8], shirt: [120, 34, 40], belt: [18, 16, 20], gold: [224, 176, 76], goldD: [150, 112, 44],
+  box: [52, 50, 54], boxL: [92, 86, 80], boxD: [26, 24, 30], rivet: [176, 140, 70], slot: [255, 200, 90],
+  gun: [40, 42, 50], gunL: [100, 104, 118], plate: [88, 92, 104], plateL: [150, 156, 170], plateD: [46, 48, 58],
+  emit: [255, 90, 90], emitHot: [255, 230, 230], strap: [26, 22, 20],
+};
+let buf = new Map();
+const key = (x, y) => (x + 64) * 256 + (y + 128);
+function put(x, y, c, em = 0) { buf.set(key(Math.round(x), Math.round(y)), [c, em]); }
+function rect(x, y, w, h, c, em = 0) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) put(x + i, y + j, c, em); }
+function seg(x0, y0, x1, y1, w, c, em = 0) {
+  const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 2)), o = Math.floor((w - 1) / 2);
+  for (let k = 0; k <= n; k++) { const t = k / n, x = Math.round(x0 + (x1 - x0) * t) - o, y = Math.round(y0 + (y1 - y0) * t) - o; rect(x, y, w, w, c, em); }
+}
+
+function pose(b) {
+  const P = { crouch: 0, lean: 0, footUp: 0, step: 0, arm: null, armUp: 0, hunch: 0, kneel: 0, flare: 0, recoil: 0 };
+  const s = b.state, t = b.t;
+  if (s === 'idle' || s === 'sweepWalk') { P.step = Math.abs(b.vx || (s === 'sweepWalk' ? 1 : 0)) > 1 ? Math.sin(b.anim * 7) : 0; }
+  if (s === 'volley') { P.arm = b.aimDir; P.recoil = b.gunT > 0 ? 1 : 0; }
+  if (s === 'chargeTell') { const k = clamp(t / K.CHARGE_TELL, 0, 1); P.crouch = 6 * k; P.lean = 5 * k; P.flare = k; }
+  if (s === 'charge') { P.crouch = 4; P.lean = 7; P.flare = 1; P.step = Math.sin(b.anim * 16); }
+  if (s === 'stun') { P.lean = -3; P.hunch = 2; }
+  if (s === 'minesTell') { P.armUp = clamp(t / K.MINE_TELL, 0, 1); }
+  if (s === 'mines') { P.armUp = 1 - ((b.mineT / K.MINE_EVERY) % 1); P.arm = { x: 0.8, y: -0.3 }; }
+  if (s === 'stompTell') { P.footUp = clamp(t / K.STOMP_TELL, 0, 1); P.armUp = 0.5 * P.footUp; }
+  if (s === 'recover') { P.hunch = 7; P.lean = 6; P.crouch = 3; }
+  if (s === 'sweepTell' || s === 'sweep') { P.crouch = 2; P.armUp = 0; }
+  if (s === 'hold') { P.hunch = 6; P.lean = 4; P.crouch = 3; }
+  if (s === 'hurt') { P.lean = -4; P.crouch = 2; }
+  if (s === 'shift') { P.armUp = Math.min(1, t * 2); P.lean = -2; }
+  if (s === 'downed') { P.kneel = 1; P.hunch = 6; P.lean = 4; }
+  if (s === 'dead') { P.kneel = 1; P.hunch = 14; P.lean = 12; }
+  return P;
+}
+
+function paint(b, time) {
+  buf = new Map();
+  const P = pose(b), armour = b.phase === 2 && b.state !== 'dead';
+  const breathe = b.state === 'idle' ? Math.round(Math.sin(b.clock * 2.2) * 0.6) : 0;
+  const hipY = -24 + P.crouch + P.kneel * 8, shY = -47 + P.crouch + P.hunch * 0.6 + breathe + P.kneel * 9;
+  const shX = P.lean, hipX = 0;
+  // legs
+  const legs = [[-1, 4], [1, -3]]; // [front?, x offset]
+  for (const [side, ox] of legs) {
+    const front = side > 0;
+    let fx = ox + (front ? 2 : -2) + P.step * 4 * side, fy = 0;
+    if (front && P.footUp > 0) { fx = ox + 6; fy = -14 * P.footUp; }
+    if (P.kneel && front) { fx = ox + 9; }
+    if (P.kneel && !front) { fx = ox - 4; }
+    const kx = (hipX + ox * 0.6 + fx) / 2 + (front ? 3 : 1) + P.footUp * (front ? 4 : 0), ky = P.kneel ? (front ? -8 : -2) : (hipY + fy) / 2 - 1 - P.footUp * (front ? 6 : 0);
+    const col = front ? C.trouserL : C.trouser;
+    seg(hipX + ox * 0.6, hipY, kx, ky, 6, col);
+    seg(kx, ky, fx, fy - 3, 5, col);
+    rect(fx - 3, fy - 4, 8, 4, C.boot); rect(fx - 3, fy - 4, 8, 1, C.bootL); rect(fx + 3, fy - 2, 2, 2, C.boot);
+  }
+  // coat: shoulders to a long hem, flaring back in the charge
+  const hemY = Math.min(-8 + P.kneel * 4, hipY + 14), topY = shY;
+  for (let y = topY; y <= hemY; y++) {
+    const u = (y - topY) / (hemY - topY);
+    const cx = shX + (hipX - shX) * Math.min(1, u * 1.6);
+    const half = 11 + u * 3 + (y > hipY ? 1 : 0);
+    const back = -half - P.flare * u * 7, fwd = half - (y > hipY + 2 ? 4 : 0);
+    for (let x = Math.round(cx + back); x <= Math.round(cx + fwd); x++) {
+      let c = C.coat;
+      if (x > cx + fwd - 2) c = C.lapel; else if (x < cx + back + 2) c = C.coatD; else if ((x + y) % 7 === 0 && u > 0.5) c = C.coatD;
+      if (y > hipY + 2 && Math.abs(x - (cx + fwd - 4)) < 1) c = C.coatD; // front opening
+      put(x, y, c);
+    }
+  }
+  // shirt V, belt and buckle, buttons
+  for (let j = 0; j < 7; j++) for (let i = 0; i < 3 - (j >> 1); i++) put(shX + 8 - i, topY + 1 + j, C.shirt);
+  rect(Math.round(shX * 0.4) - 12, hipY - 2, 25, 3, C.belt); rect(Math.round(shX * 0.4) + 6, hipY - 2, 3, 3, C.gold);
+  for (const yy of [topY + 10, topY + 16]) put(shX + 8, yy, C.gold);
+  if (armour) { // bolted plates over chest and shoulders, the two chest emitters
+    for (let j = 0; j < 16; j++) for (let i = 0; i < 9; i++) put(shX + 3 + i, topY + 2 + j, (j % 6 === 0) ? C.plateL : (i === 8 ? C.plateD : C.plate));
+    for (const [rx, ry] of [[4, 4], [10, 4], [4, 14], [10, 14]]) put(shX + rx, topY + ry, C.rivet);
+    rect(shX - 12, topY - 1, 10, 4, C.plate); rect(shX - 12, topY - 1, 10, 1, C.plateL); rect(shX + 5, topY - 1, 8, 4, C.plate); rect(shX + 5, topY - 1, 8, 1, C.plateL);
+    for (let j = 0; j < 12; j++) put(shX - 12 - (j > 6 ? 1 : 0), topY + 3 + j, C.plateD); // side plate
+    const on = b.state === 'sweepTell' || b.state === 'sweep', em = on ? 255 : 120;
+    for (const ey of [topY + 7, topY + 12]) { rect(shX + 11, ey, 2, 2, on ? C.emitHot : C.emit, em); put(shX + 13, ey, C.plateD); }
+  }
+  // head: thick neck, bald under a flat cap, shades with a glint, stubble
+  const hx = shX + 2 + P.hunch * 0.5, hy = topY - 1 + P.hunch * 0.3;
+  rect(hx - 3, hy - 3, 7, 4, C.skinD);
+  rect(hx - 4, hy - 11, 9, 9, C.skin); rect(hx - 4, hy - 11, 2, 9, C.skinD);
+  rect(hx - 2, hy - 4, 7, 2, C.stub); put(hx + 4, hy - 6, C.skinD);
+  rect(hx, hy - 8, 5, 2, C.glass); const glint = Math.floor(time * 2) % 5 === 0 || b.state === 'chargeTell';
+  put(hx + 3, hy - 8, glint ? [255, 80, 80] : [70, 20, 24], glint ? 255 : 90);
+  rect(hx - 5, hy - 13, 10, 3, C.cap); rect(hx - 5, hy - 13, 10, 1, C.capL); rect(hx + 3, hy - 11, 4, 1, C.cap); // brim forward
+  put(hx - 3, hy - 6, C.skinD); // ear
+  // coin box on his back: steel, rivets, a glowing slot, a crank; straps over the shoulder
+  const bx0 = shX - 17 + Math.round(P.hunch * 0.3), by0 = topY - 9 + Math.round(P.hunch * 0.5);
+  const hot = armour && b.state === 'hold', pulse = armour ? (hot ? 255 : 150 + Math.round(60 * Math.sin(time * 6))) : 80;
+  for (let j = 0; j < 20; j++) for (let i = 0; i < 9; i++) {
+    let c = C.box;
+    if (j === 0 || i === 0) c = C.boxL; else if (i === 8 || j === 19) c = C.boxD; else if (j % 7 === 0) c = C.boxD;
+    put(bx0 + i, by0 + j, c, armour ? Math.round(pulse * 0.25) : 0);
+  }
+  for (const [rx, ry] of [[1, 1], [7, 1], [1, 18], [7, 18]]) put(bx0 + rx, by0 + ry, C.rivet);
+  rect(bx0 + 2, by0 + 3, 5, 1, C.slot, pulse); // coin slot
+  if (armour) for (let j = 4; j < 17; j += 4) rect(bx0 + 2, by0 + j, 5, 1, C.slot, Math.round(pulse * 0.8)); // the box is open: weak point
+  rect(bx0 - 2, by0 + 8, 2, 2, C.boxD); rect(bx0 - 3, by0 + 6, 1, 6, C.rivet); // crank
+  seg(bx0 + 8, by0 + 2, shX + 6, topY + 4, 2, C.strap); seg(bx0 + 8, by0 + 14, shX + 4, hipY - 6, 2, C.strap);
+  // back arm (hangs at his side, or reaches over to the box)
+  const sb = { x: shX - 7, y: topY + 3 };
+  if (P.armUp > 0 && !P.arm) { seg(sb.x, sb.y, sb.x - 2, sb.y - 8 * P.armUp, 4, C.coatD); }
+  else seg(sb.x, sb.y, sb.x - 2, sb.y + 15, 4, C.coatD);
+  // front arm with the big revolver (aimed in the volley, swinging in the mines, low otherwise)
+  const sf = { x: shX + 7, y: topY + 3 };
+  let ad = P.arm || { x: 0.35, y: 0.94 };
+  if (P.armUp > 0 && !P.arm) ad = { x: 0.3, y: -0.95 * P.armUp + 0.94 * (1 - P.armUp) };
+  if (b.state === 'stun' || b.state === 'downed' || b.state === 'dead') ad = { x: 0.2, y: 1 };
+  const an = Math.hypot(ad.x, ad.y) || 1, ux = ad.x / an, uy = ad.y / an, rec = P.recoil * 2;
+  const hxp = sf.x + ux * (12 - rec), hyp = sf.y + uy * (12 - rec);
+  seg(sf.x, sf.y, hxp, hyp, 5, C.coatL); seg(sf.x, sf.y - 2, hxp, hyp - 2, 1, C.lapel); // the arm reads against the coat
+  rect(hxp - 1, hyp - 1, 3, 3, C.skin);
+  if (!b.gunOut) { seg(hxp, hyp, hxp + ux * 9, hyp + uy * 9, 3, C.gun); seg(hxp + ux * 2, hyp + uy * 2 - 1, hxp + ux * 9, hyp + uy * 9 - 1, 1, C.gunL); put(hxp - uy * 2, hyp + ux * 2, C.gun); put(hxp + ux * 9, hyp + uy * 9 - 1, C.boxL); }
+  return P;
+}
+
+function outlineAndBlit(D, b, sx, sy, white) {
+  const f = b.facing || 1;
+  const ink = [];
+  for (const k of buf.keys()) {
+    const x = Math.floor(k / 256) - 64, y = (k % 256) - 128;
+    for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const kk = key(x + ox, y + oy); if (!buf.has(kk)) ink.push([x + ox, y + oy, oy < 0 || ox < 0]); }
+  }
+  for (const [x, y, rim] of ink) {
+    const X = sx + x * f, Y = sy + y;
+    if (rim && y < -20) { D.px(X, Y, [110, 70, 140]); D.aux(X, Y, 0, 70); } else D.px(X, Y, INK);
+  }
+  for (const [k, [c, em]] of buf) {
+    const x = Math.floor(k / 256) - 64, y = (k % 256) - 128, X = sx + x * f, Y = sy + y;
+    D.px(X, Y, white ? [255, 240, 235] : c);
+    if (em || white) D.aux(X, Y, 0, white ? 200 : em);
+  }
+}
+
+export function drawBoss(b, D, cam, t) {
+  if (!b) return;
+  const sx = Math.round(b.x - cam.x), sy = Math.round(b.y - cam.y), f = b.facing;
+  const P = paint(b, t);
+  const shake = b.state === 'chargeTell' || b.state === 'stompTell' ? Math.round(Math.sin(b.clock * 70)) : 0;
+  outlineAndBlit(D, b, sx + shake, sy, b.flashT > 0.06);
+  void P;
+  // stun stars, shift roar rings, the hold's steam
+  if (b.state === 'stun' || b.state === 'downed') for (let i = 0; i < 3; i++) {
+    const an = b.clock * 4 + i * 2.094, x = sx + Math.round(Math.cos(an) * 8) + f * 2, y = sy - b.h - 4 + Math.round(Math.sin(an) * 2);
+    D.px(x, y, i === 1 ? [140, 240, 255] : [255, 228, 90]); D.aux(x, y, 0, 220);
+  }
+  if (b.state === 'hold') for (let k = 0; k < 8; k++) {
+    const bp = boxPoint(b), life = (b.clock * 0.9 + k / 8) % 1, x = Math.round(bp.x - cam.x + Math.sin(k * 3.1 + b.clock * 2) * 5 * life), y = Math.round(bp.y - 12 - cam.y - life * 22);
+    D.px(x, y, [170, 168, 180], Math.round((1 - life) * 140));
+  }
+  if (b.state === 'shift') { const r = 6 + (b.t % 0.4) * 120, n = Math.ceil(r * 6); for (let i = 0; i < n; i += 2) { const a = i / n * 6.283, x = Math.round(sx + Math.cos(a) * r), y = Math.round(sy - 36 + Math.sin(a) * r * 0.6); D.px(x, y, [255, 120, 110], 160); D.aux(x, y, 0, 160); } }
+  // the tell over his head on every attack: a red "!" pip that fills
+  if (['chargeTell', 'stompTell', 'minesTell', 'sweepTell'].includes(b.state)) {
+    const tell = { chargeTell: K.CHARGE_TELL, stompTell: K.STOMP_TELL, minesTell: K.MINE_TELL, sweepTell: K.SWEEP_TELL }[b.state];
+    const k = clamp(b.t / tell, 0, 1), x = sx + f * 2, y = sy - b.h - 14;
+    for (let j = 0; j < 5; j++) { if (j === 3) continue; const on = (4 - j) / 4 <= k + 0.01; D.px(x, y + j, on ? [255, 70, 70] : [90, 30, 34]); if (on) D.aux(x, y + j, 0, 255); D.px(x + 1, y + j, INK); D.px(x - 1, y + j, INK); }
+  }
+  // aim line (volley): shimmering red while tracking, solid pale when locked
+  if (b.aim) {
+    const a = b.aim, x0 = Math.round(a.x0 - cam.x), y0 = Math.round(a.y0 - cam.y), x1 = Math.round(a.x - cam.x), y1 = Math.round(a.y - cam.y);
+    const n = Math.max(1, Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))), sh = Math.floor(b.clock * 40);
+    for (let k = 0; k <= n; k++) {
+      if (!a.locked && (k + sh) % 6 === 0) continue;
+      const x = Math.round(x0 + (x1 - x0) * k / n), y = Math.round(y0 + (y1 - y0) * k / n);
+      D.px(x, y, a.locked ? [255, 150, 150] : [255, 40, 60], a.locked ? 255 : 220); D.aux(x, y, 0, a.locked ? 255 : 200);
+    }
+    for (const [ox, oy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { D.px(x1 + ox, y1 + oy, ox || oy ? [255, 60, 70] : [255, 230, 230]); D.aux(x1 + ox, y1 + oy, 0, 255); }
+  }
+  if (b.gunT > 0 && b.state === 'volley') { const m = muzzle(b); for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) if (Math.abs(i) + Math.abs(j) < 3) { D.px(Math.round(m.x - cam.x) + i, Math.round(m.y - cam.y) + j, [255, 240, 180]); D.aux(Math.round(m.x - cam.x) + i, Math.round(m.y - cam.y) + j, 0, 255); } }
+  // the laser: a thin dotted guide during the tell, then a hot beam wall to wall
+  if (b.laser) {
+    const L = b.laser, y = Math.round(L.y - cam.y);
+    if (!L.hot) {
+      for (let x = Math.round(b.ar.x0 - cam.x); x < Math.round(b.ar.x1 - cam.x); x += 4) { D.px(x, y, [255, 60, 70], 90 + 120 * L.k); D.aux(x, y, 0, Math.round(60 + 150 * L.k)); }
+    } else {
+      for (let x = Math.round(L.x0 - cam.x); x <= Math.round(L.x1 - cam.x); x++) {
+        const j = hash2(x, Math.floor(b.clock * 30)) > 0.85 ? 1 : 0;
+        D.px(x, y, [255, 250, 245]); D.aux(x, y, 0, 255);
+        D.px(x, y - 1 - j, [255, 60, 60]); D.aux(x, y - 1 - j, 0, 230); D.px(x, y + 1, [255, 60, 60]); D.aux(x, y + 1, 0, 230);
+        if (j) { D.px(x, y + 2, [200, 30, 40], 140); D.aux(x, y + 2, 0, 120); }
+      }
+      for (const ex of [L.x0, L.x1]) for (let k = 0; k < 5; k++) { const a = hash2(k, Math.floor(b.clock * 24)) * 6.28, X = Math.round(ex - cam.x + Math.cos(a) * 3), Y = Math.round(L.y - cam.y + Math.sin(a) * 3); D.px(X, Y, [255, 200, 160]); D.aux(X, Y, 0, 255); }
+    }
+  }
+  // mines: brass coin discs with a red eye that blinks faster before they pop
+  for (const m of b.mines) {
+    const mx = Math.round(m.x - cam.x), my = Math.round(m.y - cam.y);
+    if (m.state === 'boom') {
+      const r = 3 + m.t / 0.35 * 14;
+      for (let i = 0; i < 24; i++) { const a = i / 24 * 6.283, x = Math.round(mx + Math.cos(a) * r), y = Math.round(my + Math.sin(a) * r * 0.8); D.px(x, y, [255, 200, 120], 200); D.aux(x, y, 0, 220); }
+      continue;
+    }
+    for (let i = -3; i <= 3; i++) for (let j = -2; j <= 1; j++) if (i * i / 10 + j * j / 3 < 1) D.px(mx + i, my + j, j < 0 ? [210, 164, 70] : [140, 104, 40]);
+    for (let i = -4; i <= 4; i++) D.px(mx + i, my + 2, INK, 140);
+    const on = mineBlink(m), back = m.state === 'back';
+    D.px(mx, my - 2, on ? (back ? [150, 240, 255] : [255, 60, 60]) : [90, 30, 30]); if (on) D.aux(mx, my - 2, 0, 255);
+    if (back) { const sp = Math.hypot(m.vx, m.vy) || 1; for (let k = 2; k < 10; k += 2) { const x = Math.round(mx - m.vx / sp * k), y = Math.round(my - m.vy / sp * k); D.px(x, y, [120, 220, 255], 160 - k * 12); D.aux(x, y, 0, 160 - k * 12); } }
+  }
+  // floor shockwaves: a hot crest with grit thrown up behind it
+  for (const w of b.waves) {
+    const wx = Math.round(w.x - cam.x), fy = Math.round(b.ar.floorY - cam.y);
+    for (let j = 0; j < K.WAVE_H; j++) {
+      const half = Math.max(0, 3 - Math.floor(j / 3));
+      for (let i = -half; i <= half; i++) { const hot = j < 3; D.px(wx + i, fy - 1 - j, hot ? [255, 220, 160] : [255, 120, 60], 255 - j * 18); D.aux(wx + i, fy - 1 - j, 0, 255 - j * 18); }
+    }
+    for (let k = 1; k < 6; k++) { const x = wx - w.dir * k * 4, y = fy - 2 - Math.round(hash2(k, Math.floor(w.t * 20)) * 6); D.px(x, y, [160, 140, 130], 200 - k * 30); }
+  }
+  for (const s of b.sparks) for (let k = 0; k < 6; k++) {
+    const a = k * 1.05 + s.t * 3, r = (0.18 - s.t) * 60, x = Math.round(s.x - cam.x + Math.cos(a) * r), y = Math.round(s.y - cam.y + Math.sin(a) * r);
+    D.px(x, y, [255, 230, 150]); D.aux(x, y, 0, 255);
+  }
+}
+
+// The dropped gun, drawn over the generic item art.
+export function drawBossGun(D, item, sx, sy, t) {
+  sx = Math.round(sx); sy = Math.round(sy);
+  for (let i = -6; i <= 6; i++) D.px(sx + i, sy, INK, 120);
+  for (let i = -5; i <= 4; i++) D.px(sx + i, sy - 3, [40, 42, 50]);
+  for (let i = -5; i <= 4; i++) D.px(sx + i, sy - 4, i % 3 ? [100, 104, 118] : [60, 62, 72]);
+  for (let j = 0; j < 3; j++) D.px(sx - 4 - j, sy - 2 + j, [70, 50, 40]);
+  D.px(sx - 5, sy - 1, [70, 50, 40]);
+  const g = Math.floor(t * 3) % 4 === 0;
+  D.px(sx + 3, sy - 4, g ? [255, 255, 240] : [150, 156, 170]); D.aux(sx + 3, sy - 4, 0, g ? 230 : 90);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// HUD: the name and 9 segments at the top, grouped by phase.
+
+export function drawBossBar(b, hud) {
+  if (!b || b.state === 'dead' && b.barFlash <= 0) return;
+  const name = 'THE COLLECTOR', W = 480;
+  const segW = 14, gap = 2, phaseGap = 6, total = 9 * segW + 6 * gap + 2 * phaseGap;
+  const x0 = Math.floor((W - total) / 2), y = 16;
+  hud.rect(x0 - 4, 4, total + 8, 20, [8, 7, 12], 190);
+  drawText(hud, name, Math.floor((W - textWidth(name)) / 2), 7, b.barFlash > 0 ? [255, 230, 220] : [235, 200, 200]);
+  let x = x0;
+  for (let i = 0; i < 9; i++) {
+    const left = i >= b.hits;
+    const ph = Math.floor(i / 3), cur = ph === b.phase;
+    const c = left ? (cur ? [230, 50, 60] : [150, 40, 48]) : [40, 30, 36];
+    hud.rect(x, y, segW, 4, c);
+    if (left) hud.rect(x, y, segW, 1, [255, 140, 140]);
+    x += segW + gap + (i % 3 === 2 ? phaseGap : 0);
+  }
+}
