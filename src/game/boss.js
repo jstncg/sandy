@@ -19,9 +19,9 @@ import { drawText, textWidth } from '../engine/painter.js';
 // Tuning (world seconds, px)
 export const BOSS = {
   W: 24, H: 58, WALK: 52, KEEP: 130, HITS: 9, PER_PHASE: 3, INTRO: 1.2,
-  GAP: [0.9, 0.7, 0.6],
+  GAP: [0.7, 0.55, 0.5], // shorter breathers: a fresh player saw 1.5 s of him standing still
   AIM_FIRST: 0.4, AIM_NEXT: 0.35, AIM_LOCK: 0.2, SHOTS: 3, BULLET: 330,
-  CHARGE_TELL: 0.6, CHARGE_SPEED: 340, STUN: 1.0,
+  CHARGE_TELL: 0.6, CHARGE_SPEED: 340, STUN: 1.9, // stun long enough to run the arena and cut his back (fun check: he turned first)
   MINE_TELL: 0.4, MINE_EVERY: 0.2, MINE_FLIGHT: 0.7, MINE_G: 600, MINE_LIFE: 7, MINE_BACK: 320, MINE_BLAST: 16,
   STOMP_TELL: 0.5, WAVE_SPEED: 250, WAVE_H: 10, RECOVER: 0.8,
   SWEEP_WALK: 70, SWEEP_TELL: 0.8, SWEEP_TIME: 2.4, SWEEP_TOP: 44, SWEEP_LOW: 4, HOLD: 1.0,

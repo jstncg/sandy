@@ -901,7 +901,11 @@ function update(dt) {
     if (ev.type === 'drop' && ev.item) game.items.push(ev.item);
     if (ev.type === 'shake') game.shake = Math.max(game.shake, ev.k || 3);
     if (ev.type === 'bossDead' && game.floor) { game.hitstop = 0.2; game.shake = 7; game.flash = 0.5; game.flashCol = [1, 0.9, 0.8]; say('THE COLLECTOR IS DOWN', 3); game.bossEndT = 2.6; }
-    if (ev.type === 'spawn' && game.zone) for (const d of ev.defs || []) { const e = createEnemy({ ...d }); e.zone = game.zone.id; e.spawned = true; game.enemies.push(e); }
+    if (ev.type === 'spawn' && game.zone) { // the Collector's door men step inside out of the door glare and come in hunting
+      for (const d of ev.defs || []) { const e = createEnemy({ ...d, x: d.x + (d.face || 1) * 26 }); e.zone = game.zone.id; e.spawned = true; e.state = 'notice'; e.timer = 0.5; e.hunt = true; game.enemies.push(e); }
+      say('GUNMEN AT BOTH DOORS', 2.2); game.flash = Math.max(game.flash, 0.25); game.flashCol = [1, 0.15, 0.2];
+    }
+    if (ev.type === 'bossStun') { game.popups.push({ x: ev.x ?? p.x, y: (ev.y ?? p.y) - 26, s: 'BACK OPEN', t: 1.4, c: [255, 214, 90] }); game.rings.push({ x: ev.x ?? p.x, y: ev.y ?? p.y, t: 0.22 }); }
     if (ev.type === 'spark') sparks(ev.x, ev.y, 5, [255, 200, 120]);
     if (ev.type === 'doorBang') { // pounding from behind a shut door: dust off the shutter, a thud you feel
       game.shake = Math.max(game.shake, ev.burst ? 4 : 1.2); sparks(ev.x, ev.y, ev.burst ? 12 : 3, [150, 140, 130]);

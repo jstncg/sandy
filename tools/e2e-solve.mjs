@@ -9,7 +9,7 @@ const out = path.resolve(process.argv[2] || 'test-results/solve'); fs.mkdirSync(
 const server = http.createServer((req, res) => { const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(p)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(p).pipe(res); }).listen(0);
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-let fails = 0, checks = 0; const MIN_CHECKS = 20;
+let fails = 0, checks = 0; const MIN_CHECKS = 21;
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 const HELPERS = () => {
   window.__key = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code }));
@@ -205,6 +205,26 @@ async function open(zone) {
     return { secs: +(f / 60).toFixed(2), deaths: g.floor.deaths };
   });
   check('3-7: a fall into the electric pit ends the try within 4 s', r.deaths === 1 && r.secs <= 4, r);
+  await page.close();
+}
+{ // 5-1: roll through his charge, chase him to the wall and cut his back while he is stunned (fun check: he turned first)
+  const { page, ev } = await open('5-1');
+  const r = await ev(() => {
+    const g = __game, p = g.player, B = g.boss; let f = 0;
+    while (f++ < 1500 && B.state !== 'chargeTell') { p.invuln = 1; __step(1); }
+    p.invuln = 0; const hits0 = B.hits, dir = B.dir; const dbg = []; const D = (t) => dbg.push([t, Math.round(p.x), Math.round(B.x), B.state, p.roll > 0]);
+    D('tell');
+    let g2 = 0; while (g2++ < 60 && B.state !== 'charge') __step(1);
+    while (g2++ < 120 && B.state === 'charge' && Math.abs(B.x - p.x) > 62) __step(1); // he closes in; roll when he is close
+    D('roll'); __key(dir > 0 ? 'KeyA' : 'KeyD', true); __key('KeyS', true); __step(1); __key('KeyS', false);
+    while (g2++ < 160 && B.state === 'charge') __step(1);
+    __key(dir > 0 ? 'KeyA' : 'KeyD', false); D('stun');
+    const k = dir > 0 ? 'KeyD' : 'KeyA'; __key(k, true); let h = 0;
+    while (h++ < 200 && !p.caught && Math.abs(B.x - p.x) > 26 && B.state === 'stun') __step(1);
+    __key(k, false); const st = B.state; __click(B.x, B.y - 30); __step(12);
+    return { dbg, waited: f, stateAtReach: st, gap: Math.round(Math.abs(B.x - p.x)), hit: B.hits !== hits0, alive: !p.caught };
+  });
+  check('5-1: roll his charge, run him down and cut his back during the stun', r.hit && r.alive && r.stateAtReach === 'stun', r);
   await page.close();
 }
 { // 5-1: a roll into the Collector passes through him and leaves Kit at his back

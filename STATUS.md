@@ -198,3 +198,12 @@ only) passes.
 - Slow meter: DRAIN 5 -> 3.5 s, REFILL 6 -> 7 s (two fresh players called it a crutch). Design call, easy to revert
   in `SLOW` at the top of src/main.js. All slow-time bots still pass.
 - All suites green: solve 20, combat 15, zones 23, props 22, boss 20, smoke 32, check-floors 0 errors.
+
+## Loop 14 (Dec 3, boss fun check after the rework)
+- Fresh player (step mode, 37 shots on the boss): deflect loop reads great ("clear and feels great"), charge arrows and
+  the swing arc read. Problems: door gunmen looked like pale ghosts in the door glare and shot him in the back; "cut his
+  back" never worked because the charge stun ended before he could run 200 px; 1.5 s idle gaps.
+- Fixes: STUN 1.0 -> 1.9 s with a BACK OPEN popup and ring; GAP [0.9,0.7,0.6] -> [0.7,0.55,0.5]; the door gunmen step
+  26 px inside out of the glare, come in hunting, and the screen flashes red with GUNMEN AT BOTH DOORS.
+- New e2e-solve bot: roll his charge when he is 62 px away, run him down and cut his back in the stun (21 checks).
+- All suites green.
