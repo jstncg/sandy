@@ -32,7 +32,9 @@ const GR = {
   REEL: 170,       // px/s the hook reels in right after it bites (lifts Kit off a roof)
   REEL_TO: 0.65,    // reel down to this share of the first rope length
   MIN_LEN: 30,
-  MIN_REEL: 12,    // a sign at head height still lifts Kit to hang under it
+  MIN_REEL: 12,
+  CLIMB_ROPE: 110,  // px/s up or down the rope while holding Up or Down
+  MAX_ROPE: 150,    // a sign at head height still lifts Kit to hang under it
   LIFT: 20,        // every hook reels in at least this much, so a hook from the ground always lifts
   PUMP: 400,       // px/s^2 along the swing when holding a direction below the anchor
   MAX_FALL: 420,
@@ -69,7 +71,9 @@ export function keyTarget(p, room) {
   let best = null, bd = Infinity;
   for (const g of reachable(p, room)) {
     // prefer signs ahead of Kit, but one just behind still counts (forgiving)
-    const d = Math.hypot(g.x - p.x, g.y - (p.y - GR.HAND)) + ((g.x - p.x) * p.facing < -10 ? 60 : 0);
+    let d = Math.hypot(g.x - p.x, g.y - (p.y - GR.HAND)) + ((g.x - p.x) * p.facing < -10 ? 60 : 0);
+    if (g === p.lastHook && p.lastHookT > 0) d += 200; // just let go of it: reach for the next one
+    if (p.lastHook && p.lastHookT > 0 && g.y > p.lastHook.y) d += 200; // climbing a chain: reach up, not back down
     if (d < bd) { bd = d; best = g; }
   }
   return best;
@@ -83,6 +87,7 @@ function attachGrapple(p, g, src, events) {
 }
 
 function releaseGrapple(p, jump, events) {
+  p.lastHook = p.grapple.point; p.lastHookT = 0.8;
   p.grapple = null;
   p.vx *= GR.RELEASE_VX;
   p.vy -= jump ? GR.JUMP_VY : GR.RELEASE_VY;
@@ -113,7 +118,11 @@ function updateGrapple(p, input, room, dt, events, dir) {
     const tx = dy / d, ty = -dx / d;
     p.vx += dir * tx * GR.PUMP * dt; p.vy += dir * ty * GR.PUMP * dt;
   }
+  // hold Up to climb the rope (reel in close under the ring), Down to let rope out
+  if (input.up()) g.reelTo = Math.max(GR.MIN_REEL, g.reelTo - GR.CLIMB_ROPE * dt);
+  else if (input.down()) g.reelTo = Math.min(GR.MAX_ROPE, g.reelTo + GR.CLIMB_ROPE * dt);
   if (g.len > g.reelTo) g.len = Math.max(g.reelTo, g.len - GR.REEL * dt);
+  else if (g.len < g.reelTo) g.len = Math.min(g.reelTo, g.len + GR.CLIMB_ROPE * dt);
   const sp = Math.hypot(p.vx, p.vy);
   if (sp > T.GRAPPLE_SWING) { p.vx *= T.GRAPPLE_SWING / sp; p.vy *= T.GRAPPLE_SWING / sp; }
 
@@ -134,6 +143,7 @@ function updateGrapple(p, input, room, dt, events, dir) {
 
 export function updatePlayer(p, input, room, dt, events, cam) {
   if (p.caught) { p.vx = approach(p.vx, 0, 600 * dt); p.grapple = null; p.dashT = 0; return; }
+  if (p.lastHookT > 0) p.lastHookT -= dt;
   if (p.trail.length) p.trail = p.trail.filter((t) => (t.t -= dt) > 0);
   if (p.freeze > 0) { p.freeze -= dt; return; } // hit-pause at the start of a dash
   const wasGrounded = p.grounded;

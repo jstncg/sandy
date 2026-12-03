@@ -56,7 +56,7 @@ function loadRoom(room, entry) {
   const at = (entry && room.entries && room.entries[entry]) || room.start;
   game.player = createPlayer(at.x, at.y);
   game.player.abilities = keep || { ...START_ABILITIES };
-  game.arrivedVia = entry || null; game.arrivedAt = game.time; game.missQuietT = 0.4;
+  game.arrivedVia = entry || null; game.arrivedAt = game.time; game.missQuietT = 0.4; game.exitLock = !!entry; game.arrivalAt = { x: at.x, y: at.y };
   game.ended = false; game.particles = [];
   if (room.district && room.district !== game.district) { game.district = room.district; game.titleCard = { s: room.district, sub: room.name, t: 3.2 }; }
   else if (room.district) game.titleCard = { s: room.name, sub: '', t: 1.8, small: true };
@@ -91,7 +91,7 @@ function respawn() {
   p.abilities = keep;
   // loot is never taken back: a fall, a zap or a catch only costs position (stealth is a light layer)
   game.diedOnly = false;
-  for (const e of game.enemies) { resetEnemy(e); e.loot = e.lootAtCheckpoint ?? e.loot0; }
+  for (const e of game.enemies) resetEnemy(e); // a swiped wallet stays swiped (no farming by dying)
   snapCamera();
 }
 
@@ -190,7 +190,7 @@ function update(dt) {
   for (const e of game.enemies) {
     e.dazed = Math.max(0, (e.dazed || 0) - dt);
     if (p.dashT <= 0 || e.dazed > 0) continue;
-    if (Math.abs(p.x - e.x) > (e.w + p.w) / 2 + 3 || p.y < e.y - e.h - 2 || p.y - p.h > e.y + 2) continue;
+    if (Math.abs(p.x - e.x) > (e.w + p.w) / 2 + 6 || p.y < e.y - e.h - 4 || p.y - p.h > e.y + 4) continue; // generous: front or back
     e.dazed = 1.4; e.sus = 0; if (e.state !== 'chase') e.state = 'suspicious';
     if (e.loot > 0) {
       game.coins += e.loot;
@@ -213,10 +213,13 @@ function update(dt) {
     }
   }
   // checkpoints
-  for (const cp of room.checkpoints) if (Math.abs(p.x - cp.x) < 12 && Math.abs(p.y - cp.y) < 6) setCheckpoint(cp);
+  for (const cp of room.checkpoints) if (Math.abs(p.x - cp.x) < 20 && Math.abs(p.y - cp.y) < 24) setCheckpoint(cp);
   // exit
   // exits: rectangles that lead to another room (room.exits), or the old single room.exit
+  if (game.exitLock && (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyA', 'KeyD', 'KeyW', 'KeyS'].some((k) => input.pressed.has(k)) || game.time - game.arrivedAt > 3)) game.exitLock = false;
   for (const ex of room.exits || []) {
+    // an exit right beside the arrival spot waits for a fresh key press, so a held direction can't carry Kit through two doors
+    if (game.exitLock && game.arrivalAt && Math.hypot(clamp(game.arrivalAt.x, ex.x0, ex.x1) - game.arrivalAt.x, clamp(game.arrivalAt.y, ex.y0, ex.y1) - game.arrivalAt.y) < 64) continue;
     // Kit's body (feet to head) touching the strip counts: landing leaves feet a hair below a floor top (float drift)
     const inside = p.x >= ex.x0 && p.x <= ex.x1 && p.y >= ex.y0 - 1 && p.y - p.h <= ex.y1 + 1;
     if (ex.digit && ex.digit === game.arrivedVia) { if (!inside && game.time - game.arrivedAt > 0.6) game.arrivedVia = null; continue; } // no bouncing straight back
@@ -261,7 +264,7 @@ function computePrompts(p, room) {
   const out = [];
   if (game.state !== 'play' || p.caught) return out;
   const teach = (id) => (game.used[id] || 0) < 3;
-  if (p.abilities.dash && teach('steal') && game.enemies.some((e) => e.loot > 0 && !(e.dazed > 0) && e.state !== 'chase' && Math.abs(e.x - p.x) < 60 && Math.abs(e.y - p.y) < 14 && lineOfSight(room, p.x, p.y - 7, e.x, e.y - 7)))
+  if (p.abilities.dash && teach('steal') && game.enemies.some((e) => e.loot > 0 && !(e.dazed > 0) && e.state !== 'chase' && Math.abs(e.x - p.x) < 46 && Math.abs(e.y - p.y) < 14 && lineOfSight(room, p.x, p.y - 7, e.x, e.y - 7)))
     out.push({ id: 'steal', x: p.x, y: p.y - 24, keys: ['SHIFT'], text: 'DASH THROUGH TO SWIPE' });
   if (p.abilities.walljump && !p.grounded && (p.wallDir || p.wallCoyote > 0) && teach('walljump'))
     out.push({ id: 'walljump', x: p.x, y: p.y - 24, keys: ['SPACE'], text: 'WALL JUMP' });
@@ -269,7 +272,7 @@ function computePrompts(p, room) {
     const t = p.aimTarget;
     out.push({ id: 'grapple', x: t.x, y: t.y - 20, keys: ['CLICK', 'F'], text: 'SWING' });
   }
-  if (p.grapple && teach('grapple')) out.push({ id: 'release', x: p.x, y: p.y - 24, keys: ['SPACE'], text: 'LET GO' });
+  if (p.grapple && teach('grapple')) out.push({ id: 'release', x: p.x, y: p.y - 24, keys: ['SPACE'], text: 'LET GO, UP CLIMBS' });
   if (p.grounded && !p.sliding) {
     const ahead = p.x + p.facing * 5;
     const blockedTall = overlapsSolid(room, ahead, p.y, p.w, T.HIT_H);
