@@ -19,9 +19,9 @@ import { drawText, textWidth } from '../engine/painter.js';
 // Tuning (world seconds, px)
 export const BOSS = {
   W: 24, H: 58, WALK: 52, KEEP: 130, HITS: 9, PER_PHASE: 3, INTRO: 1.2,
-  GAP: [0.9, 0.7, 0.6],
+  GAP: [0.7, 0.55, 0.5], // shorter breathers: a fresh player saw 1.5 s of him standing still
   AIM_FIRST: 0.4, AIM_NEXT: 0.35, AIM_LOCK: 0.2, SHOTS: 3, BULLET: 330,
-  CHARGE_TELL: 0.6, CHARGE_SPEED: 340, STUN: 1.0,
+  CHARGE_TELL: 0.6, CHARGE_SPEED: 340, STUN: 1.9, // stun long enough to run the arena and cut his back (fun check: he turned first)
   MINE_TELL: 0.4, MINE_EVERY: 0.2, MINE_FLIGHT: 0.7, MINE_G: 600, MINE_LIFE: 7, MINE_BACK: 320, MINE_BLAST: 16,
   STOMP_TELL: 0.5, WAVE_SPEED: 250, WAVE_H: 10, RECOVER: 0.8,
   SWEEP_WALK: 70, SWEEP_TELL: 0.8, SWEEP_TIME: 2.4, SWEEP_TOP: 44, SWEEP_LOW: 4, HOLD: 1.0,
@@ -55,12 +55,13 @@ export function createBoss(room) {
   return b;
 }
 
-// Restart the current phase (Kit died): his spot, hits back to the phase start, the attack list from the top.
+// Restart the current phase (Kit died): his spot, the attack list from the top, and he gets back ONE hit, never past
+// the phase start (fun check: losing the whole phase to a shot in the back 'made me want to stop').
 export function resetBossPhase(b) {
-  const ar = b.ar;
+  const ar = b.ar, kept = Math.max(b.phase * K.PER_PHASE, b.hits - 1);
   Object.assign(b, {
-    x: ar.bossStart.x, y: ar.floorY, facing: ar.bossStart.face, hits: b.phase * K.PER_PHASE, state: 'idle', t: 0,
-    ai: 0, gapT: K.INTRO, mines: [], waves: [], laser: null, aim: null, waveSent: false, hurtT: 0, flashT: 0,
+    x: ar.bossStart.x, y: ar.floorY, facing: ar.bossStart.face, hits: kept, state: 'idle', t: 0,
+    ai: 0, gapT: K.INTRO, mines: [], waves: [], laser: null, aim: null, waveSent: b.phase === 0 && kept >= 2, hurtT: 0, flashT: 0,
     gunOut: false, gunT: 0, dead: false, shot: 0, aimT: 0, minesLeft: 0, sparks: [], lastSlash: null,
   });
   if (b.bulletsRef) for (let i = b.bulletsRef.length - 1; i >= 0; i--) if (b.bulletsRef[i].boss) b.bulletsRef.splice(i, 1);
@@ -290,6 +291,7 @@ function updateMines(b, ctx, dt, events, room) {
       const tx = Math.floor(m.x / 8), ty = Math.floor((m.y + 2) / 8), tyPrev = Math.floor((py + 2) / 8);
       if (m.vy > 0 && ty !== tyPrev && tileAt(room, tx, ty) === ONEWAY) { m.y = ty * 8 - 2; m.state = 'armed'; m.t = 0; }
       if (m.y >= ar.floorY - 2) { m.y = ar.floorY - 2; m.state = 'armed'; m.t = 0; }
+      if (m.state === 'armed' && !b.mineTaught) { b.mineTaught = true; events.push({ type: 'mineLand', x: m.x, y: m.y }); } // the first one gets named
       if (solidAtPx(room, m.x, m.y - 2) && m.state === 'fly') { m.vx *= -0.3; m.x = px; }
     } else if (m.state === 'back') {
       m.x += m.vx * dt; m.y += m.vy * dt;

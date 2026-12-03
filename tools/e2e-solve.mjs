@@ -9,7 +9,7 @@ const out = path.resolve(process.argv[2] || 'test-results/solve'); fs.mkdirSync(
 const server = http.createServer((req, res) => { const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(p)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(p).pipe(res); }).listen(0);
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-let fails = 0, checks = 0; const MIN_CHECKS = 18;
+let fails = 0, checks = 0; const MIN_CHECKS = 23;
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 const HELPERS = () => {
   window.__key = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code }));
@@ -185,6 +185,66 @@ async function open(zone) {
     return { py: Math.round(p.y), camY: Math.round(g.cam.y), onScreen: p.y > g.cam.y + 10 && p.y < g.cam.y + 262 };
   });
   check('4-3: Kit outside the zone box stays on screen (camera follows him)', r.onScreen, r);
+  await page.close();
+}
+{ // 4-8: the alarm pair behind the vault door never stand idle: they pound on it and burst through toward Kit
+  const { page, ev } = await open('4-8');
+  const r = await ev(() => {
+    const g = __game; __step(10); for (const e of g.enemies) e.dead = true; __step(2);
+    const wave = g.enemies.filter((e) => !e.dead); __step(330);
+    return { n: wave.length, xs: wave.map((e) => Math.round(e.x)), states: wave.map((e) => e.state), open: g.props.list.some((q) => q.kind === 'door' && q.open) };
+  });
+  check('4-8: the alarm pair burst through the vault door within 5.5 s and keep hunting', r.n === 2 && r.open && r.xs.every((x) => x < 960) && r.states.every((s) => s === 'fight'), r);
+  await page.close();
+}
+{ // 2-5: from the clothesline a plain jump up into the roof gap hands over to 2-6 (fun check: never left the zone)
+  const { page, ev } = await open('2-5');
+  const r = await ev(() => {
+    const g = __game, p = g.player; __step(5); p.x = 352; p.y = 48; p.vy = 0; __step(30);
+    const stood = Math.round(p.y), still = g.zone.id; __key('KeyW', true); let f = 0; while (f++ < 50 && g.zone.id === '2-5') __step(1); __key('KeyW', false);
+    return { stood, still, zone: g.zone.id, frames: f };
+  });
+  check('2-5: one jump from the clothesline leaves through the roof gap', r.still === '2-5' && r.zone === '2-6' && r.stood === 48, r);
+  await page.close();
+}
+{ // 3-7: falling into the electric pit below the walkway ends the try (restart on the jib) instead of bouncing forever
+  const { page, ev } = await open('3-7');
+  const r = await ev(() => {
+    const g = __game, p = g.player; p.x = 840; p.y = 480; p.vy = 0; let f = 0;
+    for (; f < 400 && g.floor.deaths === 0; f++) __step(1);
+    return { secs: +(f / 60).toFixed(2), deaths: g.floor.deaths };
+  });
+  check('3-7: a fall into the electric pit ends the try within 4 s', r.deaths === 1 && r.secs <= 4, r);
+  await page.close();
+}
+{ // 5-1: roll through his charge, chase him to the wall and cut his back while he is stunned (fun check: he turned first)
+  const { page, ev } = await open('5-1');
+  const r = await ev(() => {
+    const g = __game, p = g.player, B = g.boss; let f = 0;
+    while (f++ < 1500 && B.state !== 'chargeTell') { p.invuln = 1; __step(1); }
+    p.invuln = 0; const hits0 = B.hits, dir = B.dir; const dbg = []; const D = (t) => dbg.push([t, Math.round(p.x), Math.round(B.x), B.state, p.roll > 0]);
+    D('tell');
+    let g2 = 0; while (g2++ < 60 && B.state !== 'charge') __step(1);
+    while (g2++ < 120 && B.state === 'charge' && Math.abs(B.x - p.x) > 62) __step(1); // he closes in; roll when he is close
+    D('roll'); __key(dir > 0 ? 'KeyA' : 'KeyD', true); __key('KeyS', true); __step(1); __key('KeyS', false);
+    while (g2++ < 160 && B.state === 'charge') __step(1);
+    __key(dir > 0 ? 'KeyA' : 'KeyD', false); D('stun');
+    const k = dir > 0 ? 'KeyD' : 'KeyA'; __key(k, true); let h = 0;
+    while (h++ < 200 && !p.caught && Math.abs(B.x - p.x) > 26 && B.state === 'stun') __step(1);
+    __key(k, false); const st = B.state; __click(B.x, B.y - 30); __step(12);
+    return { dbg, waited: f, stateAtReach: st, gap: Math.round(Math.abs(B.x - p.x)), hit: B.hits !== hits0, alive: !p.caught };
+  });
+  check('5-1: roll his charge, run him down and cut his back during the stun', r.hit && r.alive && r.stateAtReach === 'stun', r);
+  await page.close();
+}
+{ // 5-1: a death costs the Collector back one hit, not the whole phase
+  const { page, ev } = await open('5-1');
+  const r = await ev(() => {
+    const g = __game, p = g.player, B = g.boss; __step(30); B.hits = 2; B.waveSent = true; p.graceT = 0; p.invuln = 0;
+    let f = 0; while (f++ < 900 && g.floor.deaths === 0) __step(1);
+    __step(60); return { deaths: g.floor.deaths, hits: B.hits, phase: B.phase };
+  });
+  check('5-1: after a death he regains one hit (2 -> 1), not the phase', r.deaths === 1 && r.hits === 1, r);
   await page.close();
 }
 { // 5-1: a roll into the Collector passes through him and leaves Kit at his back

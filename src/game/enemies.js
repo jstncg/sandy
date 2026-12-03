@@ -178,7 +178,7 @@ export function updateEnemy(e, p, room, dt, events, time, bullets) {
     }
   } else if (e.state === 'fight') {
     if (dist > ET.LOSE_DIST) e.farT += dt; else e.farT = 0;
-    if (e.farT > ET.LOSE_TIME) { e.state = 'patrol'; e.act = null; e.aim = null; e.timer = 0.6; e.farT = 0; }
+    if (e.farT > ET.LOSE_TIME && !e.hunt) { /* alarm men (e.hunt) never give up */ e.state = 'patrol'; e.act = null; e.aim = null; e.timer = 0.6; e.farT = 0; }
     else if (p.caught) { e.aim = null; e.pump = 0; if (e.act !== 'recover') e.act = GUN[e.kind] ? 'move' : 'chase'; }
     else if (GUN[e.kind]) targetVx = fightGunman(e, p, room, dt, events, bullets, K, dx, dy, dist);
     else targetVx = fightMelee(e, p, room, dt, events, K, dx, dy);

@@ -176,3 +176,84 @@ only) passes.
   actors' own colours with a 1 px ink outline (3 of 5 fun checks called a mob "green blobs"). Stopped at 34% weekly
   usage with the main fun-check findings fixed; all suites pass (solve 18, combat 15, zones 23, props 22, boss 20,
   smoke 32/32 + bundle).
+- Loop 11 (~11:00-11:40Z, past 35% on the coordinator's relay of Justin's "just stop at 40%"): fresh 32-zone contact
+  sheets (the 4-8 / 5-0 cyan wave is the jade dragon neon, intended); a tall magenta sign lights 2-4's dark right
+  half. Fun check of floor 2 (8 min, ~152k tokens, 0 deaths). Fixed: breathers 2-5 and 4-6 say where to go (the
+  tester got lost in 2-5); the camera leads vertically while climbing or falling (Kit was near the top edge, shot by
+  an unseen gunman); the title band is lighter. Noted, not changed: floor 2 never threatened the tester (slow meter
+  5 s, refills in 6 s; slow-time lunges beat everything) - a difficulty call for Justin.
+- Loop 12 (~11:40-12:20Z): re-check of 3-5 to 4-1 (9 min, ~150k tokens). Confirmed: the brute rework plays well
+  (roll his swing, BACKSTAB, 4x combo in 3-7 was the tester's best moment). Fixed: falling into 3-7's electric pit
+  bounced Kit for 100+ frames with no way out; on floors a third zap within 4 s now ends the try (bot check, 19);
+  a pick-up press with nothing in reach says NOTHING TO PICK UP, and the PICK UP prompt shows whenever an item is in
+  reach; live cables glow brighter; the floor title fades as soon as Kit moves.
+
+## Loop 13 (Dec 3, after the 4-7/4-8 re-check)
+- 4-8 alarm: the reinforcements behind the vault door hunt at once (`e.hunt`, never lose Kit), pound on the shutter
+  (it jumps, thuds, dust) and burst it open toward Kit after 4 s. The alarm line now says SLASH THE DOOR INTO THEM.
+  New e2e-solve check (20 checks).
+- Kit is drawn after particles and gore, with a 1 px ink outline wherever he overlaps an enemy, blood or a prop; the
+  aux channels under him are cleared so an enemy's glow can't tint him. Verified in the dyn layer, not only by eye.
+- The death marker fades within 0.9 s of the new try (it sat on a live enemy). e2e-zones check updated.
+- Slow meter: DRAIN 5 -> 3.5 s, REFILL 6 -> 7 s (two fresh players called it a crutch). Design call, easy to revert
+  in `SLOW` at the top of src/main.js. All slow-time bots still pass.
+- All suites green: solve 20, combat 15, zones 23, props 22, boss 20, smoke 32, check-floors 0 errors.
+
+## Loop 14 (Dec 3, boss fun check after the rework)
+- Fresh player (step mode, 37 shots on the boss): deflect loop reads great ("clear and feels great"), charge arrows and
+  the swing arc read. Problems: door gunmen looked like pale ghosts in the door glare and shot him in the back; "cut his
+  back" never worked because the charge stun ended before he could run 200 px; 1.5 s idle gaps.
+- Fixes: STUN 1.0 -> 1.9 s with a BACK OPEN popup and ring; GAP [0.9,0.7,0.6] -> [0.7,0.55,0.5]; the door gunmen step
+  26 px inside out of the glare, come in hunting, and the screen flashes red with GUNMEN AT BOTH DOORS.
+- New e2e-solve bot: roll his charge when he is 62 px away, run him down and cut his back in the stun (21 checks).
+- All suites green.
+- Phase 2 mines: the first mine to land gets a popup "MINE: SLASH IT BACK AT HIM" with a ring (the tester never knew
+  what a mine looked like). The floor coin sacks in the cash cage lost their gold glint and got a tied neck, so they
+  read as sacks, not mines.
+
+## Loop 15 (Dec 3, boss re-check)
+- Fresh player reached phase 2: the charge loop now works end to end ("rolling through his charge, chasing him down
+  while BACK OPEN flashed... felt great"), and the deflect read at once. 2 deaths, 2 hits, not beaten in 38 shots.
+- Fixed: the red-lit coin sacks on the floor read as the charge chevrons, so they are gone.
+- Loop 16: a death now gives the Collector back ONE hit, never past the phase start (was: the whole phase). The door
+  wave is not re-sent if he stays at 2+ hits. New e2e-solve check (22). Design call, revert in resetBossPhase.
+- Left open: the pink hit particles briefly cover the boss after a back hit.
+
+## Loop 17 (Dec 3, floor 4 re-check after loop 13)
+- Fresh player cleared 4-5, 4-7, 4-8 with 0 deaths (step mode helps). Confirmed: slow meter now feels limited ("a
+  real limited resource", ran it empty in 4-7); the alarm door slash was the best moment (2 kills, +150, 6x combo).
+- Fixed: a yellow chevron over Kit whenever an enemy or the boss overlaps him (still lost in brutes and red glow);
+  fight hints are cleared on CLEAR; the 4-8 prompt now says ALARM! MORE WAIT BEHIND THE FAR DOOR (there's no vault art).
+- Left open (room art, bigger): 4-7 tables are solid but read as background; 4-8 balcony looks reachable but isn't.
+
+## Loop 18 (Dec 3)
+- Root cause of "tables read as background, enemies stand inside them" in 4-7: the mahjong table art was drawn 8 px
+  above the real solid top (art 224, tiles 232). Art moved to 232, felt lip glows faintly, lit left edge and dark right
+  edge. Screenshot: /mnt/project-files/another-game/world-dec3/4-7-tables-fixed.png. All suites green.
+- One-level-up idea (not built): a check-floors pass that compares each room's drawn ledge lines with the solid tile
+  tops would catch this whole class (art and physics out of step).
+- 4-8 balcony left as is: it is a one-way ledge 96 px up, meant to be handled by deflects or the lantern; the tester
+  read it as reachable. Needs a design call (add a step, or make it read as out of reach).
+
+## Loop 19 (Dec 3, floor 2 re-check)
+- Fresh player: 0 deaths through 2-1..2-6; best moment a jump-slash through two stacked enemies (3X, AIR +50).
+- 2-5 exit: the tester jumped from the clothesline and never left. Measured afterwards: a jump under the gap does
+  reach the old rect (apex y 0.3), so the exit was reachable but tight (only an apex inside the 64 px gap counted).
+  Root cause not proven; likely the tester jumped from beside the gap. The rect now reaches down to y 26 and 16 px past
+  the gap, so any hop into or beside it counts. New e2e-solve bot (23 checks).
+- A breather (no gate) has no fail state, so a long fall lost whole zones silently. Now landing 48 px below a
+  breather's box puts Kit back at its entry with BACK UP. TRY THAT AGAIN.
+- Slow time: Kit gets a full 1 px ink outline while the green grade is up (he was "nearly invisible").
+- Left open: 2-6 after clear and the right half of 2-7 are too dark to find the climb (needs rim light on climbable
+  edges); 2-2 background shutters read as platforms.
+- Correction: check-floors already has a jump-model reach test for every next rect, and 2-5 passed it, which fits
+  the measurement above.
+
+## Loop 21 (Dec 3, floor 1 from the title)
+- Fresh player from the title: controls taught on screen, first two minutes clear, 1-1..1-5 with 0 deaths (felt easy);
+  stuck on the 1-6 route; prompts cluttered fights. Best moment: 1-3 drop-kill AIR +50 then a mid-fall cut, 2X.
+- Every one-way ledge top in every room now has a faint lit lip (brightened 1 px line, low emissive), so standable
+  surfaces read apart from wall art. Before/after: /mnt/project-files/another-game/world-dec3/1-6-ledge-lips-before-after.png
+- The SHIFT slow-time prompt retires after 8 kills and never shows with an enemy within 40 px.
+- Left open: 1-1..1-5 may be too easy for a first floor (design call); a "white glowing enemy" next to Kit that ignored
+  slashes in 1-6/1-7 is unexplained (likely a dying body's flash); the tester climbed the 1-3 gate beam (possible exploit).

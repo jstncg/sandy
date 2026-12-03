@@ -188,7 +188,7 @@ function paint(room) {
   // shelves of strongboxes and ledgers along the back wall (the debts he collects)
   shelf(play, 40, 150, 104, FL - 2, 3);
   shelf(play, 330, 440, 104, FL - 2, 5);
-  // a cash cage in the middle-back: chain link with a counting table, an abacus, coin sacks
+  // a cash cage in the middle-back: chain link with a counting table, an abacus, ledgers
   const CG0 = 176, CG1 = 304, CGT = 150;
   for (let y = CGT; y < FL; y++) for (let x = CG0; x < CG1; x++) if (((x + y) % 5 === 0) || ((x - y + 400) % 5 === 0)) play.px(x, y, shade(P.steel, 0.7), 170);
   for (const x of [CG0, CG0 + 64, CG1 - 2]) play.rect(x, CGT, 2, FL - CGT, P.steelD);
@@ -197,11 +197,7 @@ function paint(room) {
   for (let k = 0; k < 6; k++) { play.rect(204, FL - 30 + k * 2, 18, 1, P.steelD); for (let b = 0; b < 4; b++) play.px(206 + ((k * 5 + b * 4) % 14), FL - 30 + k * 2, b % 2 ? P.red : P.ivory); } // abacus
   play.rect(202, FL - 32, 1, 13, P.woodD); play.rect(223, FL - 32, 1, 13, P.woodD);
   ledgerStack(play, 232, FL - 20, 4, 2);
-  for (const [x, n] of [[262, 3], [280, 2]]) for (let k = 0; k < n; k++) { // coin sacks
-    const cx = x + k * 7, cy = FL - 8;
-    for (let j = 0; j < 8; j++) for (let i = -4; i <= 4; i++) if (i * i + (j - 4) * (j - 4) < 18) play.px(cx + i, cy + j - 4, shade(hex('#7a5c3c'), i < 0 ? 1.1 : 0.75));
-    play.px(cx, cy - 6, P.gold); play.aux(cx, cy - 6, 0, 120);
-  }
+  // (no coin sacks on the floor: red-lit, they read as the charge's warning chevrons; fun check)
   // pinned debt notices and posters, old ledger scribbles on the wall
   for (const [x, y] of [[92, 186], [118, 172], [360, 178], [384, 190], [182, 112], [282, 116]]) poster(play, x, y, 9, 12, x + y);
   for (const [x, y] of [[180, 128], [270, 132]]) scribble(play, x, y, 30, 3, shade(P.paper, 0.6), x, 140, 3);
