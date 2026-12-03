@@ -843,6 +843,8 @@ export function dress(room, id) {
   paintOneWays(play, room, cfg, T, out);
   const lights = setPieces(id, room, play, front, T, out);
 
+  // extra hook signs on the main route (the blockouts gave s1 and s3 none): one clear, lit swing per room
+  for (const [x, y] of EXTRA_HOOKS[id] || []) room.grapplePoints.push({ x, y, w: 10, h: 10 });
   // neon signs at the grapple points
   const kinds = id === 's4' ? ['magenta', 'teal', 'amber'] : ['magenta', 'teal'];
   room.grapplePoints.forEach((g, i) => {
@@ -904,6 +906,10 @@ export function dress(room, id) {
 // ---------------------------------------------------------------------------------------------------------------
 // Cheap life: live wires or steam on hazards, ability doors, steam puffs, drips, swaying laundry.
 
+// s1: over the gap from the canyon roofs to the laundry line under the exit; s2: from the fourth laundry line up to
+// the fifth, by the chimney; s3: over the scalding floor between boilers 66 and 50
+const EXTRA_HOOKS = { s1: [[472, 14]], s2: [[140, 772]], s3: [[480, 280]] };
+
 function buildDyn(room, cfg, out) {
   const steamHaz = room.id === 's3';
   return (api, dyn, cam) => {
@@ -920,7 +926,7 @@ function buildDyn(room, cfg, out) {
           const life = (t * 0.7 + ph) % 1;
           if (ph < 0.25) { const yy = sy - life * 26, xx = sx + i + Math.sin(t * 3 + ph * 20) * 2; dyn.px(xx, yy, [150, 140, 140], 90 * (1 - life)); }
           // low flames licking up through the grill: fire reads as danger at a glance
-          const fl = Math.max(0, Math.sin(t * 6 + ph * 40) * 3 + Math.sin(t * 2.3 + i * 0.9) * 2 + 2);
+          const fl = z.y > 480 ? Math.max(0, Math.sin(t * 6 + ph * 40) * 3 + Math.sin(t * 2.3 + i * 0.9) * 2 + 2) : 0; // floor only
           for (let k = 1; k <= fl; k++) { const u = k / (fl + 1); dyn.px(sx + i, sy + 3 - k, u < 0.4 ? [255, 150, 60] : u < 0.75 ? [230, 80, 24] : [160, 34, 16]); dyn.aux(sx + i, sy + 3 - k, 0, 130 * (1 - u * 0.7)); }
           if (ph > 0.96) { const e = (t * 1.3 + ph * 9) % 1, ey = sy - e * 40, ex = sx + i + Math.sin(t * 5 + ph * 30) * 3; dyn.px(ex, ey, [255, 170, 80]); dyn.aux(ex, ey, 0, 255 * (1 - e)); }
         }

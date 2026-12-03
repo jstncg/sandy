@@ -91,6 +91,16 @@ async function session(room, entry) {
       await S.up('ArrowUp'); await S.up(k);
       S.log.push(['climbTo', topY, s.x, s.y]); return s;
     },
+    // hook the neon sign ahead (F), swing toward dir, let go with a jump after `after` frames, ride it to a landing
+    async hook(dir, after) {
+      const k = dir > 0 ? 'ArrowRight' : 'ArrowLeft';
+      const y0 = (await S.st()).y;
+      await S.tap('KeyF', 2); const hooked = (await S.st()).hook;
+      await S.down(k); await S.step(after - 2); await S.up(k);
+      await S.tap('Space', 3);
+      const s = await S.until((q, i) => i > 2 && q.gr && q.vy >= 0, 240);
+      S.log.push(['hook', dir, hooked, y0, s.x, s.y]); return { ...s, hooked };
+    },
     shot: (n) => page.screenshot({ path: path.join(shots, n + '.png') }),
   };
   await S.wait(30);
@@ -133,16 +143,16 @@ await scenario('s1 street, canyon wall-jumps, laundry line, up to Laundry Canyon
   await S.shot('s1-2-roof');
   const roof = s.y;
   await S.wait();
-  await S.runTo(512); await S.wait(6);
-  s = await S.jump(-1, { hold: 20 }); // over to the laundry line under exit 3
-  const line = s.y;
+  await S.runTo(516); await S.wait(6);
+  s = await S.hook(-1, 30); // hook the magenta sign over the gap, swing over to the laundry line under exit 3
+  const line = s.y, hooked1 = s.hooked;
   await S.wait();
   await S.runTo(352); await S.wait(8);
   s = await S.jump(0, { upDashAt: 12, until: (q, i) => q.room !== 's1' || (i > 4 && q.gr && q.vy >= 0) });
   s = await arrive(S, 's2');
   await S.shot('s1-3-into-s2');
-  return { pass: s.room === 's2' && s.state === 'play' && !s.caught && step === 432 && roof === 64 && line === 48,
-    detail: { room: s.room, state: s.state, step, roof, line } };
+  return { pass: s.room === 's2' && s.state === 'play' && !s.caught && step === 432 && roof === 64 && line === 48 && hooked1,
+    detail: { room: s.room, state: s.state, step, roof, line, hooked: hooked1 } };
 });
 
 // ---------------------------------------------------------------- s2 Laundry Canyon: bottom -> laundry lines -> chimney -> balcony -> head wall -> s4
@@ -157,8 +167,8 @@ await scenario('s2 laundry lines, chimney, drying balcony, head wall climb, up t
   s = await S.jump(-1, { upDashAt: 16 }); const l3 = s.y; // line row 115 (7 up: jump + up-dash)
   await S.wait(); await S.runTo(294); await S.wait(6);
   s = await S.jump(-1, { upDashAt: 14 }); const l4 = s.y; // line row 110
-  await S.wait(); await S.runTo(166); await S.wait(6);
-  s = await S.jump(-1, { upDashAt: 16 }); const l5 = s.y; // line row 103
+  await S.wait(); await S.runTo(176); await S.wait(6);
+  s = await S.hook(-1, 42); const l5 = s.y, hooked2 = s.hooked; // hook the sign by the chimney, swing up to line row 103
   await S.wait(); await S.runTo(56); await S.wait(6);
   await S.shot('s2-1-chimney-foot');
   s = await S.wallChain(552, 1, -1); const balcony = s.y;  // chimney up to the drying balcony
@@ -177,7 +187,7 @@ await scenario('s2 laundry lines, chimney, drying balcony, head wall climb, up t
   s = await S.jump(0, { until: (q, i) => q.room !== 's2' || (i > 4 && q.gr && q.vy >= 0) });
   s = await arrive(S, 's4');
   await S.shot('s2-4-into-s4');
-  return { pass: s.room === 's4' && s.state === 'play' && !s.caught, detail: { start: [start.x, start.y], lines: [l1, l2, l3, l4, l5], balcony, after: [afterBalcony.x, afterBalcony.y, afterBalcony.state], top, room: s.room, state: s.state } };
+  return { pass: s.room === 's4' && s.state === 'play' && !s.caught && l5 === 824 && hooked2, detail: { hooked: hooked2, start: [start.x, start.y], lines: [l1, l2, l3, l4, l5], balcony, after: [afterBalcony.x, afterBalcony.y, afterBalcony.state], top, room: s.room, state: s.state } };
 });
 
 // ---------------------------------------------------------------- s2 side door: the drying balcony's west door into Boiler Court
@@ -209,6 +219,27 @@ await scenario('s3 boiler-top hops over the scalding floor and back out', 's3', 
   s = await arrive(S, 's2');
   return { pass: s.room === 's2' && s.state === 'play' && !s.caught && b116 === 416 && b100 === 384 && back116 === 416 && shelf === 408,
     detail: { start: [start.x, start.y], b116, b100, back116, shelf, room: s.room, state: s.state } };
+});
+
+// ---------------------------------------------------------------- s3 deeper west: down to boiler 84, up to 66, then the hook over the fire to 50
+await scenario('s3 west across the boilers, hook over the fire to boiler 50', 's3', '1', async (S) => {
+  let s;
+  const lk = await S.page.evaluate(() => __game.enemies.filter((e) => e.kind === 'lookout').map((e) => Math.round(e.x)));
+  await S.down('ArrowLeft'); await S.until((q) => q.x < (lk[0] || 1080) + 40, 300); await S.tap('ShiftLeft', 2);
+  await S.until((q) => q.x < 1044, 300); await S.up('ArrowLeft');
+  s = await S.jump(-1); const b116 = s.y;
+  await S.wait(); await S.runTo(934); await S.wait(6);
+  s = await S.jump(-1, { dashAt: 18 }); const b100 = s.y;
+  await S.wait(); await S.runTo(806); await S.wait(6);
+  s = await S.jump(-1); const b84 = s.y;                    // down to boiler 84
+  await S.wait(); await S.runTo(678); await S.wait(6);
+  s = await S.jump(-1, { dashAt: 21 }); const b66 = s.y;    // up to boiler 66 (jump + late dash, under the steam pipe)
+  await S.wait(); await S.runTo(540); await S.wait(6);
+  await S.shot('s3-2-hook');
+  s = await S.hook(-1, 22); const b50 = s.y;                // hook the sign over the fire, let go over boiler 50
+  await S.shot('s3-3-boiler-50');
+  return { pass: s.state === 'play' && !s.caught && b116 === 416 && b100 === 384 && b84 === 432 && b66 === 400 && b50 === 368 && s.hooked,
+    detail: { b116, b100, b84, b66, b50, hooked: s.hooked, x: s.x, state: s.state } };
 });
 
 // ---------------------------------------------------------------- s4 Stacks Crown: up from the canyon, under the water tank, west to the Skyline
