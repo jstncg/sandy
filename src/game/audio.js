@@ -49,7 +49,7 @@ export function createAudio() {
   let sfx = null, slowSend = null, trackSrc = null, trackGain = null, trackState = 'none';
   let musicOn = true, musicOut = null, musicDry = null, duck = null, padBus = null, arpBus = null, bassBus = null, drumBus = null;
   let snareBus = null, verbSend = null, delayIn = null, delay = null, crunch = null, mStep = 0, nextStep = 0;
-  const MUSIC_VOL = 0.4, TRACK_VOL = 1.1; // a mastered track is far louder than the synth loop; 1.1 x 0.4 overall
+  const MUSIC_VOL = 0.4, TRACK_VOL = 0.55; // measured: a mastered track at 1.1 gave output RMS 0.17 vs 0.06 for the synth loop and drowned the sfx
 
   // Per-viewer preference only: mute and volume survive a reload when storage works.
   try {

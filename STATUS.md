@@ -267,3 +267,6 @@ only) passes.
 - Real music: drop a file at `music/track.mp3` and it replaces the synth loop (looped, through the same tape pitch
   drop, lowpass and reverb). The build copies it to dist/music/. Missing file: the synth loop plays. Tested in
   Chromium with a test tone (state 'playing', reverb wet 0.85 in slow time) and without (state 'missing').
+- Track wired in (Dec 3, 16:20Z): Justin's mp3 ("Blade X into The Void (Best Part + Perfect)", 1:31, 64 kbps) is at
+  music/track.mp3 and ships as dist/music/track.mp3. Measured output RMS: 0.17 at first (drowned the sfx), now 0.097
+  with TRACK_VOL 0.55 vs 0.063 for the synth loop. It is someone else's song: fine for his build, swap before any wide share.
