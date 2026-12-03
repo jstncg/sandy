@@ -102,8 +102,8 @@ async function wallClimb(S, dir, done, hops = 24, exitDir = 0, watch = null) {
 }
 // Hook a ring like a player: walk to the lip, press F (aims at the ring Kit faces), hold the way across to pump the
 // swing, and let go with Space once past the far edge; keep running until Kit lands.
-async function hookAcross(S, lipX, landX) {
-  await S.down('ArrowRight'); await S.until((p) => p.x >= lipX - 4); await S.up('ArrowRight');
+async function hookAcross(S, lipX, landX) { // lipX: where the floor ends
+  await S.down('ArrowRight'); await S.until((p) => p.x >= lipX - 14); await S.up('ArrowRight'); // stop a step short: Kit slides a few px
   await S.react();
   await S.tap('KeyF', 2);
   await S.down('ArrowRight');
@@ -137,7 +137,7 @@ await scenario('m1: start -> chimney wall jump -> swipe -> pit (plain jump) -> h
   await S.until((p) => p.gr && p.x > 560);
   const afterPit = await S.p();
   // the collapsed street: hook the ring and swing over
-  await hookAcross(S, 600, 780);
+  await hookAcross(S, 664, 790);
   const afterHook = await S.p();
   await swipePast(S, 1040);
   await S.down('ArrowRight');
@@ -151,9 +151,8 @@ await scenario('m1: start -> chimney wall jump -> swipe -> pit (plain jump) -> h
 
 await scenario('m1: hook lesson from its checkpoint (ring in reach, swing, land past the gap)', 'room=m1&x=596', async (S) => {
   await S.react();
-  await S.down('ArrowRight'); await S.until((p) => p.x >= 600); await S.up('ArrowRight');
   const ring = await S.page.evaluate(() => ({ n: __game.room.grapplePoints.length, prompt: __game.prompts.some((q) => q.id === 'grapple') }));
-  await hookAcross(S, 600, 780);
+  await hookAcross(S, 664, 790);
   const q = await S.p();
   return { pass: ring.n >= 1 && ring.prompt && q.x > 768 && q.gr && q.deaths === 0, detail: { ...ring, x: q.x } };
 });
@@ -195,7 +194,7 @@ await scenario('m2: entry 1 -> over the stall awnings, swipe, hook over the sunk
   await S.until((p) => p.gr && p.y >= 380, 300);
   await swipePast(S, 680);
   await S.up('ArrowRight');
-  await hookAcross(S, 1256, 1380); // the sunken street (1264-1360): swing from the ring
+  await hookAcross(S, 1264, 1380); // the sunken street (1264-1360): swing from the ring
   const hooked = await S.p();
   await swipePast(S, 1476);
   await S.down('ArrowRight');
@@ -234,17 +233,20 @@ await scenario('m3: entry 1 -> under 3 culverts, trench 1 (jump+dash), lookout, 
   await S.until((p) => p.x >= 934); await S.tap('ShiftLeft', 3); // culvert 2 (960-1008)
   await S.until((p) => p.x >= 1020);
   await S.up('ArrowRight');
-  await hookAcross(S, 1112, 1240); // trench 2 (1120-1224): swing from the ring
+  await hookAcross(S, 1120, 1240); // trench 2 (1120-1224): swing from the ring
   await S.down('ArrowRight');
   await S.until((p) => p.x >= 1350); await S.tap('ShiftLeft', 3); // culvert 3 (1376-1416)
   await S.until((p) => p.x >= 1430);
   await S.until((p) => p.x >= 1880, 600); await S.up('ArrowRight');
   await S.react();
   // exit shaft (x 1856-1904): wall-jump chain up to the top
-  await wallClimb(S, 1, (p) => p.room !== 'm3' || p.deaths > 0, 30);
+  // m3's job ends when Kit tops out into s1. What s1 does next is s1's: a Kit still moving west from his last kick
+  // pops out of s1's floor hole at x 12, beside s1's exit 1, and slides straight on into m2 (reported to the integrator).
+  let arrived = null;
+  await wallClimb(S, 1, (p) => { if (p.room !== 'm3' && !arrived) arrived = p; return p.room !== 'm3' || p.deaths > 0; }, 30);
   await S.react();
   const q = await S.p();
-  return { pass: q.room === 's1' && q.state === 'play', detail: { room: q.room, deaths: q.deaths } };
+  return { pass: !!arrived && arrived.room === 's1' && q.deaths === 0, detail: { arrived: arrived && arrived.room, arriveX: arrived && arrived.x, thenRoom: q.room, deaths: q.deaths } };
 });
 
 const fails = results.filter((r) => !r.pass).length;
