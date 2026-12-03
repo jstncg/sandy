@@ -95,6 +95,9 @@ export function bakeBlockout(text) {
       // strips are wide enough that Kit's body (6 px wide, 14 tall, stopped by the room edge) always reaches them
       if (edge === 'left') ex.x1 = ex.x0 + 8; else if (edge === 'right') ex.x0 = ex.x1 - 8;
       else if (edge === 'top') ex.y1 = ex.y0 + 24; else ex.y0 = ex.y1 - 8;
+      // a hole is often a tile wider than its digits (a smashed grate): reach one tile past each side so Kit never
+      // lands on a ledge inside the hole, below the camera, short of the exit
+      if (edge === 'top' || edge === 'bottom') { ex.x0 = Math.max(0, ex.x0 - TILE); ex.x1 = Math.min(tw * TILE, ex.x1 + TILE); }
       const dest = exitTo[c] || { to: null, entry: null };
       if (dest.to) room.exits.push({ ...ex, to: dest.to, entry: dest.entry, digit: c, edge });
       // arriving through this digit: stand a little inside the room, on the floor

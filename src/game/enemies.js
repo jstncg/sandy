@@ -29,6 +29,7 @@ export function enemyLights(e, time) {
   } else {
     const flick = 0.75 + 0.25 * Math.sin(time * 3 + e.smoke);
     out.push({ x: e.x + e.facing * 4, y: e.y - e.h + 9, radius: 14, r: 1.6 * flick, g: 0.5 * flick, b: 0.1, haze: 0.6, shadow: false });
+    out.push({ x: e.x, y: e.y - 12, radius: 24, r: 0.55, g: 0.6, b: 0.8, haze: 0.4, shadow: false, flash: true }); // body glow: never lost in the dark
   }
   return out;
 }

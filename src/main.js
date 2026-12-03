@@ -140,7 +140,7 @@ function update(dt) {
 
   if (game.state === 'door') {
     game.doorT -= dt; game.fade = clamp(game.doorT / 0.35, 0, 1);
-    if (game.doorT <= 0) { loadRoom(ROOMS[game.door.to](), game.door.entry); game.state = 'play'; game.fade = 0; }
+    if (game.doorT <= 0) { loadRoom(ROOMS[game.door.to](), game.door.entry); game.state = 'play'; game.fade = 0; saveProgress(); }
     input.endStep();
     return;
   }
@@ -196,7 +196,7 @@ function update(dt) {
       game.coins += e.loot;
       game.popups.push({ x: e.x, y: e.y - e.h - 6, s: '+$' + e.loot, t: 1.2 });
       e.loot = 0; audio.coin(); game.used.steal = (game.used.steal || 0) + 1;
-    }
+    } else game.popups.push({ x: e.x, y: e.y - e.h - 6, s: 'EMPTY', t: 1.0, c: [150, 145, 160] }); // already robbed: say so
     game.flash = Math.max(game.flash || 0, 0.15);
   }
 
@@ -596,7 +596,18 @@ function render() {
   });
 }
 
-loadRoom(ROOMS[params.get('room') || START_ROOM](), params.get('entry'));
+// progress survives a reload: the room and entry Kit last walked into, and the loot
+function saveProgress() {
+  if (params.has('test')) return;
+  try { localStorage.setItem('small-change-save', JSON.stringify({ room: game.door && game.door.to, entry: game.door && game.door.entry, coins: game.coins })); } catch (e) { /* storage off: play on */ }
+}
+let saved = null;
+if (!params.has('room') && !params.has('test')) {
+  try { saved = JSON.parse(localStorage.getItem('small-change-save') || 'null'); } catch (e) { saved = null; }
+  if (saved && !ROOMS[saved.room]) saved = null;
+}
+if (saved) { game.coins = saved.coins || 0; loadRoom(ROOMS[saved.room](), saved.entry); }
+else loadRoom(ROOMS[params.get('room') || START_ROOM](), params.get('entry'));
 if (params.has('x')) {
   game.player.x = +params.get('x'); game.player.y = +(params.get('y') || game.player.y);
   snapCamera();
