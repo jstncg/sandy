@@ -661,7 +661,7 @@ function blitKit(D, sx, sy, f, tint) {
       if ((bM[k - BW] && bP[k - BW] > P) || (bM[k + 1] && bP[k + 1] > P) || (bM[k - 1] && bP[k - 1] > P) || (bM[k + BW] && bP[k + BW] > P)) l--;
       l = l < 0 ? 0 : l > 3 ? 3 : l;
     }
-    D.px(X, Y, PALS[m][l]); D.aux(X, Y, 0, Math.max(bE[k], KIT_GLOW));
+    D.px(X, Y, PALS[m][l]); D.aux(X, Y, 0, Math.max(bE[k], KIT_GLOW)); D.aux(X, Y, 1, 230);
   }
 }
 
@@ -686,7 +686,7 @@ function sweep(sl) {
 
 // Draw Kit into the dynamic layer at screen coords (sx, sy = feet): dust, afterimages, Kit, the slash, the lunge cue.
 export function drawPlayer(D, p, sx, sy, time) {
-  KIT_GLOW = p.slowmo ? 110 : 0;
+  KIT_GLOW = p.slowmo ? 30 : 0;
   sx = Math.round(sx); sy = Math.round(sy);
   for (const d of p.fx || []) drawDust(D, d, sx + d.x - p.x, sy + d.y - p.y);
   // afterimages, newest first; a ghost never paints over a pixel already drawn, so newer ones sit in front
@@ -695,7 +695,7 @@ export function drawPlayer(D, p, sx, sy, time) {
     const lvl = age < 0.45 ? 0 : age < 0.75 ? 1 : 2;
     const skip = (x, y) => (D.getA && D.getA(x, y) > 0)
       || (lvl === 1 && ((x + y + i) & 1) === 1) || (lvl === 2 && (((x + i) & 1) === 1 || (y & 1) === 1));
-    const tint = { col: ghostColor(age), emit: Math.round(220 * (1 - age) ** 1.3), skip };
+    const tint = { col: ghostColor(age), emit: Math.round(120 * (1 - age) ** 1.3), skip };
     const gf = drawFacing(g);
     buildKit(g, gf, time, false);
     blitKit(D, Math.round(sx + g.x - p.x), Math.round(sy + g.y - p.y), gf, tint);

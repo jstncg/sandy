@@ -1,10 +1,10 @@
 // Small Change: boot, game state, camera, particles, HUD.
 import { W, H, startLoop, createInput, clamp, lerp, rng } from './engine/core.js';
-import { createRenderer } from './engine/renderer.js';
+import { createRenderer, MAX_LIGHTS } from './engine/renderer.js';
 import { createLayer, drawText, textWidth, hex } from './engine/painter.js';
 import { ROOMS } from './game/rooms/index.js';
 import { createPlayer, updatePlayer, drawPlayer, refillDash, slashHit, slashActive } from './game/player.js';
-import { createEnemy, resetEnemy, updateEnemy, drawEnemy, enemyLights, killEnemy, updateBullets, alertNearby, setEnemyGlow, hearNoise, deflectBullets, enemyHitBy, populate, populateItems, drawBullets, drawItem } from './game/enemies.js';
+import { createEnemy, resetEnemy, updateEnemy, drawEnemy, enemyLights, killEnemy, updateBullets, alertNearby, setEnemyGlow, hearNoise, deflectBullets, enemyHitBy, populate, populateItems, drawBullets, drawItem, floorRuns } from './game/enemies.js';
 import { lightLevel, overlapsSolid, lineOfSight } from './game/world.js';
 import { createAudio } from './game/audio.js';
 import { T } from './game/tuning.js';
@@ -73,6 +73,7 @@ function loadRoom(room, entry) {
   game.enemies = [...room.enemies, ...populate(room, seed)].map(createEnemy);
   game.items = [...(room.items || []), ...populateItems(room, seed + 1)].map((it) => ({ ...it }));
   game.lanterns = (room.grapplePoints || []).map((g) => ({ x: g.x, y: g.y, cool: 0 }));
+  game.guides = guidesFor(room);
   // wide zap pits get extra lanterns over them, so a jump plus lunges always carries Kit across
   const runs = [];
   for (const h of [...(room.hazards || [])].sort((a, b) => a.y - b.y || a.x - b.x)) {
@@ -130,6 +131,45 @@ function say(s, t = 2) { game.msg = s; game.msgT = t; }
 // One-time teaching lines, shown the first time a situation comes up.
 function hint(id, s, t = 4) { if (game.hints[id] || game.msgT > 0.5) return; game.hints[id] = true; say(s, t); }
 
+// Guide lights (Justin Dec 3: "I can't see where I'm going"): a small hanging bulb over each ledge end and every
+// ~170 px of floor, a cool light at every exit, and a faint lit trim along every walkable top. The grade stays dark;
+// only the path reads.
+function guidesFor(room) {
+  const runs = floorRuns(room, 3, 3), lamps = [];
+  for (const r of runs) {
+    const xs = r.w < 40 ? [(r.x0 + r.x1) / 2] : [r.x0 + 6, r.x1 - 6];
+    for (let x = r.x0 + 170; x < r.x1 - 110; x += 170) xs.push(x);
+    for (const x of xs) if (!lamps.some((l) => Math.abs(l.x - x) < 70 && Math.abs(l.y - (r.y - 26)) < 30)) lamps.push({ x, y: r.y - 26, kind: 'lamp' });
+  }
+  for (const e of room.exits || []) lamps.push({ x: (e.x0 + e.x1) / 2, y: Math.min(e.y1 - 18, (e.y0 + e.y1) / 2), kind: 'exit' });
+  return { runs, lamps };
+}
+function guideLights(slots) {
+  if (!game.guides || slots <= 0) return [];
+  const p = game.player, cx = game.cam.x + W / 2, cy = game.cam.y + H / 2;
+  const on = game.guides.lamps.filter((l) => l.x > game.cam.x - 50 && l.x < game.cam.x + W + 50 && l.y > game.cam.y - 50 && l.y < game.cam.y + H + 50);
+  on.sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
+  return on.slice(0, slots).map((l) => l.kind === 'exit'
+    ? { x: l.x, y: l.y, radius: 70, r: 0.35, g: 0.85, b: 1.1, haze: 0.5, shadow: false }
+    : { x: l.x, y: l.y, radius: 62, r: 0.95, g: 0.72, b: 0.45, haze: 0.35, shadow: false, dirX: 0, dirY: 1, cone: 0.55 });
+}
+function drawGuides(cam) {
+  if (!game.guides) return;
+  for (const r of game.guides.runs) {
+    if (r.x1 < cam.x || r.x0 > cam.x + W || r.y < cam.y - 2 || r.y > cam.y + H + 2) continue;
+    const y = Math.round(r.y - cam.y);
+    for (let x = Math.max(r.x0, cam.x | 0); x < Math.min(r.x1, cam.x + W); x++) { const sx = Math.round(x - cam.x); dyn.px(sx, y, [88, 98, 128], 150); dyn.aux(sx, y, 0, 26); }
+  }
+  for (const l of game.guides.lamps) {
+    const sx = Math.round(l.x - cam.x), sy = Math.round(l.y - cam.y);
+    if (sx < -8 || sy < -8 || sx > W + 8 || sy > H + 8) continue;
+    if (l.kind === 'exit') { for (const dx of [-1, 0, 1]) { dyn.px(sx + dx, sy - 1, [120, 230, 255]); dyn.aux(sx + dx, sy - 1, 0, 200); } continue; }
+    for (let y = sy - 7; y < sy - 1; y++) dyn.px(sx, y, [52, 50, 60]);
+    dyn.rect(sx - 1, sy - 1, 3, 1, [60, 56, 64]);
+    for (const dx of [-1, 0, 1]) { dyn.px(sx + dx, sy, [255, 214, 150]); dyn.aux(sx + dx, sy, 0, 190); }
+  }
+}
+
 function allLights() {
   const out = [];
   for (const l of game.room.lights) {
@@ -140,6 +180,7 @@ function allLights() {
   const cx = game.cam.x, cy = game.cam.y;
   for (const e of game.enemies) if (e.x > cx - 60 && e.x < cx + W + 60 && e.y > cy - 40 && e.y < cy + H + 80) out.push(...enemyLights(e, game.wtime));
   for (const l of game.lanterns) if (l.cool <= 0) out.push({ x: l.x, y: l.y, radius: 40, r: 1.3, g: 0.45, b: 1.0, haze: 0.7, shadow: false });
+  out.push(...guideLights(MAX_LIGHTS - 1 - out.length));
   // a faint warm rim light that follows Kit so the player never loses them in shadow (not counted by guards' eyes)
   if (game.player && game.state !== 'title') out.push({ x: game.player.x, y: game.player.y - 12, radius: 30, r: 0.7, g: 0.66, b: 0.6, haze: 0.25, shadow: false, flash: true });
   if (game.room.hooks && game.room.hooks.lights) out.push(...game.room.hooks.lights(api));
@@ -232,7 +273,7 @@ function update(dt) {
   p.slowmo = sl.on;
   if (p.graceT > 0) p.graceT -= dt;
   if (p.zapT > 0) p.zapT -= dt;
-  setEnemyGlow(sl.vis > 0.3 ? 90 : 0);
+  setEnemyGlow(sl.vis > 0.3 ? 30 : 0);
   // just respawned: stand still a moment so a held key doesn't walk Kit straight back into what killed him
   if (game.respawnFreeze > 0) { game.respawnFreeze -= dt; p.vx = 0; } else updatePlayer(p, input, room, dt, events, game.cam);
   // parkour deaths are quick: a zap or a fall puts Kit back at the checkpoint
@@ -615,7 +656,7 @@ function render() {
   for (const k of game.pickups) if (!k.taken) drawPickup(k);
   for (const it of game.items) drawItem(dyn, it, it.x - cam.x, it.y - cam.y, game.time);
   for (const e of game.enemies) drawEnemy(dyn, e, e.x - cam.x, e.y - cam.y, game.wtime);
-  if (game.state !== 'title') drawLanterns(cam);
+  if (game.state !== 'title') { drawGuides(cam); drawLanterns(cam); }
   if (game.state !== 'title') drawPlayer(dyn, game.player, game.player.x - cam.x, game.player.y - cam.y, game.time);
   drawBullets(dyn, game.bullets, cam);
   for (const r of game.rings) { // impact ring: expands fast, thins, white-blue

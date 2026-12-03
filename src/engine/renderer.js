@@ -117,7 +117,7 @@ void main(){
   // keepHue (scene alpha): how much this pixel keeps its own colour under the Sandevistan grade. Emissive actors
   // and effects (afterimages, slash arcs) keep the most, emissive set dressing (signs) a little.
   float keepHue = play.a * playX.r * 0.35;
-  if (dyn.a > 0.) { alb = mix(alb, dyn.rgb, dyn.a); a = max(a, dyn.a); emis = mix(emis, dynX.r, dyn.a); isActor = dyn.a > 0.5; keepHue = max(keepHue, dynX.r * dyn.a); }
+  if (dyn.a > 0.) { alb = mix(alb, dyn.rgb, dyn.a); a = max(a, dyn.a); emis = mix(emis, dynX.r, dyn.a); isActor = dyn.a > 0.5; keepHue = max(keepHue, max(dynX.r, dynX.g) * dyn.a); } // dyn G = keep-hue mask (Kit keeps his colours in time slow)
   if (front.a > 0.) { alb = mix(alb, front.rgb, front.a); a = max(a, front.a); emis = mix(emis, frontX.r, front.a); isActor = isActor && front.a < 0.5; keepHue = mix(keepHue, frontX.r * 0.35, front.a); }
 
   if (a > 0.) {
@@ -347,8 +347,8 @@ vec4 rawAt(vec2 p){
 float luma(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
 // Sandevistan ramp: near-black green -> deep green -> saturated acid green -> hot pale green.
 vec3 greenRamp(float l){
-  l = clamp(pow(l, 0.78) * 1.35, 0., 1.);
-  vec3 a = vec3(0.002, 0.03, 0.01), b = vec3(0.01, 0.30, 0.06), c = vec3(0.30, 1.0, 0.10), d = vec3(0.82, 1., 0.55);
+  l = clamp(pow(l, 0.95) * 1.05, 0., 1.);
+  vec3 a = vec3(0.002, 0.025, 0.01), b = vec3(0.01, 0.24, 0.06), c = vec3(0.22, 0.80, 0.14), d = vec3(0.62, 0.92, 0.50);
   if (l < 0.33) return mix(a, b, l / 0.33);
   if (l < 0.75) return mix(b, c, (l - 0.33) / 0.42);
   return mix(c, d, (l - 0.75) / 0.25);
@@ -387,7 +387,8 @@ void main(){
   }
 
   vec4 raw = rawAt(sp);
-  vec3 c = tonemap(raw.rgb + bloomAt(sq));
+  // in time slow the bloom drops by more than half, so figures stay crisp instead of glowing blobs
+  vec3 c = tonemap(raw.rgb + bloomAt(sq) * (1. - 0.6 * uSlow));
   if (uSlow > 0.001) {
     // Sandevistan: the world becomes a saturated green luminance ramp. Emissive pixels (Kit's afterimages, the
     // slash arc) keep part of their hue, pushed more saturated, so the coloured trail reads over the green.
@@ -396,12 +397,12 @@ void main(){
     float keep = smoothstep(0.08, 0.5, raw.a) * smoothstep(0.08, 0.3, (mx - mn) / max(mx, 1e-3));
     vec3 g = greenRamp(l);
     vec3 hue = clamp(c + (c - vec3(l)) * 1.6, 0., 1.) * 1.05 + g * 0.15;
-    c = mix(c, mix(g, hue, keep * 0.8), uSlow * 0.96);
+    c = mix(c, mix(g, hue, keep * 0.85), uSlow * 0.9);
     // chromatic split: 1 px in the middle, 2 px toward the screen edges (and during the pulse).
     // Magenta fringe from the right-hand neighbour, green from the left.
     float spl = 1. + floor(smoothstep(0.25, 0.5, rad) + ring * 1.5 + 0.5);
     float lr = luma(tonemap(rawAt(sp + vec2(spl, 0.)).rgb)), ll = luma(tonemap(rawAt(sp - vec2(spl, 0.)).rgb));
-    float ek = uSlow * mix(1.0, 2.2, smoothstep(0.15, 0.55, rad));
+    float ek = uSlow * mix(0.45, 1.2, smoothstep(0.15, 0.55, rad));
     c += ek * (vec3(1.0, 0., 0.85) * max(lr - l, 0.) + vec3(0., 1.0, 0.3) * max(ll - l, 0.));
     // faint scanlines, a slow bright sweep line, a thin world-aligned grid
     c *= 1. - uSlow * 0.12 * mod(ip.y, 2.);
@@ -509,7 +510,7 @@ export function createRenderer(canvas) {
   const BL = [];
   for (let i = 0, w = W >> 1, h = H >> 1; i < 5; i++, w = Math.max(1, w >> 1), h = Math.max(1, h >> 1)) BL.push([target(w, h, true), target(w, h, true)]);
   // tuning: exposure, bloom threshold/knee, background blur (sigma in internal px), ghost and pulse
-  const LOOK = { exposure: 1.55, ambient: 0.8, thr: 0.62, knee: 0.4, emit: 0.7, bloom: 1, farBlur: 2.6, midBlur: 1.1, ghost: 0.22, pulseLen: 0.45 };
+  const LOOK = { exposure: 1.55, ambient: 0.8, thr: 0.62, knee: 0.4, emit: 0.7, bloom: 1, farBlur: 2.6, midBlur: 1.1, ghost: 0.12, pulseLen: 0.45 };
   const dynT = texture(W, H, null), dynXT = texture(W, H, null), hudT = texture(W, H, null);
 
   let room = null;
