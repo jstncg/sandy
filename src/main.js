@@ -180,7 +180,7 @@ function resetZone(mode) {
   game.items = (z.items || []).map((it) => ({ ...it }));
   game.bullets = [];
   if (mode === 'restart') bloodDrop(blood); else bloodKeep(blood); // a failed try's blood goes; a new zone keeps the old
-  if (mode === 'restart') { resetProps(game.props); if (game.boss) resetBossPhase(game.boss); game.floor.score = game.floor.zoneScore0; }
+  if (mode === 'restart') { resetProps(game.props); if (game.boss) { resetBossPhase(game.boss); say(BOSS_TIPS[game.boss.phase] || '', 2.5); } game.floor.score = game.floor.zoneScore0; }
   else game.floor.zoneScore0 = game.floor.score;
   game.combo = { n: 0, t: 0, pop: 0, tag: '' }; game.finisherT = 0;
   if (mode !== 'enter') {
@@ -455,6 +455,9 @@ function drawCombo() {
   const lab = c.tag || 'COMBO';
   drawText(hud, lab, W - 8 - textWidth(lab), y + sz * 6 + 3, (c.tag ? YEL : WHITE).map((v) => Math.round(v * a)));
 }
+// What hurts the Collector in each phase, said at the phase start, after a death and after a blocked slash.
+const BOSS_TIPS = ['HE BLOCKS. DEFLECT SHOTS, CUT HIS BACK', 'SLASH HIS MINES BACK. JUMP THE STOMP', 'GET OFF THE FLOOR. CUT THE BOX'];
+function msgIdle() { return !(game.msgT > 0.6); }
 function killKit(ev) {
   const p = game.player;
   deathMark(ev, p);
@@ -844,8 +847,12 @@ function update(dt) {
     if (ev.type === 'noise') for (const e of game.enemies) if (!e.dead && (!game.floor || e.zone === game.zone.id)) hearNoise(e, ev.x, ev.y, ev.r || 140);
     if (ev.type === 'shake') game.shake = Math.max(game.shake, ev.amount || 3);
     if (ev.type === 'bossHit') { recEvent('boss', ev.x ?? p.x, ev.y ?? p.y - 10, p.slash ? p.slash.dx : p.facing, p.slash ? p.slash.dy : 0); game.hitFlash = 1; game.hitRay = { x: ev.x ?? p.x, y: ev.y ?? p.y - 10, dx: p.slash ? p.slash.dx : p.facing, dy: p.slash ? p.slash.dy : 0, t: 0.18 }; if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.08); game.shake = Math.max(game.shake, 4); sparks(ev.x ?? p.x, ev.y ?? p.y - 10, 14, [255, 230, 200]); if (audio.kill) audio.kill(); }
-    if (ev.type === 'bossPhase') { say(ev.phase === 2 ? 'HE EMPTIES THE BOX' : ev.phase === 3 ? 'HE BOLTS ON HIS ARMOUR' : (ev.msg || 'NEXT PHASE'), 2); game.slow.meter = 1; }
-    if (ev.type === 'bossBlock') { game.shake = Math.max(game.shake, 1.5); game.hitFlash = Math.max(game.hitFlash, 0.5); }
+    if (ev.type === 'bossPhase') { say(BOSS_TIPS[ev.phase - 1] || 'NEXT PHASE', 3.5); game.slow.meter = 1; }
+    if (ev.type === 'bossBlock') {
+      game.shake = Math.max(game.shake, 1.5); game.hitFlash = Math.max(game.hitFlash, 0.5);
+      game.popups.push({ x: ev.x ?? p.x, y: (ev.y ?? p.y) - 18, s: 'BLOCKED', t: 0.6, c: [170, 220, 255] }); game.rings.push({ x: ev.x ?? p.x, y: ev.y ?? p.y, t: 0.22 });
+      if (game.boss && msgIdle()) say(BOSS_TIPS[game.boss.phase] || '', 2.5); // a blocked slash says how to hurt him
+    }
     if (ev.type === 'bossDown') say('HE DROPPED HIS GUN. THROW IT BACK (R-CLICK)', 4);
     if (ev.type === 'drop' && ev.item) game.items.push(ev.item);
     if (ev.type === 'shake') game.shake = Math.max(game.shake, ev.k || 3);

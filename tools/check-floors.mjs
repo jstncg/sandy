@@ -91,7 +91,7 @@ function checkZone(z, room, E, W, nextZone) {
   if (box.x0 < 0 || box.y0 < 0 || box.x1 > room.w || box.y1 > room.h) E(`box ${JSON.stringify(box)} leaves the room (${room.w}x${room.h})`);
   if (box.x1 - box.x0 > 720 || box.y1 - box.y0 > 420) W(`box is ${box.x1 - box.x0}x${box.y1 - box.y0} px (more than 1.5 screens)`);
   if ((z.enemies || []).some((e) => e.kind !== 'turret') && !g) E('zone has enemies but no gate');
-  if (!z.next) E('zone has no next rect');
+  if (!z.next && !z.boss) E('zone has no next rect'); // a boss zone ends on the boss's death
 
   // ---- standing spots
   const standOn = (what, x, y) => {
