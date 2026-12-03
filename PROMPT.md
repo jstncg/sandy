@@ -47,8 +47,7 @@ that deploys to Cloudflare Pages.
 
 **First part: Research.** It is a Metroidvania with stealth, so research both: how these games look, their core
 mechanics, camera movement, world and gating design (how abilities open doors), and how 2D stealth reads clearly
-(vision cones, light and shadow, noise, suspicion, chase and reset). Study existing games for reference, but build
-nothing that copies any existing game's characters, levels or art. Research the WebGL2 techniques the engine needs,
+(vision cones, light and shadow, noise, suspicion, chase and reset). Study existing games for reference. Research the WebGL2 techniques the engine needs,
 listed in ENGINE below, with extra depth on rain, wet-surface reflections, neon bloom and light in haze. Write findings
 to `docs/research/`.
 
