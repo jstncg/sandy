@@ -9,12 +9,12 @@ import { hex, mix, shade } from '../engine/painter.js';
 // ---------------------------------------------------------------------------------------------------------------
 // Tuning
 export const ENEMY_KINDS = {
-  thug: { w: 8, h: 30, walk: 34, run: 95, windup: 0.45, swing: 0.12, recover: 0.38, reach: 20, swingReach: 23, lunge: 70, hop: 250 },
-  gunman: { w: 8, h: 30, walk: 30, run: 80, aim: 0.8, lock: 0.15, cool: 1.4, near: 90, far: 160, bullet: 240, hop: 250 },
-  brute: { w: 12, h: 38, walk: 24, run: 50, windup: 0.8, swing: 0.16, recover: 0.7, reach: 20, swingReach: 24, lunge: 40, hop: 230 },
+  thug: { w: 8, h: 30, walk: 34, run: 130, windup: 0.24, swing: 0.1, recover: 0.24, reach: 20, swingReach: 23, lunge: 70, hop: 250 },
+  gunman: { w: 8, h: 30, walk: 30, run: 95, aim: 0.42, lock: 0.12, cool: 0.85, near: 90, far: 190, bullet: 300, hop: 250 },
+  brute: { w: 12, h: 38, walk: 24, run: 80, windup: 0.42, swing: 0.14, recover: 0.42, reach: 20, swingReach: 24, lunge: 40, hop: 230 },
 };
 export const ENEMY_TUNE = {
-  SEE_FRONT: 170, SEE_BACK: 60, SEE_DY: 90, NOTICE: 0.25, LOSE_DIST: 320, LOSE_TIME: 3,
+  SEE_FRONT: 230, SEE_BACK: 110, SEE_DY: 100, NOTICE: 0.12, LOSE_DIST: 320, LOSE_TIME: 3,
   GRAVITY: 830, MAX_FALL: 330, ACCEL: 700,
   KO_SPEED: 260, KO_UP: 120, KO_GRAVITY: 700, BULLET_LIFE: 3, THROW_LIFE: 4, THROW_GRAVITY: 300, DEFLECT_MULT: 1.6,
 };
@@ -167,7 +167,7 @@ export function hearNoise(e, x, y, radius) {
   return true;
 }
 // Optional helper: when one enemy calls 'alert', patrolling friends nearby who can see him join in.
-export function alertNearby(enemies, src, room, events, radius = 140) {
+export function alertNearby(enemies, src, room, events, radius = 220) {
   for (const o of enemies) {
     if (o === src || o.dead || o.state !== 'patrol') continue;
     if (Math.hypot(o.x - src.x, o.y - src.y) > radius) continue;
@@ -181,6 +181,7 @@ function fightMelee(e, p, room, dt, events, K, dx, dy) {
   let tv = 0;
   if (e.act === 'windup') {
     e.actT -= dt;
+    if (Math.abs(dx) > 2) e.facing = sign(dx); // Katana Zero rule: they turn instantly, even mid wind-up
     if (e.actT <= 0) { e.act = 'swing'; e.actT = K.swing; e.hitDone = false; events.push({ type: 'swing', e }); }
   } else if (e.act === 'swing') {
     e.actT -= dt;
@@ -193,6 +194,7 @@ function fightMelee(e, p, room, dt, events, K, dx, dy) {
     if (e.actT <= 0) { e.act = 'recover'; e.actT = K.recover; }
   } else if (e.act === 'recover') {
     e.actT -= dt;
+    if (Math.abs(dx) > 2) e.facing = sign(dx);
     if (e.actT <= 0) e.act = 'chase';
   } else {
     e.act = 'chase';
@@ -227,7 +229,7 @@ function fightGunman(e, p, room, dt, events, bullets, K, dx, dy, dist) {
     const m = muzzle(e);
     e.aim = raycast(room, m.x, m.y, e.aimDir.x, e.aimDir.y);
     if (e.actT <= 0) {
-      if (bullets) bullets.push({ x: m.x, y: m.y, vx: e.aimDir.x * K.bullet, vy: e.aimDir.y * K.bullet, owner: 'enemy', t: 0, kind: 'bullet', px: m.x, py: m.y });
+      if (bullets) bullets.push({ x: m.x, y: m.y, vx: e.aimDir.x * K.bullet, vy: e.aimDir.y * K.bullet, owner: 'enemy', from: e, t: 0, kind: 'bullet', px: m.x, py: m.y });
       events.push({ type: 'shoot', x: m.x, y: m.y, e });
       e.act = 'move'; e.cool = K.cool; e.flashT = 0.09; e.recoil = 0.16; e.aim = null;
     }

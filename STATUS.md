@@ -83,3 +83,16 @@ only) passes.
   deaths, off-screen gunners), check 10 PASS (3 rooms beyond start, 13 KOs).
 - Open: Stacks/Gutter Run loop with respawning thugs, "SLASH IT OPEN" grate unclear, slow-time overlay still heavy.
 - Published Artifact v9.
+
+## Dec 3 ~04:30-04:50Z: deploy + Justin's "almost perfect" pass
+- Deployed 34d4d84 to small-change.justin04cheng.workers.dev (version 144eff90) on his "deploy approved".
+- His feedback: enemies deadlier (notice fast, turn instantly, one hit), green mode too neon on Kit, show the whole map,
+  4-5 floors each testing one mechanic, more enemies per floor, more lights, a ~10-hit boss (AoE, mines, wall jump +
+  slow time, deflect). Then: study Katana Zero (and Celeste) thoroughly first; a separate thread does the study (~05:45Z).
+- Done (5f66eee + lunge commit): enemies notice 0.12 s, see 230 front / 110 behind, turn mid wind-up, thug windup
+  0.24, gunman aim 0.42 / cool 0.85 / bullet 300, brute windup 0.42. Time slow: bloom x0.4, calmer green ramp, Kit
+  keeps colours via dyn aux G keep-hue mask, ghosts dimmer. Guide lamps over ledge ends + exits, lit floor trim.
+  Air slashes after the lunge shrink 0.55x per swing; an upward swing lifts a little.
+- Maps: tools/world-map.mjs -> /mnt/project-files/another-game/world-dec3/map-today.png and map-plan.png.
+- Sourced KZ facts (via Aside on the Air): /mnt/project-files/another-game/research/kz-facts-aside-dec3.md.
+- ON HOLD until the study lands: floor restructure (proposal: m1+m2 / s1+s2 / k1+k3 / t1+t2+t3 / boss) and the boss.

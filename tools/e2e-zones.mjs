@@ -1,0 +1,154 @@
+// Zone checks (docs/ZONES-SPEC.md section 2): floor/zone start, identical zone restart, gates, next rects, rewind
+// time, meter rules, the fairness rule, floor results, settings. Reads explicit state (window.__game.floor / .zone).
+// Step-driven (?test), real DOM key and mouse events. Usage: PW=... node tools/e2e-zones.mjs <outDir>
+import { createRequire } from 'node:module';
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
+const { chromium } = createRequire(import.meta.url)(process.env.PW || 'playwright');
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const out = path.resolve(process.argv[2] || 'test-results/zones'); fs.mkdirSync(out, { recursive: true });
+const types = { '.html': 'text/html', '.js': 'text/javascript' };
+const server = http.createServer((req, res) => { const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(p)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': types[path.extname(p)] || 'application/octet-stream' }); fs.createReadStream(p).pipe(res); }).listen(0);
+const base = `http://localhost:${server.address().port}/`;
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+let fails = 0;
+const check = (name, pass, detail) => { if (!pass) fails++; console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
+
+const HELPERS = () => {
+  window.__key = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code }));
+  window.__aim = (wx, wy) => {
+    const c = document.getElementById('game'), r = c.getBoundingClientRect(), g = __game;
+    const cx = r.left + (wx - g.cam.x) / 480 * r.width, cy = r.top + (wy - g.cam.y) / 270 * r.height;
+    c.dispatchEvent(new MouseEvent('mousemove', { clientX: cx, clientY: cy, bubbles: true }));
+    return { cx, cy };
+  };
+  window.__click = (button, wx, wy) => {
+    const { cx, cy } = __aim(wx, wy), c = document.getElementById('game');
+    c.dispatchEvent(new MouseEvent('mousedown', { clientX: cx, clientY: cy, button, bubbles: true }));
+    window.dispatchEvent(new MouseEvent('mouseup', { clientX: cx, clientY: cy, button, bubbles: true }));
+  };
+  window.__tap = (code) => { __key(code, true); __step(1); __key(code, false); __step(1); };
+  window.__zoneEnemies = () => __game.enemies.filter((e) => e.zone === __game.zone.id);
+  window.__gateTiles = () => { const g = __game.zone.def.gate, r = __game.room, v = []; for (let ty = g.ty; ty < g.ty + g.th; ty++) for (let tx = g.tx; tx < g.tx + g.tw; tx++) v.push(r.tiles[ty * r.tw + tx]); return v; };
+  // stand Kit just left of an enemy (grace keeps it from noticing) and slash it
+  window.__slashKill = (e) => { const p = __game.player; p.x = e.x - 14; p.y = e.y; p.vx = 0; p.vy = 0; p.graceT = 1; __step(1); p.slashCD = 0; p.slash = null; __click(0, e.x + 10, e.y - 8); __step(14); return e.dead; };
+};
+async function open(q) {
+  const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+  const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(base + '?play&test&testfloors' + (q ? '&' + q : ''));
+  await page.waitForFunction(() => window.__step && window.__game && window.__game.room && window.__game.zone);
+  await page.evaluate(HELPERS);
+  return { page, errors, ev: (fn, a) => page.evaluate(fn, a) };
+}
+
+{ // 1. default start, restart, gate, meter, next rect
+  const { page, errors, ev } = await open();
+  const r0 = await ev(() => {
+    __step(2); const g = __game, p = g.player, z = g.zone.def;
+    return { floor: g.floor.n, zone: g.zone.id, room: g.roomId, at: [p.x, p.y], entry: [z.entry.x, z.entry.y], n: __zoneEnemies().length, gate: __gateTiles(), grace: +p.graceT.toFixed(2) };
+  });
+  check('?play starts floor 1 zone 1-1 with Kit at the entry and its enemies', r0.floor === 1 && r0.zone === '1-1' && r0.at[0] === r0.entry[0] && r0.at[1] === r0.entry[1] && r0.n === 2, r0);
+  check('gate tiles are SOLID while the zone has enemies', r0.gate.length > 0 && r0.gate.every((t) => t === 1), r0.gate.slice(0, 4));
+  check('safe entry: graceT about 1 s', r0.grace > 0.9 && r0.grace <= 1, r0.grace);
+  await page.screenshot({ path: path.join(out, '1-gate-closed.png') });
+
+  // death -> rewind -> control, then everything is back where the defs say
+  const r1 = await ev(() => {
+    const g = __game, p = g.player, z = g.zone.def;
+    __step(70); // grace over
+    const [a] = __zoneEnemies(); a.x += 30; // move things so a reset must put them back
+    p.x = a.x - 20; p.y = a.y; let steps = 0;
+    for (let i = 0; i < 300 && g.state !== 'rewind'; i++) __step(1);
+    const died = g.state === 'rewind';
+    while (g.state !== 'play' && steps < 120) { __step(1); steps++; }
+    const es = __zoneEnemies();
+    return {
+      died, steps, ms: Math.round(steps * 1000 / 60), caught: p.caught, at: [p.x, p.y], entry: [z.entry.x, z.entry.y],
+      enemies: es.map((e) => [e.x, e.y, e.dead]), defs: z.enemies.map((d) => [d.x, d.y]), deaths: g.floor.deaths, bullets: g.bullets.length,
+      meter: g.slow.meter, grace: +p.graceT.toFixed(2),
+    };
+  });
+  check('a thug kills Kit and the zone rewinds', r1.died && r1.deaths === 1, r1);
+  check('death to control under 0.3 s', r1.died && r1.ms < 300 && !r1.caught, { ms: r1.ms });
+  check('restart puts Kit at the entry and respawns the zone enemies at their def positions', r1.at[0] === r1.entry[0] && r1.at[1] === r1.entry[1]
+    && r1.enemies.length === r1.defs.length && r1.enemies.every((e, i) => e[0] === r1.defs[i][0] && e[1] === r1.defs[i][1] && !e[2]) && r1.bullets === 0 && r1.meter === 1 && r1.grace > 0.9, r1);
+
+  // meter: +0.2 per kill, 0.05 per activation, engages the frame Shift goes down
+  const r2 = await ev(() => {
+    const g = __game, sl = g.slow, [a, b] = __zoneEnemies();
+    sl.meter = 0.3; sl.idle = 0;
+    const killed = __slashKill(a);
+    const afterKill = sl.meter;
+    sl.meter = 0.5; sl.idle = 0; __key('ShiftLeft', true); __step(1);
+    const afterAct = sl.meter, on = sl.on, k = sl.k;
+    __key('ShiftLeft', false); __step(2);
+    const gateBefore = __gateTiles();
+    const killedB = __slashKill(b); __step(2);
+    return { killed, afterKill: +afterKill.toFixed(3), afterAct: +afterAct.toFixed(4), on, k: +k.toFixed(2), gateBefore, killedB, gateAfter: __gateTiles(), cleared: g.zone.cleared, pop: g.clearPop > 0 };
+  });
+  check('a kill adds 0.2 to the meter', r2.killed && r2.afterKill >= 0.49 && r2.afterKill <= 0.51, r2);
+  check('slow engages the frame Shift goes down and costs 0.05', r2.on && r2.k <= 0.21 && r2.afterAct > 0.5 - 0.05 - 0.005 && r2.afterAct < 0.5 - 0.05 + 0.0001, r2);
+  check('gate SOLID before clear, EMPTY after, with the CLEAR pop', r2.gateBefore.every((t) => t === 1) && r2.killedB && r2.gateAfter.every((t) => t === 0) && r2.cleared && r2.pop, r2);
+  await page.evaluate(() => { const p = __game.player; p.x = 470; p.y = 328; __step(20); });
+  await page.screenshot({ path: path.join(out, '2-gate-open.png') });
+
+  const r3 = await ev(() => {
+    const g = __game, p = g.player; const n = g.zone.def.next;
+    p.x = (n.x0 + n.x1) / 2; p.y = n.y1; __step(2);
+    return { zone: g.zone.id, room: g.roomId, state: g.state, bodies: g.enemies.filter((e) => e.zone === '1-1' && e.dead).length, gate: __gateTiles() };
+  });
+  check('the next rect advances to zone 1-2 in the same room (no fade), bodies stay', r3.zone === '1-2' && r3.room === 'm1' && r3.state === 'play' && r3.bodies === 2 && r3.gate.every((t) => t === 1), r3);
+
+  // fairness: a gunman's bullets in flight vanish when he dies; a thrown item's don't matter
+  const r4 = await ev(() => {
+    const g = __game, gun = __zoneEnemies().find((e) => e.kind === 'gunman');
+    g.bullets.push({ x: 600, y: 300, vx: -1, vy: 0, owner: 'enemy', from: gun, t: 0, kind: 'bullet', px: 600, py: 300 });
+    const before = g.bullets.length; const killed = __slashKill(gun);
+    return { before, killed, after: g.bullets.filter((b) => b.from === gun).length };
+  });
+  check('a dead gunman\'s bullets vanish (fairness)', r4.before === 1 && r4.killed && r4.after === 0, r4);
+
+  // settings on the pause screen
+  const r5 = await ev(() => {
+    const g = __game, s0 = { ...g.settings };
+    __tap('Escape'); const paused = g.paused; __tap('Digit1'); __tap('Digit2');
+    let saved = null; try { saved = JSON.parse(localStorage.getItem('small-change-settings')); } catch (e) { saved = 'err'; }
+    __tap('Digit1'); __tap('Digit2'); __tap('Escape');
+    return { paused, s0, saved, back: { ...g.settings }, unpaused: !g.paused };
+  });
+  check('pause: 1 toggles shake, 2 toggles hit-pause, saved to localStorage', r5.paused && r5.saved && r5.saved.shake === !r5.s0.shake && r5.saved.hitpause === !r5.s0.hitpause && r5.back.shake === r5.s0.shake && r5.unpaused, r5);
+  check('no page errors (floor 1)', !errors.length, errors.slice(0, 3));
+  await page.close();
+}
+{ // 2. ?zone= start, floor end -> results -> next floor in another room
+  const { page, errors, ev } = await open('floor=1&zone=1-3');
+  const r = await ev(() => {
+    const g = __game; __step(2);
+    const start = { floor: g.floor.n, zone: g.zone.id };
+    for (const e of __zoneEnemies()) __slashKill(e);
+    __step(2); const cleared = g.zone.cleared;
+    const n = g.zone.def.next, p = g.player; p.x = (n.x0 + n.x1) / 2; p.y = n.y1; __step(2);
+    const res = g.state, results = g.results && { ...g.results };
+    __tap('Space'); __step(2);
+    return { start, cleared, res, results, after: { state: g.state, floor: g.floor.n, zone: g.zone.id, room: g.roomId, at: [g.player.x, g.player.y], card: g.titleCard && g.titleCard.s } };
+  });
+  check('?floor=1&zone=1-3 starts at zone 1-3', r.start.floor === 1 && r.start.zone === '1-3', r.start);
+  check('last zone cleared -> floor results card with time and deaths', r.cleared && r.res === 'results' && r.results && r.results.time > 0 && r.results.deaths === 0, r.results);
+  check('SPACE on the results card starts floor 2 in its own room with a title card', r.after.state === 'play' && r.after.floor === 2 && r.after.zone === '2-1' && r.after.room === 'm2' && !!r.after.card, r.after);
+  await page.screenshot({ path: path.join(out, '3-floor2.png') });
+  check('no page errors (floor end)', !errors.length, errors.slice(0, 3));
+  await page.close();
+}
+{ // 3. free roam with ?room= has no zones
+  const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+  const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(base + '?play&test&room=m1');
+  await page.waitForFunction(() => window.__step && window.__game && window.__game.room);
+  const r = await page.evaluate(() => { __step(5); return { floor: __game.floor, zone: __game.zone, enemies: __game.enemies.length }; });
+  check('?room= keeps the old free roam (no floor, no zone, room enemies spawn)', r.floor === null && r.zone === null && r.enemies > 0, r);
+  check('no page errors (free roam)', !errors.length, errors.slice(0, 3));
+  await page.close();
+}
+await browser.close(); server.close();
+console.log(fails ? `${fails} FAILED` : 'ALL PASS');
+process.exit(fails ? 1 : 0);
