@@ -96,3 +96,34 @@ only) passes.
 - Maps: tools/world-map.mjs -> /mnt/project-files/another-game/world-dec3/map-today.png and map-plan.png.
 - Sourced KZ facts (via Aside on the Air): /mnt/project-files/another-game/research/kz-facts-aside-dec3.md.
 - ON HOLD until the study lands: floor restructure (proposal: m1+m2 / s1+s2 / k1+k3 / t1+t2+t3 / boss) and the boss.
+
+## Dec 3 ~05:00-06:00Z: Katana Zero-study rebuild (5 floors of restart zones, boss, blood, replay)
+- Spec `docs/ZONES-SPEC.md`; 5 parallel builders on worktree branches against it (engine, floors 1-2, floors 3-5,
+  enemies+props, boss), merged here by the lead. Floors: 1 GOM MARKET 7 zones, 2 7 zones, 3, 4 (dark + alarm-wave
+  zones), 5 = breather + the Collector (9 hits, 3 phases, gun-throw finisher). 32 zones total.
+- Enemies: thug / gunman / brute (shield) / shotgunner (pellets not deflectable) / turret / parry. Props: door,
+  breaker, cable, zap, puddle, sign, steam. Cut kills split bodies at the waist and bleed.
+- Blood (`src/game/blood.js`): drops stick to walls/floors/ceilings/back wall, pools under bodies, per-room stains;
+  a failed try's blood goes on restart, a cleared zone's stays.
+- Game feel: coyote + jump buffer (already 0.16 s), hit-stop on kills (settings toggle), impact frames on kill,
+  deflect, parry, boss hit; death to control 267 ms; every e2e has a vacuous-truth guard (MIN_CHECKS).
+- Floor replay (rec 28): the clearing try of each zone is recorded; R on the results card plays the floor as CCTV
+  footage; every kill / boss hit freezes ~0.5 s on an impact frame (world to black, Kit and victim lit, a white cut
+  across the screen, speed lines, blood hanging, "CUT 03"). Replay blood is a throwaway layer (blood.ghost).
+- Tests: combat 15, zones 21, props 22, boss 20, zone-smoke 32/32 zones.
+- Open: Kit's stagger hangs him midair (p.freeze); zap kills Kit while old hazards bounce; gates in open-sky rooms are
+  tall columns; 2-7 "lines snap" set piece not built; replay shows props in their final state.
+
+## Dec 3 ~05:45-06:30Z: overnight polish loops (Justin asleep; stop at 40% usage)
+- Cold check 1 FAILED on readability (38 min, ~180k tokens). Fixed: death-cause marker (red X, killer ring, label,
+  1.8 s), per-zone teaching prompts, 1-3 thugs face away from the shaft, gate drawn as an energy wall, no stale CLEAR,
+  enemies keep hue in slow time, live floors kill on a floor. Focused recheck (6 min, ~127k tokens): PASS on death
+  cause, gate, CLEAR, slow-time readability.
+- Loop 1: score/combo/rank (100 x combo, +50 air, +150 environment; resets to zone start on death; S-C on the card),
+  slow-motion last kill of a zone, loot HUD hidden on floors.
+- The single-file build had been broken since 1f018a6 (zones.js `import * as` / `export { }`); fixed in build.mjs and
+  zone-smoke now builds and boots dist/ every run.
+- Loop 2: parry/block knockback is a bounce with gravity (no midair freeze).
+- Loop 3: neon signs (light + slash-to-drop kill) in dark zones 2-6, 3-3, 3-6, 4-3, 4-4.
+- Deploy: the Pro's auto-mode safety check refuses `bash tools/deploy.sh` even with Justin's card tap. Live is still
+  34d4d84. Justin runs: `cd /private/tmp/claude-501/another-game && git pull && bash tools/deploy.sh`.

@@ -16,6 +16,7 @@ export const FLOOR = {
       next: { x0: 480, y0: 8, x1: 496, y1: 328 },
       enemies: [T(400, 328, 1)],
       items: [], props: [],
+      prompt: 'A D MOVE   W JUMP   CLICK SLASH',
     },
     // 1-2 first test (template B, melee only): jump the short zap pit onto the island where two thugs stand guard and
     // time the slash as they come at you one after the other. The way on is over the wide pit.
@@ -27,6 +28,7 @@ export const FLOOR = {
       next: { x0: 672, y0: 8, x1: 688, y1: 336 },
       enemies: [T(598, 328, -1), T(640, 328, -1)],
       items: [], props: [],
+      prompt: 'S ROLLS THROUGH A SWING',
     },
     // 1-3 harder test (template D, light well): cross the wide zap pit with jump + air-slash lunge (the lantern over it
     // refills the lunge), then wall-jump up the shaft between the two stall blocks and cut the two thugs on the
@@ -37,8 +39,9 @@ export const FLOOR = {
       entry: { x: 652, y: 328 },
       gate: { tx: 122, ty: 1, tw: 1, th: 40 },
       next: { x0: 992, y0: 8, x1: 1008, y1: 328 },
-      enemies: [T(790, 96, -1), T(950, 96, 1)],
+      enemies: [T(790, 96, -1), T(950, 96, 1)], // both face away from the shaft, the way up
       items: [], props: [],
+      prompt: 'TAP W AGAIN AND AGAIN TO CLIMB A WALL',
     },
     // 1-4 new tool (template C, door): slash the low stall shutter and it flings into the two thugs leaning on it;
     // the third thug patrols the far end. (Jumping the shutter works too, but then two thugs face you.)
@@ -49,7 +52,8 @@ export const FLOOR = {
       gate: { tx: 176, ty: 1, tw: 1, th: 40 },
       next: { x0: 1424, y0: 8, x1: 1440, y1: 328 },
       enemies: [T(1138, 328, -1), T(1152, 328, -1), T(1340, 328, -1, [1296, 1396])],
-      items: [],
+      items: [{ kind: 'bottle', x: 1040, y: 328 }],
+      prompt: 'R-CLICK PICKS UP. R-CLICK AGAIN THROWS',
       props: [{ kind: 'door', tx: 140, ty: 38, th: 3, face: 1 }],
     },
     // 1-5 set piece (template F, one side): the shutter behind Kit is down; three thugs pour out of the stalls at once,

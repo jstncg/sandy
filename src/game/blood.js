@@ -10,6 +10,7 @@
 //   updateBlood(B, room, dt, enemies)          world dt; enemies to grow pools under resting bodies
 //   drawBlood(B, dyn, cam)                    stains first, then droplets
 //   dropAttempt(B) / keepAttempt(B)            zone restart / zone cleared
+//   ghost(B, on)                               replay: new stains go to a throwaway layer, dropped when it ends
 import { TILE } from '../engine/core.js';
 import { SOLID, ONEWAY } from './world.js';
 
@@ -24,7 +25,9 @@ function rnd(B) { B.seed = (B.seed * 1103515245 + 12345) >>> 0; return (B.seed >
 export function enterRoom(B, id) {
   if (!B.rooms.has(id)) B.rooms.set(id, new Map());
   B.stains = B.rooms.get(id); B.drops = []; B.attempt = [];
+  if (B.ghost) B.ghost = new Map();
 }
+export function ghost(B, on) { B.ghost = on ? new Map() : null; B.drops = []; }
 export function dropAttempt(B) { if (B.stains) for (const k of B.attempt) B.stains.delete(k); B.attempt = []; B.drops = []; }
 export function keepAttempt(B) { B.attempt = []; }
 
@@ -32,6 +35,7 @@ function stain(B, x, y, c) {
   if (!B.stains) return;
   x |= 0; y |= 0;
   const k = y * 8192 + x;
+  if (B.ghost) { if (B.ghost.size < MAX_STAINS) B.ghost.set(k, c); return; } // replay blood never sticks for good
   const old = B.stains.get(k);
   // overlapping blood darkens
   const col = old ? [Math.max(120, old[0] - 18), old[1], old[2]] : c;
@@ -113,7 +117,7 @@ export function updateBlood(B, room, dt, enemies) {
 
 export function drawBlood(B, dyn, cam) {
   const W = dyn.w || 480, H = dyn.h || 270;
-  if (B.stains) for (const [k, c] of B.stains) {
+  for (const M of [B.stains, B.ghost]) if (M) for (const [k, c] of M) {
     const x = (k % 8192) - cam.x, y = Math.floor(k / 8192) - cam.y;
     if (x < 0 || y < 0 || x >= W || y >= H) continue;
     dyn.px(x | 0, y | 0, c); dyn.aux(x | 0, y | 0, 0, 34); dyn.aux(x | 0, y | 0, 1, 170); // faint self-light so it reads in the dark; keeps red in time slow

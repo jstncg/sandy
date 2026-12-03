@@ -33,6 +33,8 @@ for (const a of order) {
   let src = mods.get(a).src
     .replace(/^import\s*\{([^}]*)\}\s*from\s*"@@([^@]+)@@";?/gm, (m, list, dep) =>
       `const {${list.replace(/\s+as\s+/g, ': ')}} = __m[${JSON.stringify(dep)}];`)
+    .replace(/^import\s*\*\s*as\s+([A-Za-z_$][\w$]*)\s*from\s*"@@([^@]+)@@";?/gm, (m, n, dep) => `const ${n} = __m[${JSON.stringify(dep)}];`)
+    .replace(/^export\s*\{([^}]*)\};?/gm, (m, list) => { for (const k of list.split(',').map((x) => x.trim()).filter(Boolean)) names.push(k); return ''; })
     .replace(/^export function\s+([A-Za-z_$][\w$]*)/gm, (m, n) => { names.push(n); return 'function ' + n; })
     .replace(/^export const\s+(.*)$/gm, (m, rest) => {
       const code = rest.replace(/\/\/.*$/, '');

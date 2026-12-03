@@ -11,7 +11,9 @@ const server = http.createServer((req, res) => { const p = path.join(root, decod
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 let fails = 0;
-const check = (name, pass, detail) => { if (!pass) fails++; console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
+let checks = 0; // vacuous-truth guard: a run that checks less than MIN_CHECKS things is a failure, not a green
+const MIN_CHECKS = 19;
+const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 
 const HELPERS = () => {
   window.__key = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code }));
@@ -65,9 +67,11 @@ async function open(q) {
     return {
       died, steps, ms: Math.round(steps * 1000 / 60), caught: p.caught, at: [p.x, p.y], entry: [z.entry.x, z.entry.y],
       enemies: es.map((e) => [e.x, e.y, e.dead]), defs: z.enemies.map((d) => [d.x, d.y]), deaths: g.floor.deaths, bullets: g.bullets.length,
-      meter: g.slow.meter, grace: +p.graceT.toFixed(2),
+      meter: g.slow.meter, grace: +p.graceT.toFixed(2), mark: g.deathMark && { label: g.deathMark.label, t: +g.deathMark.t.toFixed(2), killerFar: Math.hypot(g.deathMark.kx - g.deathMark.x, g.deathMark.ky - g.deathMark.y) },
     };
   });
+  await page.screenshot({ path: path.join(out, '1b-death-cause.png') });
+  check('after a death the cause stays on screen: label names the thug, marker on the killer', !!r1.mark && r1.mark.label === 'CUT DOWN BY A THUG' && r1.mark.t > 1 && r1.mark.killerFar > 4, r1.mark);
   check('a thug kills Kit and the zone rewinds', r1.died && r1.deaths === 1, r1);
   check('death to control under 0.3 s', r1.died && r1.ms < 300 && !r1.caught, { ms: r1.ms });
   check('restart puts Kit at the entry and respawns the zone enemies at their def positions', r1.at[0] === r1.entry[0] && r1.at[1] === r1.entry[1]
@@ -129,10 +133,33 @@ async function open(q) {
     __step(2); const cleared = g.zone.cleared;
     const n = g.zone.def.next, p = g.player; p.x = (n.x0 + n.x1) / 2; p.y = n.y1; __step(2);
     const res = g.state, results = g.results && { ...g.results };
-    __tap('Space'); __step(2);
-    return { start, cleared, res, results, after: { state: g.state, floor: g.floor.n, zone: g.zone.id, room: g.roomId, at: [g.player.x, g.player.y], card: g.titleCard && g.titleCard.s } };
+    return { start, cleared, res, results };
   });
+  await page.screenshot({ path: path.join(out, '2a-results.png') });
+  // replay (rec 28): R on the results card plays the clearing try back, with a held impact frame on each kill
+  const rp = await ev(() => {
+    const g = __game, before = { room: g.roomId, x: g.player.x, n: g.enemies.length };
+    __tap('KeyR'); const st = g.state, frames = g.replay ? g.replay.segs.reduce((a, s) => a + s.frames.length, 0) : 0;
+    let i = 0; while (g.replay && !(g.replay.hold > 0) && i++ < 4000) __step(1);
+    const flash = +g.hitFlash.toFixed(2), ray = !!g.hitRay;
+    __step(12); // into the held frame
+    return { st, frames, cuts: g.replay && g.replay.cuts, held: !!g.replay && g.replay.hold > 0 && g.hitFlash === 0, flash, ray, before };
+  });
+  await page.screenshot({ path: path.join(out, '2b-replay-impact.png') });
+  const rp2 = await ev((before) => {
+    const g = __game; __tap('KeyX'); __step(2);
+    return { st: g.state, back: g.roomId === before.room && g.player.x === before.x && g.enemies.length === before.n, ghost: !!__blood.ghost };
+  }, rp.before);
+  check('R on the results card plays the replay and freezes on an inverted cut frame at a kill', rp.st === 'replay' && rp.frames > 10 && rp.cuts >= 1 && rp.flash >= 0.85 && rp.ray && rp.held, rp);
+  check('any key skips the replay back to the untouched results card', rp2.st === 'results' && rp2.back && !rp2.ghost, rp2);
+  const r2 = await ev(() => {
+    const g = __game;
+    __tap('Space'); __step(2);
+    return { state: g.state, floor: g.floor.n, zone: g.zone.id, room: g.roomId, at: [g.player.x, g.player.y], card: g.titleCard && g.titleCard.s };
+  });
+  r.after = r2;
   check('?floor=1&zone=1-3 starts at zone 1-3', r.start.floor === 1 && r.start.zone === '1-3', r.start);
+  check('two quick kills chain a 2X combo (100 + 200), the card shows score, best combo and a rank', r.results && r.results.score === 300 && r.results.combo === 2 && ['S', 'A', 'B', 'C'].includes(r.results.rank), r.results);
   check('last zone cleared -> floor results card with time and deaths', r.cleared && r.res === 'results' && r.results && r.results.time > 0 && r.results.deaths === 0, r.results);
   check('SPACE on the results card starts floor 2 in its own room with a title card', r.after.state === 'play' && r.after.floor === 2 && r.after.zone === '2-1' && r.after.room === 'm2' && !!r.after.card, r.after);
   await page.screenshot({ path: path.join(out, '3-floor2.png') });
@@ -150,5 +177,6 @@ async function open(q) {
   await page.close();
 }
 await browser.close(); server.close();
-console.log(fails ? `${fails} FAILED` : 'ALL PASS');
+if (checks < MIN_CHECKS) { fails++; console.log(`FAIL  vacuous run: only ${checks} of ${MIN_CHECKS} checks ran`); }
+console.log(fails ? `${fails} FAILED` : `ALL PASS (${checks} checks)`);
 process.exit(fails ? 1 : 0);

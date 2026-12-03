@@ -8,7 +8,7 @@ import { createLayer, hex, shade, mix, bayer, drawText } from '../../engine/pain
 import { hanzi, scribble, poster, streak, drainPipe } from './market.js';
 import { slashActive, slashHit } from '../player.js';
 import { createEnemy } from '../enemies.js';
-import { createBoss, resetBossPhase, updateBoss, slashBoss, drawBoss, bossLights, drawBossBar, drawBossGun } from '../boss.js';
+import { createBoss, resetBossPhase, updateBoss, slashBoss, drawBoss, bossLights, drawBossBar } from '../boss.js';
 
 const TW = 60, TH = 34;
 // Geometry (tiles). Exported so boss.js and tests agree on the numbers.
@@ -392,7 +392,6 @@ function arenaHooks(room, sign) {
       // one character of the sign dies and stutters back
       const off = Math.sin(t * 1.3) > 0.6 && hash2(Math.floor(t * 12), 5) > 0.3;
       if (off) for (const [x, y] of sign.cells[1]) { dyn.px(x - cam.x, y - cam.y, [70, 26, 30]); dyn.aux(x - cam.x, y - cam.y, 0, 0); }
-      for (const it of api.game.items) if (it.kind === 'gun') drawBossGun(dyn, it, it.x - cam.x, it.y - cam.y, t);
       if (st) drawBoss(st.b, dyn, cam, t);
     },
     drawHud(api, hud) { if (st) drawBossBar(st.b, hud); },
