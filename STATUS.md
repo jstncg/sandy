@@ -156,3 +156,11 @@ only) passes.
   thicker and holds 0.2 s instead of 0.12. Not changed: the 3-frame white impact flash (only looks long in step
   mode); boss restart keeps the phase checkpoint (by design). Open: enemy silhouettes in a mob (4-5), 4-6 to 4-8
   never fun-checked.
+- Loop 8 (~09:20-09:55Z): fun check of 4-6 to 4-8 (6.5 min, ~143k tokens; 4-6 cleared, 4-7 3 deaths, 4-8 1).
+  Worst find: once a brute was fighting, nothing could beat him without a thrown item (he turned instantly, and his
+  guard never dropped), and 4-7/4-8 have no item near him. Brutes now drop their guard in the 0.42 s after a swing
+  and take 0.3 s to swing round when Kit gets behind them; the block tip says "roll through his swing, then cut".
+  Bot: roll through a fighting brute's swing 0.05 s or 0.25 s before it and cut him (18 checks). The basic SLASH and
+  SLOW TIME key boxes are floor 1-2 only now (they sat on Kit in later fights).
+  Open: 4-6 can be walked past (exit before the fight); a white diagonal line in 4-8 and a noise column in 4-7 read
+  as hazards.

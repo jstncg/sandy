@@ -171,7 +171,7 @@ export function updateEnemy(e, p, room, dt, events, time, bullets) {
     }
   } else if (e.state === 'notice') {
     e.timer -= dt;
-    if (!p.caught) e.facing = sign(dx) || e.facing;
+    if (!p.caught) faceKit(e, dx, dt);
     if (e.timer <= 0) {
       e.state = 'fight'; e.farT = 0;
       e.act = GUN[e.kind] ? 'move' : 'chase'; e.actT = 0; e.cool = 0.15;
@@ -199,7 +199,7 @@ export function updateEnemy(e, p, room, dt, events, time, bullets) {
 
 function notice(e, p, events) {
   e.state = 'notice'; e.timer = ET.NOTICE; e.alertT = 0;
-  e.facing = sign(p.x - e.x) || e.facing;
+  if (e.kind !== 'brute') e.facing = sign(p.x - e.x) || e.facing; // a brute swings round slowly (faceKit)
   if (e.vy === 0) e.vy = -70; // a little startled hop
   events.push({ type: 'alert', e });
 }
@@ -221,15 +221,24 @@ export function alertNearby(enemies, src, room, events, radius = 220) {
   }
 }
 
+// Who to face. Thugs and parry thugs turn instantly (Katana Zero rule); a brute is heavy and needs BRUTE_TURN s of Kit
+// being on his other side before he swings round, so rolling past him opens his back (fun check: 'he always turned').
+const BRUTE_TURN = 0.3;
+function faceKit(e, dx, dt) {
+  if (Math.abs(dx) <= 2) return;
+  if (e.kind !== 'brute' || sign(dx) === e.facing) { e.turnLag = 0; e.facing = sign(dx); return; }
+  e.turnLag = (e.turnLag || 0) + dt;
+  if (e.turnLag >= BRUTE_TURN) { e.turnLag = 0; e.facing = sign(dx); }
+}
 function fightMelee(e, p, room, dt, events, K, dx, dy) {
   let tv = 0;
   if (e.act === 'guard') { // parry thug: the beat after a parry, bat across his chest, then he winds up
     e.actT -= dt;
-    if (Math.abs(dx) > 2) e.facing = sign(dx);
+    faceKit(e, dx, dt);
     if (e.actT <= 0) { e.act = 'windup'; e.actT = K.windup; events.push({ type: 'windup', e }); }
   } else if (e.act === 'windup') {
     e.actT -= dt;
-    if (Math.abs(dx) > 2) e.facing = sign(dx); // Katana Zero rule: they turn instantly, even mid wind-up
+    faceKit(e, dx, dt); // Katana Zero rule: they turn instantly, even mid wind-up
     if (e.actT <= 0) { e.act = 'swing'; e.actT = K.swing; e.hitDone = false; events.push({ type: 'swing', e }); }
   } else if (e.act === 'swing') {
     e.actT -= dt;
@@ -242,11 +251,11 @@ function fightMelee(e, p, room, dt, events, K, dx, dy) {
     if (e.actT <= 0) { e.act = 'recover'; e.actT = K.recover; }
   } else if (e.act === 'recover') {
     e.actT -= dt;
-    if (Math.abs(dx) > 2) e.facing = sign(dx);
+    faceKit(e, dx, dt);
     if (e.actT <= 0) e.act = 'chase';
   } else {
     e.act = 'chase';
-    if (Math.abs(dx) > 2) e.facing = sign(dx);
+    faceKit(e, dx, dt);
     const ground = onGround(room, e);
     if (Math.abs(dx) <= K.reach && Math.abs(dy) < 26 && ground) {
       e.act = 'windup'; e.actT = K.windup; events.push({ type: 'windup', e });
@@ -362,7 +371,7 @@ function inFront(e, p) {
 export function slashBlockedBy(e, p) {
   if (!e || e.dead) return null;
   if (e.kind === 'parry') return e.act === 'recover' || e.staggerT > 0 || !inFront(e, p) ? null : 'parry';
-  if (e.kind === 'brute') return e.staggerT > 0 || !inFront(e, p) ? null : 'block';
+  if (e.kind === 'brute') return e.staggerT > 0 || e.act === 'recover' || !inFront(e, p) ? null : 'block'; // guard down after a swing
   return null;
 }
 // Kit's slash bounced: shove him PARRY_PUSH px away, stagger him PARRY_STAGGER s (player.js freeze), end the slash.
