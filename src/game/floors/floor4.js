@@ -16,7 +16,7 @@ export const FLOOR = {
       next: { x0: 712, y0: 40, x1: 720, y1: 80 },
       enemies: [
         { kind: 'gunman', x: 504, y: 80, face: 1, patrol: null, turnEvery: 3 },
-        { kind: 'gunman', x: 584, y: 80, face: -1, patrol: null, turnEvery: 0 },
+        { kind: 'gunman', x: 584, y: 80, face: 1, patrol: null, turnEvery: 5 }, // backs to the lip: the climb ends in a choice, not a shot
         { kind: 'gunman', x: 656, y: 80, face: 1, patrol: [632, 680], turnEvery: 0 },
       ],
       items: [],

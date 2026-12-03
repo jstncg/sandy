@@ -78,6 +78,7 @@ export const FLOOR = {
       next: { x0: 888, y0: 8, x1: 904, y1: 384 },
       enemies: [T(640, 240, -1), T(820, 240, 1), T(700, 304, -1), T(760, 384, -1)],
       items: [], props: [],
+      prompt: 'HOP UP THE AWNINGS TO THE ROOF', // fun check: the tester never found the way up
     },
     // 1-7 finale (template B, window gunman): two thugs in the hall under the stall block, then one gunman across the
     // zap pit. Slow time and slash his bullet back (meter full on every try). Crossing the pit under fire also works.

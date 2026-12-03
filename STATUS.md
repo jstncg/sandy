@@ -127,3 +127,52 @@ only) passes.
 - Loop 3: neon signs (light + slash-to-drop kill) in dark zones 2-6, 3-3, 3-6, 4-3, 4-4.
 - Deploy: the Pro's auto-mode safety check refuses `bash tools/deploy.sh` even with Justin's card tap. Live is still
   34d4d84. Justin runs: `cd /private/tmp/claude-501/another-game && git pull && bash tools/deploy.sh`.
+- Loop 4 (~06:30-07:40Z): fun-check fixes (2-4 turret holds 1.2 s, 3-2 brute faces away, 4-1 arrival, boss tips,
+  "RETURNED" on deflects), then `tools/e2e-solve.mjs`: step-exact bots that play each zone's lesson with human
+  timing (14 checks: 2-1, 2-2, 2-4, 3-1, 3-2 + frontal-block control, 3-4, 3-6 x2 windows, 4-2 x2 windows, 4-3,
+  5-1). They found 3 real bugs the cold players couldn't (agents run at ~10 fps under SwiftShader):
+  1. brutes saw 110 px behind them, so "get behind him" (3-2) was impossible on foot. Brutes now sense 24 px behind.
+  2. thrown items arced from frame one, so a bottle aimed at the 3-1 thug fell into the tank. Throws now fly straight
+     for 0.5 s (~170 px), then drop.
+  3. a slash at a shop door with a brute right behind it hit the brute first (enemies before props), bounced off his
+     guard, and the door never opened (4-3's lesson). Props now resolve first; a door that bursts spends the slash.
+  zone-smoke now also fails a zone if idle Kit dies within 2 s of spawning (all 32 pass). The old free-roam hint no
+  longer covers zone prompts on floors.
+- Loop 5 (~07:40-08:10Z): fun check of floor 3 in step mode (8 min, ~138k tokens, reached 3-5, 4 deaths). Worst find:
+  the 3-5 live cable was a 1 px grey line that read as rain and vanished in slow time (3 deaths). Live cables are
+  now a 3 px yellow-orange core that hums, throws sparks and a warm light, and keeps its colour in slow time. The
+  3-4 breaker glows brighter and has a bobbing red chevron. A thrown item that hits a wall shatters visibly
+  ("SMASH", shards, ring). The SHIFT prompt no longer shows while time is already slowed. All suites pass.
+  Not done: the 3-4 camera doesn't follow Kit up off the pillar; 3-2 brute felt like a non-event to the tester.
+- Loop 6 (~08:10-08:45Z): floor 3 follow-ups (BACKSTAB +100 popup when a brute or parry thug is cut from behind, the
+  lesson said out loud; 3-4 camera headroom). Fun check of floor 4 (7 min, ~149k tokens, 4-1 to 4-4, 2 deaths).
+  Fixed: Kit could fall from 4-3 back to 4-2's floor and walk around off screen (camera now follows Kit whenever he
+  leaves the zone box; bot check added, 15 checks); brute and parry hits now say BLOCKED / PARRIED plus what works;
+  the last enemy of a zone gets a bobbing marker, or an edge arrow when he is off screen or under the HUD.
+  Not done: slow-time readability of overlapping enemies/bodies; 4-8 prompt sits over the enemies' floor.
+- Loop 7 (~08:45-09:20Z): fun check of 4-5 and the boss (7 min, ~130k tokens; 4-5 3 deaths, boss 2 deaths, 1 hit).
+  Fixed: a roll now passes through the Collector so "cut his back" is reachable (bot check, 16 checks); his charge
+  wind-up draws racing chevrons along the floor toward where he'll run; the locked aim line (the shot is next) is
+  thicker and holds 0.2 s instead of 0.12. Not changed: the 3-frame white impact flash (only looks long in step
+  mode); boss restart keeps the phase checkpoint (by design). Open: enemy silhouettes in a mob (4-5), 4-6 to 4-8
+  never fun-checked.
+- Loop 8 (~09:20-09:55Z): fun check of 4-6 to 4-8 (6.5 min, ~143k tokens; 4-6 cleared, 4-7 3 deaths, 4-8 1).
+  Worst find: once a brute was fighting, nothing could beat him without a thrown item (he turned instantly, and his
+  guard never dropped), and 4-7/4-8 have no item near him. Brutes now drop their guard in the 0.42 s after a swing
+  and take 0.3 s to swing round when Kit gets behind them; the block tip says "roll through his swing, then cut".
+  Bot: roll through a fighting brute's swing 0.05 s or 0.25 s before it and cut him (18 checks). The basic SLASH and
+  SLOW TIME key boxes are floor 1-2 only now (they sat on Kit in later fights).
+  Open: 4-6 can be walked past (exit before the fight); a white diagonal line in 4-8 and a noise column in 4-7 read
+  as hazards.
+- Loop 9 (~09:55-10:30Z): fun check of the opening, 1-1 to 2-2 (7 min, ~147k tokens, 0 deaths; "beautiful, moody
+  neon rain alley"). Worst find: in 1-3 the two thugs are on a roof the camera never shows and the gate felt like a
+  wall. Now pressing on a shut gate says "N LEFT. FIND THEM" and puts an edge arrow on every enemy off screen for
+  2.5 s. The meter is labelled SLOW (it read as a TIME countdown). Open: 1-6's last thug on the roof slab was not
+  reachable for the tester (route via the awnings needs a check); the GOM MARKET title is dark on dark; floor 1
+  gunmen rarely shoot.
+  1-6 follow-up: a bot confirmed the roof is reachable only by the awning stairs on the left (344 -> 304 -> 272 ->
+  roof); hopping right from the gallery bonks the slab. 1-6 now prompts "HOP UP THE AWNINGS TO THE ROOF".
+- Loop 10 (~10:30-11:00Z): the floor title fades by opacity over a dark band (was dark on dark); slow time keeps
+  actors' own colours with a 1 px ink outline (3 of 5 fun checks called a mob "green blobs"). Stopped at 34% weekly
+  usage with the main fun-check findings fixed; all suites pass (solve 18, combat 15, zones 23, props 22, boss 20,
+  smoke 32/32 + bundle).

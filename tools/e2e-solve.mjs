@@ -1,0 +1,218 @@
+// Solvability bots: scripted, step-exact runs of the zones that fresh players found unfair, proving the intended answer
+// works with human timing (no frame-perfect input). Cheaper and more reliable than a cold player at 10 fps.
+// Usage: PW=... node tools/e2e-solve.mjs <outDir>
+import { createRequire } from 'node:module';
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
+const { chromium } = createRequire(import.meta.url)(process.env.PW || 'playwright');
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const out = path.resolve(process.argv[2] || 'test-results/solve'); fs.mkdirSync(out, { recursive: true });
+const server = http.createServer((req, res) => { const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(p)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(p).pipe(res); }).listen(0);
+const base = `http://localhost:${server.address().port}/`;
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+let fails = 0, checks = 0; const MIN_CHECKS = 18;
+const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
+const HELPERS = () => {
+  window.__key = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code }));
+  window.__aim = (wx, wy) => { const c = document.getElementById('game'), r = c.getBoundingClientRect(), g = __game; c.dispatchEvent(new MouseEvent('mousemove', { clientX: r.left + (wx - g.cam.x) / 480 * r.width, clientY: r.top + (wy - g.cam.y) / 270 * r.height, bubbles: true })); };
+  window.__click = (wx, wy) => { __aim(wx, wy); const c = document.getElementById('game'), r = c.getBoundingClientRect(), g = __game, o = { clientX: r.left + (wx - g.cam.x) / 480 * r.width, clientY: r.top + (wy - g.cam.y) / 270 * r.height, button: 0, bubbles: true }; c.dispatchEvent(new MouseEvent('mousedown', o)); window.dispatchEvent(new MouseEvent('mouseup', o)); };
+};
+async function open(zone) {
+  const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+  const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`${base}?play&test&zone=${zone}`);
+  await page.waitForFunction(() => window.__step && window.__game && window.__game.zone);
+  await page.evaluate(HELPERS);
+  return { page, errors, ev: (fn, a) => page.evaluate(fn, a) };
+}
+{ // 2-1 and 2-2: stand at the start, slow time as the first shot closes in, slash toward the shooter: it goes back into him
+  for (const zone of ['2-1', '2-2']) {
+    const { page, ev } = await open(zone);
+    const r = await ev(() => {
+      const g = __game, p = g.player, zid = g.zone.id; let f = 0, shooter = null;
+      __key('KeyD', true);
+      for (; f < 600 && !p.caught; f++) {
+        if (g.enemies.some((e) => e.zone === zid && e.state !== 'patrol')) __key('KeyD', false);
+        const b = g.bullets.find((q) => q.owner === 'enemy');
+        if (b && !shooter) shooter = g.enemies.filter((e) => e.zone === zid && !e.dead).sort((a, c) => Math.hypot(a.x - b.x, a.y - b.y) - Math.hypot(c.x - b.x, c.y - b.y))[0];
+        if (b && Math.hypot(b.x - p.x, b.y - (p.y - 8)) < 40) { __key('ShiftLeft', true); __step(1); __click(shooter.x, shooter.y - 14); __step(30); __key('ShiftLeft', false); __step(60); break; }
+        __step(1);
+      }
+      return { secs: +(f / 60).toFixed(2), shooterDead: !!(shooter && shooter.dead), alive: !p.caught, deaths: g.floor.deaths };
+    });
+    check(`${zone}: walk in until seen, slow time, slash toward the shooter as his shot arrives, and it kills him`, r.shooterDead && r.alive, r);
+    await page.close();
+  }
+}
+{ // 2-4: stand still, watch the turret's laser, slow time when its shot is ~40 px away, slash it back
+  const { page, ev } = await open('2-4');
+  const r = await ev(() => {
+    const g = __game, p = g.player; let seenAim = -1, f = 0, deflected = false;
+    for (; f < 400 && !p.caught && g.state === 'play'; f++) {
+      const t = g.enemies.find((e) => e.kind === 'turret');
+      if (seenAim < 0 && t && t.aim) seenAim = f;
+      const b = g.bullets.find((q) => q.owner === 'enemy');
+      if (b && Math.hypot(b.x - p.x, b.y - (p.y - 8)) < 40 && !g.slow.on) { __key('ShiftLeft', true); __step(1); __click(b.x, b.y); }
+      if (g.bullets.some((q) => q.owner === 'player')) { deflected = true; break; }
+      __step(1);
+    }
+    __key('ShiftLeft', false); __step(1);
+    return { seenAimAt: +(seenAim / 60).toFixed(2), deflected, alive: !p.caught && g.state === 'play', deaths: g.floor.deaths };
+  });
+  check('2-4: the turret holds its laser at least 1.2 s after a (re)start, before any shot', r.seenAimAt >= 1.2, r);
+  check('2-4: slow time + a slash when the shot is 40 px away sends it back, Kit alive', r.deflected && r.alive && r.deaths === 0, r);
+  await page.screenshot({ path: path.join(out, '2-4-deflect.png') }); await page.close();
+}
+{ // 3-2: walk straight at the brute's back and slash him
+  const { page, ev } = await open('3-2');
+  const r = await ev(() => {
+    const g = __game, p = g.player, b = g.enemies.find((e) => e.kind === 'brute');
+    __key('KeyA', true); let f = 0;
+    while (f++ < 240 && p.x > b.x + 28 && !p.caught) __step(1);
+    __key('KeyA', false); __click(b.x, b.y - 14); __step(20);
+    return { frames: f, dead: b.dead, tag: b.styleTag || null, alive: !p.caught && g.state === 'play', deaths: g.floor.deaths };
+  });
+  check('3-2: walking up to the brute from behind and slashing kills him (scored as a BACKSTAB), Kit alive', r.dead && r.tag === 'BACKSTAB' && r.alive && r.deaths === 0, r);
+  await page.close();
+}
+{ // 3-2 control: the same slash from his front bounces off the guard (the block is still the lesson)
+  const { page, ev } = await open('3-2');
+  const r = await ev(() => {
+    const g = __game, p = g.player, b = g.enemies.find((e) => e.kind === 'brute');
+    b.facing = 1; b.turnT = 99; p.x = b.x + 26; __step(1); __click(b.x, b.y - 14); __step(20);
+    return { dead: b.dead, staggered: p.staggerT > 0 || p.x > b.x + 30 };
+  });
+  check('3-2 control: a frontal slash on the brute is blocked', !r.dead, r);
+  await page.close();
+}
+{ // 3-1: pick up the bottle, walk toward the tank, throw it at the thug on top
+  const { page, ev } = await open('3-1');
+  const r = await ev(() => {
+    const g = __game, p = g.player, t = g.enemies.find((e) => e.kind === 'thug'); let f = 0;
+    const press = (k) => { __key(k, true); __step(1); __key(k, false); };
+    __key('KeyA', true); __step(3); __key('KeyA', false); press('KeyK'); const held = p.held;
+    __key('KeyA', true); while (f++ < 300 && p.x > t.x + 220 && !p.caught) __step(1); __key('KeyA', false);
+    __aim(t.x, t.y - 20); press('KeyK'); __step(60);
+    return { held, dead: t.dead, alive: !p.caught, deaths: g.floor.deaths, dist: Math.round(p.x - t.x) };
+  });
+  check('3-1: one bottle thrown from the roof (aimed at him, no arc to judge) knocks out the thug on the tank', r.held === 'bottle' && r.dead && r.alive, r);
+  await page.close();
+}
+{ // 3-4: the lure. Kit just stands on the pillar where they can see him; thugs charging him run into the live wire
+  const { page, ev } = await open('3-4');
+  const r = await ev(() => {
+    const g = __game, p = g.player, zid = g.zone.id; __step(240);
+    return { fried: g.enemies.filter((e) => e.zone === zid && e.dead).length, alive: !p.caught, deaths: g.floor.deaths };
+  });
+  check('3-4: standing on the pillar lures at least 2 thugs into the live wire, Kit alive', r.fried >= 2 && r.alive, r);
+  await page.close();
+}
+{ // 3-6: (thugs already down) walk at the shotgunner, roll through the spread late or early in his pump, cut him
+  for (const lead of [0.05, 0.3]) {
+    const { page, ev } = await open('3-6');
+    const r = await ev((lead) => {
+      const g = __game, p = g.player, e = g.enemies.find((q) => q.kind === 'shotgunner'); let f = 0, rolled = -1, slashed = -1;
+      for (const q of g.enemies) if (q.kind === 'thug') { q.dead = true; q.x = -999; }
+      p.x = e.x - 130; __step(2); __key('KeyD', true);
+      for (; f < 600 && !p.caught && !e.dead; f++) {
+        if (rolled < 0 && Math.abs(e.x - p.x) < 90) __key('KeyD', false);
+        if (rolled < 0 && e.act === 'aim' && e.actT < lead) { __key('KeyD', true); __key('KeyS', true); __step(1); __key('KeyS', false); __key('KeyD', false); rolled = f; continue; }
+        if (rolled >= 0 && slashed < 0 && !(p.roll > 0)) { slashed = f; __click(e.x, e.y - 12); }
+        if (slashed >= 0 && f > slashed + 20) break;
+        __step(1);
+      }
+      __key('KeyD', false);
+      return { lead, dead: e.dead, alive: !p.caught };
+    }, lead);
+    check(`3-6: roll through the shotgun spread (${lead} s before the blast) and cut the shotgunner`, r.dead && r.alive, r);
+    await page.close();
+  }
+}
+{ // 4-2: stop short of the parry thug, roll through his swing (early or late in the wind-up), cut him in recovery
+  for (const lead of [0.05, 0.2]) {
+    const { page, ev } = await open('4-2');
+    const r = await ev((lead) => {
+      const g = __game, p = g.player, e = g.enemies.find((q) => q.kind === 'parry'); let f = 0, rolled = -1, slashed = -1;
+      __key('KeyD', true);
+      for (; f < 600 && !p.caught && !e.dead; f++) {
+        if (rolled < 0 && Math.abs(e.x - p.x) < 34) __key('KeyD', false);
+        if (rolled < 0 && e.act === 'windup' && e.actT < lead) { __key('KeyD', true); __key('KeyS', true); __step(1); __key('KeyS', false); __key('KeyD', false); rolled = f; continue; }
+        if (rolled >= 0 && slashed < 0 && !(p.roll > 0)) { slashed = f; __click(e.x, e.y - 12); }
+        if (slashed >= 0 && f > slashed + 20) break;
+        __step(1);
+      }
+      __key('KeyD', false);
+      return { lead, dead: e.dead, alive: !p.caught, deaths: g.floor.deaths };
+    }, lead);
+    check(`4-2: roll through the parry thug's swing (${lead} s before it) and cut him in recovery`, r.dead && r.alive && r.deaths === 0, r);
+    await page.close();
+  }
+}
+{ // 4-7: an angry brute (already fighting, no item): roll through his swing, cut him while his guard is down / back is turned
+  for (const lead of [0.05, 0.25]) {
+    const { page, ev } = await open('4-7');
+    const r = await ev((lead) => {
+      const g = __game, p = g.player, e = g.enemies.find((q) => q.kind === 'brute'); let f = 0, rolled = -1, slashed = -1;
+      for (const q of g.enemies) if (q !== e) { q.dead = true; q.x = -999; }
+      p.x = e.x - 30; p.y = e.y; __step(2); e.state = 'fight'; e.act = 'chase';
+      for (; f < 600 && !p.caught && !e.dead; f++) {
+        if (rolled < 0 && e.act === 'windup' && e.actT < lead) { __key('KeyD', true); __key('KeyS', true); __step(1); __key('KeyS', false); __key('KeyD', false); rolled = f; continue; }
+        if (rolled >= 0 && slashed < 0 && !(p.roll > 0)) { slashed = f; __click(e.x, e.y - 14); }
+        if (slashed >= 0 && f > slashed + 20) break;
+        __step(1);
+      }
+      return { lead, dead: e.dead, alive: !p.caught, rolled, slashed };
+    }, lead);
+    check(`4-7: roll through a fighting brute's swing (${lead} s before it) and cut him`, r.dead && r.alive, r);
+    await page.close();
+  }
+}
+{ // 4-3: walk up to the first shop door and slash it open into the brute standing behind it
+  const { page, ev } = await open('4-3');
+  const r = await ev(() => {
+    const g = __game, p = g.player, b = g.enemies.find((q) => q.kind === 'brute'); let f = 0;
+    const door = g.room.props ? null : null;
+    __key('KeyD', true); while (f++ < 300 && p.x < 306 && !p.caught) __step(1); __key('KeyD', false);
+    __click(p.x + 30, p.y - 12); __step(40);
+    return { frames: f, px: Math.round(p.x), dead: b.dead, alive: !p.caught, deaths: g.floor.deaths };
+  });
+  check('4-3: slashing the shop door open knocks out the brute behind it', r.dead && r.alive, r);
+  await page.close();
+}
+{ // 4-3: Kit drops back out of the zone's box into 4-2's floor below; the camera must follow him, not stay on 4-3
+  const { page, ev } = await open('4-3');
+  const r = await ev(() => {
+    const g = __game, p = g.player; p.x = 100; p.y = 632; p.vy = 0; __step(90);
+    return { py: Math.round(p.y), camY: Math.round(g.cam.y), onScreen: p.y > g.cam.y + 10 && p.y < g.cam.y + 262 };
+  });
+  check('4-3: Kit outside the zone box stays on screen (camera follows him)', r.onScreen, r);
+  await page.close();
+}
+{ // 5-1: a roll into the Collector passes through him and leaves Kit at his back
+  const { page, ev } = await open('5-1');
+  const r = await ev(() => {
+    const g = __game, p = g.player, B = g.boss; __step(30);
+    const side0 = Math.sign(p.x - B.x), key = side0 < 0 ? 'KeyD' : 'KeyA';
+    p.x = B.x + side0 * 30; __step(1);
+    __key(key, true); __key('KeyS', true); __step(1); __key('KeyS', false); __step(30); __key(key, false); __step(2);
+    return { side0, side1: Math.sign(p.x - B.x), alive: !p.caught, state: B.state };
+  });
+  check('5-1: rolling into the Collector comes out behind him', r.side1 === -r.side0 && r.alive, r);
+  await page.close();
+}
+{ // 5-1: the boss's first volley: slow time near the first shot and slash it back = a hit
+  const { page, ev } = await open('5-1');
+  const r = await ev(() => {
+    const g = __game, p = g.player, B = g.boss; let f = 0;
+    for (; f < 900 && !p.caught && B.hits === 0; f++) {
+      const b = g.bullets.find((q) => q.owner === 'enemy');
+      if (b && Math.hypot(b.x - p.x, b.y - (p.y - 8)) < 40) { __key('ShiftLeft', true); __step(1); __click(b.x, b.y); __step(1); __key('ShiftLeft', false); }
+      __step(1);
+    }
+    return { secs: +(f / 60).toFixed(2), hits: B.hits, alive: !p.caught, deaths: g.floor.deaths, state: B.state };
+  });
+  check('5-1: deflecting a volley shot lands a hit on the Collector', r.hits >= 1, r);
+  await page.close();
+}
+if (checks < MIN_CHECKS) { fails++; console.log(`FAIL  vacuous run: ${checks} checks < ${MIN_CHECKS}`); }
+console.log(fails ? `${fails} FAILED` : `ALL PASS (${checks} checks)`);
+await browser.close(); server.close(); process.exit(fails ? 1 : 0);

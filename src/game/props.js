@@ -298,10 +298,10 @@ const C = {
   water: [26, 34, 52], waterL: [70, 90, 120], steam: [196, 190, 184], vent: [40, 40, 46], bracket: [58, 56, 64],
 };
 export function drawProps(state, D, cam, t) {
-  const P = (x, y, c, em = 0, a = 255) => {
+  const P = (x, y, c, em = 0, a = 255, keep = false) => {
     x = Math.round(x - cam.x); y = Math.round(y - cam.y);
     if (x < -2 || y < -2 || x > W + 2 || y > H + 2) return;
-    D.px(x, y, c, a); if (em) D.aux(x, y, 0, em);
+    D.px(x, y, c, a); if (em) D.aux(x, y, 0, em); if (keep) D.aux(x, y, 1, 150); // keep = hazard colour survives slow time
   };
   // back to front: puddles and zaps (floor), steam last (it covers things)
   for (const p of state.list) if (p.kind === 'puddle') drawPuddle(p, P, t);
@@ -358,12 +358,23 @@ function drawBreaker(p, P, t) {
   // conduit up to the ceiling
   for (let y = y0 - 8; y < y0 - 1; y++) P(x0 + 3, y, C.boxS);
   if (p.flick > 0) for (let k = 0; k < 4; k++) P(x0 + 4 + ((k * 5) % 7) - 3, y0 - 1 - k, C.sparkHot, 255);
+  if (up) { // a bobbing chevron so the switch is findable from across the screen (fresh player needed a zoom to find it)
+    const by = y0 - 16 + Math.round(Math.sin(t * 5) * 2);
+    for (let r = 0; r < 3; r++) for (const dx of [-(2 - r), 2 - r]) P(x0 + 3 + dx, by + r, [255, 90, 90], 200, 255, true);
+  }
 }
 
 function drawCable(p, P, t) {
   const live = p.live;
+  // live: a 2 px electric core that glows and keeps its colour in slow time (fresh player: a 1 px grey line read as rain)
+  const hum = 0.75 + 0.25 * Math.sin(t * 18);
   const dot = (q, k) => {
-    P(q.x, q.y, C.wire); P(q.x, q.y - 1, C.wireL, 0, 120);
+    if (live) {
+      const flick = (Math.floor(t * 24) + k) % 5 === 0;
+      P(q.x, q.y, flick ? [255, 250, 190] : [255, 200, 40].map((v) => Math.round(v * hum)), flick ? 140 : 70, 255, true);
+      P(q.x - 1, q.y, [255, 150, 20], 30, 200, true); P(q.x + 1, q.y, [255, 150, 20], 30, 200, true);
+      if ((Math.floor(t * 12) * 13 + k * 7) % 23 === 0) { const d = (k % 2 ? 1 : -1) * (2 + (k % 3)); P(q.x + d, q.y - 1, [255, 240, 160], 160, 255, true); P(q.x + d * 1.5, q.y - 2, [255, 210, 80], 90, 220, true); }
+    } else { P(q.x, q.y, C.wire); P(q.x, q.y - 1, C.wireL, 0, 120); }
     if (live && (Math.floor(t * 20) + k * 7) % 41 === 0) { P(q.x, q.y, C.sparkHot, 255); P(q.x + 1, q.y - 1, C.spark, 220); P(q.x - 1, q.y + 1, C.spark, 200); }
   };
   if (!p.cutAt) {
@@ -458,11 +469,14 @@ export function propLights(state, cam) {
       const x = p.x + p.w / 2, y = p.y + p.dy + p.h / 2;
       if (lit && near(x, y)) { const c = p.col; out.push({ x, y, radius: Math.max(p.w, p.h) + 34, r: c[0] / 140, g: c[1] / 140, b: c[2] / 140, haze: 0.8, shadow: false }); }
     } else if (p.kind === 'breaker' && p.on && near(p.x, p.y)) {
-      out.push({ x: p.x - 2, y: p.y - 3, radius: 12, r: 1.4, g: 0.1, b: 0.15, haze: 0.3, shadow: false, flash: true });
+      const pulse = 0.7 + 0.3 * Math.sin(state.t * 5);
+      out.push({ x: p.x - 2, y: p.y - 3, radius: 26, r: 1.8 * pulse, g: 0.15, b: 0.2, haze: 0.6, shadow: false, flash: true });
     } else if (p.kind === 'puddle' && p.liveT > 0 && near((p.x0 + p.x1) / 2, p.y)) {
       out.push({ x: (p.x0 + p.x1) / 2, y: p.y - 4, radius: (p.x1 - p.x0) / 2 + 30, r: 0.6, g: 1.4, b: 2.4, haze: 1.0, shadow: false, flash: true });
     } else if (p.kind === 'zap' && p.live && near((p.x0 + p.x1) / 2, p.y)) {
       out.push({ x: (p.x0 + p.x1) / 2, y: p.y - 4, radius: (p.x1 - p.x0) / 2 + 16, r: 0.3, g: 0.7, b: 1.4, haze: 0.5, shadow: false });
+    } else if (p.kind === 'cable' && p.live && !p.cutAt) { // the whole live cable throws a cold glow on what's around it
+      for (const k of [0.25, 0.75]) { const q = cablePoint(p, k); if (near(q.x, q.y)) out.push({ x: q.x, y: q.y, radius: 22, r: 1.4, g: 0.9, b: 0.2, haze: 0.7, shadow: false, flash: true }); }
     } else if (p.kind === 'cable' && p.live && p.cutAt) {
       for (const s of p.strands) if (near(s.x, s.y)) out.push({ x: s.x, y: s.y, radius: 18, r: 0.6, g: 1.2, b: 2.0, haze: 0.6, shadow: false, flash: true });
     }

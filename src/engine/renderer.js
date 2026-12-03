@@ -394,10 +394,16 @@ void main(){
     // slash arc) keep part of their hue, pushed more saturated, so the coloured trail reads over the green.
     float l = luma(c);
     float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
-    float keep = smoothstep(0.08, 0.5, raw.a) * smoothstep(0.08, 0.3, (mx - mn) / max(mx, 1e-3));
+    // actors (keep mask >= ~0.55: Kit, enemies, live hazards) keep most of their own colour even where it is grey or
+    // skin-toned, and get a 1 px ink outline, so a mob doesn't melt into green blobs (3 of 5 fun checks said so)
+    float actor = smoothstep(0.45, 0.58, raw.a);
+    float keep = smoothstep(0.08, 0.5, raw.a) * max(smoothstep(0.08, 0.3, (mx - mn) / max(mx, 1e-3)), actor * 0.8);
     vec3 g = greenRamp(l);
     vec3 hue = clamp(c + (c - vec3(l)) * 1.6, 0., 1.) * 1.05 + g * 0.15;
     c = mix(c, mix(g, hue, keep * 0.85), uSlow * 0.9);
+    float na = max(max(rawAt(sp + vec2(1., 0.)).a, rawAt(sp - vec2(1., 0.)).a), max(rawAt(sp + vec2(0., 1.)).a, rawAt(sp - vec2(0., 1.)).a));
+    float edge = smoothstep(0.45, 0.58, na) * (1. - actor);
+    c = mix(c, vec3(0.01, 0.035, 0.02), edge * uSlow * 0.85);
     // chromatic split: 1 px in the middle, 2 px toward the screen edges (and during the pulse).
     // Magenta fringe from the right-hand neighbour, green from the left.
     float spl = 1. + floor(smoothstep(0.25, 0.5, rad) + ring * 1.5 + 0.5);

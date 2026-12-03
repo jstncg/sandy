@@ -14,7 +14,7 @@ import { hex, mix, shade } from '../engine/painter.js';
 export const ENEMY_KINDS = {
   thug: { w: 8, h: 30, walk: 34, run: 130, windup: 0.3, swing: 0.1, recover: 0.24, reach: 20, swingReach: 23, lunge: 70, hop: 250 },
   gunman: { w: 8, h: 30, walk: 30, run: 95, aim: 0.4, lock: 0.12, cool: 0.85, near: 90, far: 190, range: 260, bullet: 420, hop: 250 },
-  brute: { w: 12, h: 38, walk: 24, run: 80, windup: 0.6, swing: 0.14, recover: 0.42, reach: 20, swingReach: 24, lunge: 40, hop: 230, block: true, stagger: 0.6 },
+  brute: { w: 12, h: 38, walk: 24, run: 80, windup: 0.6, swing: 0.14, recover: 0.42, reach: 20, swingReach: 24, lunge: 40, hop: 230, block: true, stagger: 0.6, seeBack: 24 }, // slow and heavy: feels Kit only at his shoulder, so sneaking up behind him works
   // pump 0.5 s (aim tracks, the last `lock` it holds still), then 5 pellets in a fan. Short range.
   shotgunner: { w: 8, h: 30, walk: 28, run: 92, aim: 0.5, lock: 0.18, cool: 1.3, near: 36, far: 110, range: 150, bullet: 330, pellets: 5, spread: 0.13, pelletLife: 0.45, hop: 250 },
   // swings like a thug; parries a frontal slash; `guard` = the beat after a parry before he winds up
@@ -25,7 +25,7 @@ export const ENEMY_KINDS = {
 export const ENEMY_TUNE = {
   SEE_FRONT: 230, SEE_BACK: 110, SEE_DY: 100, NOTICE: 0.12, LOSE_DIST: 320, LOSE_TIME: 3,
   GRAVITY: 830, MAX_FALL: 330, ACCEL: 700,
-  KO_SPEED: 260, KO_UP: 120, KO_GRAVITY: 700, BULLET_LIFE: 3, THROW_LIFE: 4, THROW_GRAVITY: 300, DEFLECT_MULT: 1.6,
+  KO_SPEED: 260, KO_UP: 120, KO_GRAVITY: 700, BULLET_LIFE: 3, THROW_LIFE: 4, THROW_GRAVITY: 300, THROW_STRAIGHT: 0.5, DEFLECT_MULT: 1.6,
   PARRY_PUSH: 30, PARRY_STAGGER: 0.35, // Kit after a parried / blocked slash
   CUT_SPEED: 330, CUT_UP: 150, BLEED_EVERY: 0.05, BLEED_AFTER: 0.6, // slash kills: the upper half flies, both bleed
 };
@@ -57,10 +57,10 @@ export function resetEnemy(e, force) {
   Object.assign(e, {
     x: e.x0, y: e.y0, w: K.w, h: K.h, vx: 0, vy: 0, facing: e.face0, state: 'patrol', act: null, actT: 0, timer: 0,
     turnT: e.turnEvery, farT: 0, cool: 0, aim: null, aimDir: null, flashT: 0, recoil: 0, hitDone: false,
-    anim: 0, clock: (e.seed % 1000) / 100, alertT: 0, dead: false, rest: false, rot: 0, spin: 0, koT: 0, drop: null,
+    styleTag: null, anim: 0, clock: (e.seed % 1000) / 100, alertT: 0, dead: false, rest: false, rot: 0, spin: 0, koT: 0, drop: null,
     staggerT: 0, disabled: false, cut: false, upper: null, bleedT: 0, restT: 0, pump: 0, parryT: 0,
   });
-  if (e.kind === 'turret') placeTurret(e);
+  if (e.kind === 'turret') { placeTurret(e); e.cool = 1.2; } // its first shot waits: Kit gets to see the gun before it fires
 }
 
 export const isAlive = (e) => !e.dead;
@@ -88,7 +88,7 @@ export function sees(e, p, room) {
   const o = eye(e), dx = p.x - o.x, dy = (p.y - 7) - o.y;
   if (Math.abs(dy) > ET.SEE_DY) return false;
   const front = dx * e.facing >= 0, d = Math.hypot(dx, dy);
-  if (d > (front ? ET.SEE_FRONT : ET.SEE_BACK)) return false;
+  if (d > (front ? ET.SEE_FRONT : (ENEMY_KINDS[e.kind] && ENEMY_KINDS[e.kind].seeBack) || ET.SEE_BACK)) return false;
   return clearLine(room, o.x, o.y, p.x, p.y - 9);
 }
 
@@ -171,7 +171,7 @@ export function updateEnemy(e, p, room, dt, events, time, bullets) {
     }
   } else if (e.state === 'notice') {
     e.timer -= dt;
-    if (!p.caught) e.facing = sign(dx) || e.facing;
+    if (!p.caught) faceKit(e, dx, dt);
     if (e.timer <= 0) {
       e.state = 'fight'; e.farT = 0;
       e.act = GUN[e.kind] ? 'move' : 'chase'; e.actT = 0; e.cool = 0.15;
@@ -199,7 +199,7 @@ export function updateEnemy(e, p, room, dt, events, time, bullets) {
 
 function notice(e, p, events) {
   e.state = 'notice'; e.timer = ET.NOTICE; e.alertT = 0;
-  e.facing = sign(p.x - e.x) || e.facing;
+  if (e.kind !== 'brute') e.facing = sign(p.x - e.x) || e.facing; // a brute swings round slowly (faceKit)
   if (e.vy === 0) e.vy = -70; // a little startled hop
   events.push({ type: 'alert', e });
 }
@@ -221,15 +221,24 @@ export function alertNearby(enemies, src, room, events, radius = 220) {
   }
 }
 
+// Who to face. Thugs and parry thugs turn instantly (Katana Zero rule); a brute is heavy and needs BRUTE_TURN s of Kit
+// being on his other side before he swings round, so rolling past him opens his back (fun check: 'he always turned').
+const BRUTE_TURN = 0.3;
+function faceKit(e, dx, dt) {
+  if (Math.abs(dx) <= 2) return;
+  if (e.kind !== 'brute' || sign(dx) === e.facing) { e.turnLag = 0; e.facing = sign(dx); return; }
+  e.turnLag = (e.turnLag || 0) + dt;
+  if (e.turnLag >= BRUTE_TURN) { e.turnLag = 0; e.facing = sign(dx); }
+}
 function fightMelee(e, p, room, dt, events, K, dx, dy) {
   let tv = 0;
   if (e.act === 'guard') { // parry thug: the beat after a parry, bat across his chest, then he winds up
     e.actT -= dt;
-    if (Math.abs(dx) > 2) e.facing = sign(dx);
+    faceKit(e, dx, dt);
     if (e.actT <= 0) { e.act = 'windup'; e.actT = K.windup; events.push({ type: 'windup', e }); }
   } else if (e.act === 'windup') {
     e.actT -= dt;
-    if (Math.abs(dx) > 2) e.facing = sign(dx); // Katana Zero rule: they turn instantly, even mid wind-up
+    faceKit(e, dx, dt); // Katana Zero rule: they turn instantly, even mid wind-up
     if (e.actT <= 0) { e.act = 'swing'; e.actT = K.swing; e.hitDone = false; events.push({ type: 'swing', e }); }
   } else if (e.act === 'swing') {
     e.actT -= dt;
@@ -242,11 +251,11 @@ function fightMelee(e, p, room, dt, events, K, dx, dy) {
     if (e.actT <= 0) { e.act = 'recover'; e.actT = K.recover; }
   } else if (e.act === 'recover') {
     e.actT -= dt;
-    if (Math.abs(dx) > 2) e.facing = sign(dx);
+    faceKit(e, dx, dt);
     if (e.actT <= 0) e.act = 'chase';
   } else {
     e.act = 'chase';
-    if (Math.abs(dx) > 2) e.facing = sign(dx);
+    faceKit(e, dx, dt);
     const ground = onGround(room, e);
     if (Math.abs(dx) <= K.reach && Math.abs(dy) < 26 && ground) {
       e.act = 'windup'; e.actT = K.windup; events.push({ type: 'windup', e });
@@ -362,7 +371,7 @@ function inFront(e, p) {
 export function slashBlockedBy(e, p) {
   if (!e || e.dead) return null;
   if (e.kind === 'parry') return e.act === 'recover' || e.staggerT > 0 || !inFront(e, p) ? null : 'parry';
-  if (e.kind === 'brute') return e.staggerT > 0 || !inFront(e, p) ? null : 'block';
+  if (e.kind === 'brute') return e.staggerT > 0 || e.act === 'recover' || !inFront(e, p) ? null : 'block'; // guard down after a swing
   return null;
 }
 // Kit's slash bounced: shove him PARRY_PUSH px away, stagger him PARRY_STAGGER s (player.js freeze), end the slash.
@@ -388,6 +397,7 @@ export function slashEnemies(enemies, p, hitFn, room, events) {
       knockBack(p, e, room);
       return; // the slash is spent
     }
+    if ((e.kind === 'brute' || e.kind === 'parry') && !(e.staggerT > 0) && e.act !== 'recover' && !inFront(e, p)) e.styleTag = 'BACKSTAB'; // read by main's score
     killEnemy(e, p.slash.dx, p.slash.dy, events, { cut: e.kind !== 'turret' });
   }
 }
@@ -542,7 +552,8 @@ export function updateBullets(bullets, enemies, room, p, dt, events) {
     const b = bullets[i];
     b.t = (b.t || 0) + dt;
     const thrown = b.kind === 'throw';
-    if (thrown && ITEM_GRAVITY[b.item] !== false) b.vy += ET.THROW_GRAVITY * dt;
+    // a hard throw flies where the cursor points for its first THROW_STRAIGHT s (~170 px, most of a screen), then drops
+    if (thrown && ITEM_GRAVITY[b.item] !== false && b.t > ET.THROW_STRAIGHT) b.vy += ET.THROW_GRAVITY * dt;
     if (thrown) b.rot = (b.rot || 0) + (b.spin ?? (b.item === 'knife' ? 22 : 14) * (sign(b.vx) || 1)) * dt;
     b.px = b.x; b.py = b.y;
     const speed = Math.hypot(b.vx, b.vy), steps = Math.max(1, Math.ceil(speed * dt / 2.5));

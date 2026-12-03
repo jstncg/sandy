@@ -20,7 +20,7 @@ import { drawText, textWidth } from '../engine/painter.js';
 export const BOSS = {
   W: 24, H: 58, WALK: 52, KEEP: 130, HITS: 9, PER_PHASE: 3, INTRO: 1.2,
   GAP: [0.9, 0.7, 0.6],
-  AIM_FIRST: 0.4, AIM_NEXT: 0.35, AIM_LOCK: 0.12, SHOTS: 3, BULLET: 330,
+  AIM_FIRST: 0.4, AIM_NEXT: 0.35, AIM_LOCK: 0.2, SHOTS: 3, BULLET: 330,
   CHARGE_TELL: 0.6, CHARGE_SPEED: 340, STUN: 1.0,
   MINE_TELL: 0.4, MINE_EVERY: 0.2, MINE_FLIGHT: 0.7, MINE_G: 600, MINE_LIFE: 7, MINE_BACK: 320, MINE_BLAST: 16,
   STOMP_TELL: 0.5, WAVE_SPEED: 250, WAVE_H: 10, RECOVER: 0.8,
@@ -241,7 +241,9 @@ export function updateBoss(b, ctx, dt, events) {
   }
 
   // body contact: shoves Kit out (only the charge kills)
-  if (b.state !== 'dead' && !p.caught && b.state !== 'charge') {
+  // a roll passes through him (fresh player: "cut his back" but he was a wall); once the roll ends Kit is pushed out on
+  // whichever side his centre reached
+  if (b.state !== 'dead' && !p.caught && b.state !== 'charge' && !(p.roll > 0)) {
     const kb = kitBox(p), bb = bodyBox(b);
     if (overlap(kb, bb) && p.y > bb.y0 + 6) {
       const s = sign(p.x - b.x) || -b.facing;
@@ -598,6 +600,14 @@ export function drawBoss(b, D, cam, t) {
     const k = clamp(b.t / tell, 0, 1), x = sx + f * 2, y = sy - b.h - 14;
     for (let j = 0; j < 5; j++) { if (j === 3) continue; const on = (4 - j) / 4 <= k + 0.01; D.px(x, y + j, on ? [255, 70, 70] : [90, 30, 34]); if (on) D.aux(x, y + j, 0, 255); D.px(x + 1, y + j, INK); D.px(x - 1, y + j, INK); }
   }
+  // charge tell: red chevrons race along the floor the way he is about to run (fresh player: the wind-up read as idle)
+  if (b.state === 'chargeTell') {
+    const k = clamp(b.t / K.CHARGE_TELL, 0, 1), fy = Math.round(b.y - cam.y) - 1, lim = b.dir > 0 ? b.ar.x1 : b.ar.x0;
+    for (let d = 14; Math.abs(d) < Math.abs(lim - b.x) && d < 400; d += 12) {
+      const x = Math.round(b.x + b.dir * d - cam.x), hot = ((Math.floor(b.t * 30) - d / 12) % 3 + 3) % 3 === 0, a = Math.round(255 * Math.min(1, 0.3 + k) * (hot ? 1 : 0.6)), c = hot ? [255, 230, 120] : [255, 120, 60];
+      for (let r = 0; r < 5; r++) { const bx = x - b.dir * (4 - r); for (const yy of [fy - 2 - r, fy - 10 + r]) { D.px(bx, yy, c, a); D.aux(bx, yy, 0, a); } }
+    }
+  }
   // aim line (volley): shimmering red while tracking, solid pale when locked
   if (b.aim) {
     const a = b.aim, x0 = Math.round(a.x0 - cam.x), y0 = Math.round(a.y0 - cam.y), x1 = Math.round(a.x - cam.x), y1 = Math.round(a.y - cam.y);
@@ -606,6 +616,7 @@ export function drawBoss(b, D, cam, t) {
       if (!a.locked && (k + sh) % 6 === 0) continue;
       const x = Math.round(x0 + (x1 - x0) * k / n), y = Math.round(y0 + (y1 - y0) * k / n);
       D.px(x, y, a.locked ? [255, 150, 150] : [255, 40, 60], a.locked ? 255 : 220); D.aux(x, y, 0, a.locked ? 255 : 200);
+      if (a.locked) { D.px(x, y + 1, [255, 90, 100], 230); D.aux(x, y + 1, 0, 220); } // locked = thick: the shot is next
     }
     for (const [ox, oy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { D.px(x1 + ox, y1 + oy, ox || oy ? [255, 60, 70] : [255, 230, 230]); D.aux(x1 + ox, y1 + oy, 0, 255); }
   }
