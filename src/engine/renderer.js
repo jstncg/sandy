@@ -3,7 +3,8 @@
 //              add haze in-scatter and rain that only shows where light reaches. HDR target.
 //   2. reflect: wet surfaces mirror the lit scene above their surface line, with ripples and fresnel.
 //   3. bloom:  bright pass, quarter-res separable blur.
-//   4. final:  tonemap, grade, vignette, ordered dither + palette quantize, HUD, integer upscale.
+//   4. final:  screen shake, tonemap, grade, Sandevistan green grade (frame.slow), vignette, ordered dither +
+//              palette quantize, HUD (never shaken or graded), integer upscale.
 import { W, H } from './core.js';
 
 export const MAX_LIGHTS = 24;
@@ -17,7 +18,7 @@ precision highp float;
 in vec2 vUv; out vec4 o;
 uniform sampler2D uFar, uMid, uPlay, uPlayX, uFront, uFrontX, uDyn, uDynX;
 uniform vec2 uCam, uRoom, uFarSize, uMidSize, uScreen;
-uniform float uFarP, uMidP, uTime, uIndoor, uRain;
+uniform float uFarP, uMidP, uTime, uIndoor, uRain, uSlow;
 uniform vec3 uAmbient, uSkyTint;
 uniform int uNumLights;
 uniform vec2 uLPos[${MAX_LIGHTS}];
@@ -117,8 +118,11 @@ void main(){
   vec4 frontX = tex(uFrontX, wp, uRoom);
 
   vec3 alb = play.rgb; float a = play.a; float emis = playX.r; bool isActor = false;
-  if (dyn.a > 0.) { alb = mix(alb, dyn.rgb, dyn.a); a = max(a, dyn.a); emis = mix(emis, dynX.r, dyn.a); isActor = dyn.a > 0.5; }
-  if (front.a > 0.) { alb = mix(alb, front.rgb, front.a); a = max(a, front.a); emis = mix(emis, frontX.r, front.a); isActor = isActor && front.a < 0.5; }
+  // keepHue (scene alpha): how much this pixel keeps its own colour under the Sandevistan grade. Emissive actors
+  // and effects (afterimages, slash arcs) keep the most, emissive set dressing (signs) a little.
+  float keepHue = play.a * playX.r * 0.35;
+  if (dyn.a > 0.) { alb = mix(alb, dyn.rgb, dyn.a); a = max(a, dyn.a); emis = mix(emis, dynX.r, dyn.a); isActor = dyn.a > 0.5; keepHue = max(keepHue, dynX.r * dyn.a); }
+  if (front.a > 0.) { alb = mix(alb, front.rgb, front.a); a = max(a, front.a); emis = mix(emis, frontX.r, front.a); isActor = isActor && front.a < 0.5; keepHue = mix(keepHue, frontX.r * 0.35, front.a); }
 
   if (a > 0.) {
     vec3 L = uAmbient;
@@ -147,7 +151,10 @@ void main(){
   // Haze in-scatter: light glows in the rain.
   col += air * 0.16;
 
-  // Rain: three depths of streaks, visible mainly where light is.
+  // Rain: three depths of streaks, visible mainly where light is. uTime is world time (frame.rainTime), so drops
+  // crawl in time slow. Streaks fall DOWN (+y on screen) along a slant: each column runs top-right to bottom-left,
+  // so a drop drifts left as it falls (wind from the right). The head (bottom end) is brightest. In time slow the
+  // streak shortens toward a dot, since a crawling drop leaves almost no motion blur.
   float rain = 0.;
   for (int k = 0; k < 3; k++) {
     float fk = float(k);
@@ -158,17 +165,17 @@ void main(){
     if (h > 0.55 - fk * 0.1) continue;
     float speed = 260. + fk * 140. + h * 60.;
     float period = 70. + h * 90.;
-    float y = mod(rp.y + uTime * speed + h * 400., period);
-    float len = 5. + fk * 4.;
+    float y = mod(rp.y - uTime * speed + h * 400., period);
+    float len = (5. + fk * 4.) * mix(1., 0.3, uSlow);
     float inCol = step(abs(mod(rp.x + fk * 37., colw) - colw * 0.5), 0.5);
-    rain += inCol * step(y, len) * (0.35 + fk * 0.3);
+    rain += inCol * step(y, len) * (0.6 + 0.6 * y / len) * (0.35 + fk * 0.3);
   }
   // Indoors (room.indoor) it only rains behind see-through pixels, such as window glass.
   if (uIndoor > 0.5) rain *= step(a, 0.5);
   float lum = dot(air, vec3(0.3, 0.5, 0.2));
   col += uRain * rain * (vec3(0.025, 0.028, 0.04) + air * 0.55 + vec3(lum) * 0.3);
 
-  o = vec4(col, 1.);
+  o = vec4(col, clamp(keepHue, 0., 1.));
 }`;
 
 const REFLECT_FS = `#version 300 es
@@ -180,7 +187,8 @@ uniform float uTime;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
 void main(){
   ivec2 ip = ivec2(gl_FragCoord.xy);
-  vec3 c = texelFetch(uScene, ip, 0).rgb;
+  vec4 c0 = texelFetch(uScene, ip, 0);
+  vec3 c = c0.rgb;
   vec2 s = vec2(gl_FragCoord.x, uScreen.y - gl_FragCoord.y);
   s = floor(s) + 0.5;
   vec2 wp = uCam + s;
@@ -213,7 +221,7 @@ void main(){
       }
     }
   }
-  o = vec4(c, 1.);
+  o = vec4(c, c0.a); // alpha carries keepHue through to the final pass
 }`;
 
 const BRIGHT_FS = `#version 300 es
@@ -243,8 +251,8 @@ const FINAL_FS = `#version 300 es
 precision highp float;
 in vec2 vUv; out vec4 o;
 uniform sampler2D uScene, uBloom, uHud;
-uniform vec2 uScreen, uOut;
-uniform float uFade, uFlash;
+uniform vec2 uScreen, uOut, uShake, uCam;
+uniform float uFade, uFlash, uSlow, uTime;
 uniform vec3 uFlashCol;
 float bayer(ivec2 p){
   int i = (p.y & 3) * 4 + (p.x & 3);
@@ -252,6 +260,30 @@ float bayer(ivec2 p){
   return (float(m[i]) + 0.5) / 16.;
 }
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0., 1.); }
+// Lit scene + bloom, tonemapped and base-graded, at internal pixel p (y down). Clamped at the screen edge so a
+// screen-shake offset repeats the border row instead of showing black.
+vec3 sceneAt(vec2 p){
+  p = clamp(p, vec2(0.), uScreen - 1.);
+  ivec2 tp = ivec2(p.x, uScreen.y - 1. - p.y);
+  vec3 c = texelFetch(uScene, tp, 0).rgb;
+  c += texture(uBloom, (vec2(tp) + 0.5) / uScreen).rgb * 0.65;
+  c = aces(c * 1.8);
+  // grade: cool grey-violet shadows, keep blacks deep
+  return mix(c, c * vec3(0.92, 0.94, 1.08), 0.5);
+}
+float keepAt(vec2 p){
+  p = clamp(p, vec2(0.), uScreen - 1.);
+  return texelFetch(uScene, ivec2(p.x, uScreen.y - 1. - p.y), 0).a;
+}
+float luma(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
+// Sandevistan ramp: near-black green -> deep green -> acid green -> pale hot green.
+vec3 greenRamp(float l){
+  l = clamp(pow(l, 0.8) * 1.25, 0., 1.);
+  vec3 a = vec3(0.004, 0.028, 0.014), b = vec3(0.03, 0.26, 0.09), c = vec3(0.42, 0.98, 0.22), d = vec3(0.88, 1., 0.66);
+  if (l < 0.35) return mix(a, b, l / 0.35);
+  if (l < 0.75) return mix(b, c, (l - 0.35) / 0.4);
+  return mix(c, d, (l - 0.75) / 0.25);
+}
 void main(){
   // Integer upscale: map output pixel to internal pixel.
   vec2 op = vec2(gl_FragCoord.x, uOut.y - gl_FragCoord.y);
@@ -261,15 +293,36 @@ void main(){
   vec2 off = floor((uOut - uScreen * k) * 0.5);
   vec2 ip = floor((op - off) / k);
   if (ip.x < 0. || ip.y < 0. || ip.x >= uScreen.x || ip.y >= uScreen.y) { o = vec4(0.,0.,0.,1.); return; }
-  ivec2 tp = ivec2(ip.x, uScreen.y - 1. - ip.y);
-  vec3 c = texelFetch(uScene, tp, 0).rgb;
-  c += texture(uBloom, (vec2(tp) + 0.5) / uScreen).rgb * 0.65;
-  c = aces(c * 1.8);
-  // grade: cool grey-violet shadows, keep blacks deep
-  c = mix(c, c * vec3(0.92, 0.94, 1.08), 0.5);
+  // Screen shake moves the world, not the HUD.
+  vec2 sp = ip - uShake;
+  vec3 c = sceneAt(sp);
   vec2 uv = (ip + 0.5) / uScreen;
-  float vig = smoothstep(0.95, 0.35, length(uv - 0.5) * 1.15);
-  c *= mix(0.55, 1., vig);
+  float rad = length(uv - 0.5);
+  if (uSlow > 0.001) {
+    // Sandevistan: the world turns to a green luminance ramp. Saturated bright pixels (Kit's magenta and cyan
+    // afterimages, the slash arc, muzzle flashes) keep part of their hue so the trail still reads.
+    float l = luma(c);
+    float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
+    float keep = smoothstep(0.08, 0.5, keepAt(sp)) * smoothstep(0.08, 0.3, (mx - mn) / max(mx, 1e-3));
+    vec3 g = greenRamp(l);
+    vec3 hue = clamp(c + (c - vec3(l)) * 1.6, 0., 1.) * 1.05 + g * 0.15; // push saturation so the trail pops on green
+    c = mix(c, mix(g, hue, keep * 0.8), uSlow * 0.92);
+    // 1 px chromatic split on shape edges: magenta fringe from the right neighbour, green from the left.
+    // Stronger toward the screen edges, like a cheap lens.
+    float lr = luma(sceneAt(sp + vec2(1., 0.))), ll = luma(sceneAt(sp - vec2(1., 0.)));
+    float ek = uSlow * mix(0.55, 1.4, smoothstep(0.15, 0.55, rad));
+    c += ek * (vec3(0.85, 0., 0.75) * max(lr - l, 0.) + vec3(0., 0.9, 0.25) * max(ll - l, 0.));
+    // faint scanlines (every other row), a slow bright sweep line, and a thin world-aligned grid
+    float row = mod(ip.y, 2.);
+    c *= 1. - uSlow * 0.1 * row;
+    float sweep = 1. - smoothstep(0., 3., abs(ip.y - mod(uTime * 70., uScreen.y + 40.) + 20.));
+    c += uSlow * sweep * vec3(0.02, 0.07, 0.03);
+    vec2 gp = mod(ip + uCam - uShake, 24.);
+    float grid = (gp.x < 1. || gp.y < 1.) ? 1. : 0.;
+    c += uSlow * grid * vec3(0.012, 0.05, 0.022);
+  }
+  float vig = smoothstep(0.95, 0.35, rad * 1.15);
+  c *= mix(mix(0.55, 0.32, uSlow), 1., vig);
   c = mix(c, uFlashCol, uFlash);
   c *= uFade;
   // ordered dither then quantize to 6 bits per channel
@@ -379,9 +432,17 @@ export function createRenderer(canvas) {
     LD = new Float32Array(MAX_LIGHTS * 2), LK = new Float32Array(MAX_LIGHTS), LH = new Float32Array(MAX_LIGHTS), LS = new Float32Array(MAX_LIGHTS);
 
   function render(frame) {
-    // frame: { cam:{x,y}, time, lights:[{x,y,r,g,b,radius,dirX,dirY,cone,haze,shadow}], dyn, hud, fade, flash, flashCol }
+    // frame: { cam:{x,y}, time, rainTime?, slow?, shake?:{x,y}, lights:[{x,y,r,g,b,radius,dirX,dirY,cone,haze,shadow}],
+    //          dyn, hud, fade, flash, flashCol }
+    //   time:     real seconds (HUD-side effects such as the Sandevistan sweep line)
+    //   rainTime: world seconds, slows in time slow; drives rain and puddle ripples (falls back to time)
+    //   slow:     0..1 eased Sandevistan grade amount
+    //   shake:    integer pixel offset of the world (not the HUD)
     if (!room) return;
     const { cam, lights } = frame;
+    const worldTime = frame.rainTime ?? frame.time;
+    const slow = Math.max(0, Math.min(1, frame.slow || 0));
+    const shx = frame.shake ? Math.round(frame.shake.x || 0) : 0, shy = frame.shake ? Math.round(frame.shake.y || 0) : 0;
     const n = Math.min(MAX_LIGHTS, lights.length);
     for (let i = 0; i < n; i++) {
       const l = lights[i];
@@ -408,7 +469,8 @@ export function createRenderer(canvas) {
     gl.uniform2f(pr.loc.uMidSize, room.mid.w, room.mid.h);
     gl.uniform2f(pr.loc.uScreen, W, H);
     gl.uniform1f(pr.loc.uFarP, room.farP); gl.uniform1f(pr.loc.uMidP, room.midP);
-    gl.uniform1f(pr.loc.uTime, frame.time);
+    gl.uniform1f(pr.loc.uTime, worldTime);
+    gl.uniform1f(pr.loc.uSlow, slow);
     gl.uniform1f(pr.loc.uIndoor, room.indoor ? 1 : 0);
     gl.uniform1f(pr.loc.uRain, room.rain ?? (room.indoor ? 0 : 1));
     gl.uniform3fv(pr.loc.uAmbient, room.ambient);
@@ -427,7 +489,7 @@ export function createRenderer(canvas) {
     gl.uniform2f(pr.loc.uCam, Math.round(cam.x), Math.round(cam.y));
     gl.uniform2f(pr.loc.uRoom, room.play.w, room.play.h);
     gl.uniform2f(pr.loc.uScreen, W, H);
-    gl.uniform1f(pr.loc.uTime, frame.time);
+    gl.uniform1f(pr.loc.uTime, worldTime);
     draw();
 
     // 3. bloom
@@ -449,6 +511,10 @@ export function createRenderer(canvas) {
     gl.uniform1f(pr.loc.uFade, frame.fade ?? 1);
     gl.uniform1f(pr.loc.uFlash, frame.flash ?? 0);
     gl.uniform3fv(pr.loc.uFlashCol, frame.flashCol || [0.5, 0.05, 0.1]);
+    gl.uniform2f(pr.loc.uShake, shx, shy);
+    gl.uniform2f(pr.loc.uCam, Math.round(cam.x), Math.round(cam.y));
+    gl.uniform1f(pr.loc.uSlow, slow);
+    gl.uniform1f(pr.loc.uTime, frame.time || 0);
     draw();
   }
 

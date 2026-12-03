@@ -51,10 +51,11 @@ export function startLoop(update, render, manual = false) {
 // Keyboard + mouse. Keys are tracked as held / pressed this step.
 export function createInput(canvas) {
   const held = new Set(), pressed = new Set(), released = new Set();
-  const mouse = { x: 0, y: 0, down: false, clicked: false, seen: false };
+  const mouse = { x: 0, y: 0, down: false, clicked: false, seen: false, rightDown: false, rightClicked: false };
   const map = (e) => e.code;
   addEventListener('keydown', (e) => {
-    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Backquote', 'ShiftLeft', 'ShiftRight', 'KeyX', 'KeyZ', 'KeyC', 'KeyF'].includes(e.code)) e.preventDefault();
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Backquote', 'ShiftLeft', 'ShiftRight', 'KeyX', 'KeyZ', 'KeyC', 'KeyF', 'ControlLeft', 'ControlRight', 'KeyS', 'KeyW'].includes(e.code)) e.preventDefault();
+    if (e.ctrlKey && ['KeyS', 'KeyD', 'KeyA', 'KeyW'].includes(e.code)) e.preventDefault(); // Ctrl walks: keep Ctrl+S/D/A from saving, bookmarking or selecting
     if (!held.has(map(e))) pressed.add(map(e));
     held.add(map(e));
   });
@@ -69,8 +70,8 @@ export function createInput(canvas) {
   canvas.addEventListener('mouseleave', () => { mouse.seen = false; });
   canvas.addEventListener('mousemove', toInternal);
   canvas.tabIndex = 0;
-  canvas.addEventListener('mousedown', (e) => { canvas.focus(); window.focus(); toInternal(e); if (e.button === 0) { mouse.down = true; mouse.clicked = true; } });
-  addEventListener('mouseup', (e) => { if (e.button === 0) mouse.down = false; });
+  canvas.addEventListener('mousedown', (e) => { canvas.focus(); window.focus(); toInternal(e); if (e.button === 0) { mouse.down = true; mouse.clicked = true; } if (e.button === 2) { mouse.rightDown = true; mouse.rightClicked = true; } });
+  addEventListener('mouseup', (e) => { if (e.button === 0) mouse.down = false; if (e.button === 2) mouse.rightDown = false; });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   const any = (...codes) => codes.some((c) => held.has(c));
   const anyPressed = (...codes) => codes.some((c) => pressed.has(c));
@@ -80,13 +81,17 @@ export function createInput(canvas) {
     right: () => any('KeyD', 'ArrowRight'),
     up: () => any('KeyW', 'ArrowUp'),
     down: () => any('KeyS', 'ArrowDown'),
-    jumpHeld: () => any('Space', 'KeyZ', 'KeyC'),
-    jumpPressed: () => anyPressed('Space', 'KeyZ', 'KeyC'),
-    dashPressed: () => anyPressed('ShiftLeft', 'ShiftRight', 'KeyX', 'KeyL'),
-    sneak: () => any('ShiftLeft', 'ShiftRight'),
-    slidePressed: () => anyPressed('KeyS', 'ArrowDown', 'ControlLeft', 'ControlRight'),
+    // Katana Zero layout: W/Up/Space jump, click slash, Shift time slow, right click throw, S/Down roll, Ctrl walk
+    jumpHeld: () => any('Space', 'KeyW', 'ArrowUp', 'KeyZ', 'KeyC'),
+    jumpPressed: () => anyPressed('Space', 'KeyW', 'ArrowUp', 'KeyZ', 'KeyC'),
+    slashPressed: () => mouse.clicked || anyPressed('KeyJ'),
+    slowHeld: () => any('ShiftLeft', 'ShiftRight', 'KeyQ'),
+    throwPressed: () => mouse.rightClicked || anyPressed('KeyK'),
+    rollPressed: () => anyPressed('KeyS', 'ArrowDown'),
+    walkHeld: () => any('ControlLeft', 'ControlRight'),
+    slidePressed: () => anyPressed('KeyS', 'ArrowDown'),
     interact: () => any('KeyE'),
     interactPressed: () => anyPressed('KeyE'),
-    endStep() { pressed.clear(); released.clear(); mouse.clicked = false; },
+    endStep() { pressed.clear(); released.clear(); mouse.clicked = false; mouse.rightClicked = false; },
   };
 }

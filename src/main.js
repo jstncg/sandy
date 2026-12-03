@@ -3,8 +3,8 @@ import { W, H, startLoop, createInput, clamp, lerp, rng } from './engine/core.js
 import { createRenderer } from './engine/renderer.js';
 import { createLayer, drawText, textWidth, hex } from './engine/painter.js';
 import { ROOMS } from './game/rooms/index.js';
-import { createPlayer, updatePlayer, drawPlayer, reachable } from './game/player.js';
-import { createEnemy, resetEnemy, updateEnemy, drawEnemy, enemyLights, hearNoise } from './game/enemies.js';
+import { createPlayer, updatePlayer, drawPlayer, refillDash, slashHit, slashActive } from './game/player.js';
+import { createEnemy, resetEnemy, updateEnemy, drawEnemy, enemyLights, killEnemy, updateBullets, alertNearby, hearNoise, deflectBullets, enemyHitBy, populate, populateItems, drawBullets, drawItem } from './game/enemies.js';
 import { lightLevel, overlapsSolid, lineOfSight } from './game/world.js';
 import { createAudio } from './game/audio.js';
 import { T } from './game/tuning.js';
@@ -28,6 +28,10 @@ const game = {
   state: params.has('play') ? 'play' : 'title', time: 0, room: null, player: null, enemies: [], pickups: [],
   coins: 0, checkpoint: null, coinsAtCheckpoint: 0, cam: { x: 0, y: 0 }, fade: 1, flash: 0, caughtT: 0,
   particles: [], popups: [], lights: [], stepT: 0, msg: null, msgT: 0, ended: false, hints: {}, used: {}, prompts: [], paused: false, showPerf: false,
+  // combat: thrown items and bullets, items on the floor, dash-refill lanterns, kills
+  bullets: [], items: [], lanterns: [], kills: 0, wtime: 0, hitstop: 0, shake: 0,
+  // time slow (Sandevistan): meter 0..1, k = world speed, vis = eased 0..1 for the green grade
+  slow: { on: false, meter: 1, k: 1, vis: 0, idle: 0, lock: false },
 };
 window.__game = game;
 
@@ -35,7 +39,10 @@ window.__game = game;
 // The connected world starts in m1. Old slice rooms stay reachable with ?room=market etc.
 const START_ROOM = 'm1'; // the big world starts in Gom Market
 // Every move is available from the start (Justin's call, Dec 2): the world is one big parkour playground.
-const START_ABILITIES = { dash: true, walljump: true, climb: true, grapple: true };
+const START_ABILITIES = { dash: true, walljump: true };
+// Time slow tuning (real seconds)
+const SLOW = { K: 0.2, DRAIN: 3.2, REFILL: 6, DELAY: 0.6, MIN: 0.12, KILL: 0.12 };
+function roomSeed(room) { let h = 7; for (const c of String(room.name || '') + room.w + 'x' + room.h) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }
 const PICKUPS = {
   boots: { ability: 'dash', name: 'DASH BOOTS', msg: 'DASH BOOTS: SHIFT (OR X) + A DIRECTION TO DASH. DASH UNDER LOW GAPS' },
   gloves: { ability: 'climb', name: 'GRIP GLOVES', msg: 'GRIP GLOVES: HOLD UP AGAINST A WALL TO CLIMB' },
@@ -62,7 +69,11 @@ function loadRoom(room, entry) {
   else if (room.district) game.titleCard = { s: room.name, sub: '', t: 1.8, small: true };
   audio.setRoom(game.door ? game.door.to : params.get('room') || START_ROOM, room);
   if (room.hooks && room.hooks.init) room.hooks.init(api);
-  game.enemies = room.enemies.map(createEnemy);
+  const seed = roomSeed(room);
+  game.enemies = [...room.enemies, ...populate(room, seed)].map(createEnemy);
+  game.items = [...(room.items || []), ...populateItems(room, seed + 1)].map((it) => ({ ...it }));
+  game.lanterns = (room.grapplePoints || []).map((g) => ({ x: g.x, y: g.y, cool: 0 }));
+  game.bullets = [];
   game.pickups = room.pickups.map((p) => ({ ...p, taken: false }));
   game.checkpoint = (entry && room.entries && room.entries[entry]) || room.checkpoints[0];
   game.coinsAtCheckpoint = game.coins;
@@ -89,9 +100,10 @@ function respawn() {
   const keep = p.abilities;
   Object.assign(p, createPlayer(cp.x, cp.y));
   p.abilities = keep;
-  // loot is never taken back: a fall, a zap or a catch only costs position (stealth is a light layer)
+  // forgiving: enemies already knocked out stay down, the rest go back to their posts
   game.diedOnly = false;
-  for (const e of game.enemies) resetEnemy(e); // a swiped wallet stays swiped (no farming by dying)
+  for (const e of game.enemies) resetEnemy(e);
+  game.bullets = []; game.slow.meter = 1; game.slow.on = false;
   snapCamera();
 }
 
@@ -113,7 +125,9 @@ function allLights() {
     if (l.flicker) { const n = Math.sin(game.time * 31 + l.x) * Math.sin(game.time * 7.3 + l.y); if (n > 1 - l.flicker * 6) k = 0.25; }
     out.push({ ...l, r: l.r * k, g: l.g * k, b: l.b * k });
   }
-  for (const e of game.enemies) out.push(...enemyLights(e, game.time));
+  const cx = game.cam.x, cy = game.cam.y;
+  for (const e of game.enemies) if (e.x > cx - 60 && e.x < cx + W + 60 && e.y > cy - 40 && e.y < cy + H + 80) out.push(...enemyLights(e, game.wtime));
+  for (const l of game.lanterns) if (l.cool <= 0) out.push({ x: l.x, y: l.y, radius: 40, r: 1.3, g: 0.45, b: 1.0, haze: 0.7, shadow: false });
   // a faint warm rim light that follows Kit so the player never loses them in shadow (not counted by guards' eyes)
   if (game.player && game.state !== 'title') out.push({ x: game.player.x, y: game.player.y - 9, radius: 20, r: 0.45, g: 0.42, b: 0.38, haze: 0.2, shadow: false, flash: true });
   if (game.room.hooks && game.room.hooks.lights) out.push(...game.room.hooks.lights(api));
@@ -121,6 +135,26 @@ function allLights() {
 }
 
 function inPuddle(x) { return game.room.puddles.some(([a, b]) => x >= a && x <= b); }
+
+// Aim: Kit's centre toward the crosshair; without a mouse, the held direction keys, else facing.
+function aimDir(p) {
+  let dx, dy;
+  if (input.mouse.seen) { dx = input.mouse.x + game.cam.x - p.x; dy = input.mouse.y + game.cam.y - (p.y - 7); }
+  else { dx = (input.right() ? 1 : 0) - (input.left() ? 1 : 0); dy = (input.down() ? 1 : 0) - (input.up() ? 1 : 0); if (!dx && !dy) dx = p.facing; }
+  const n = Math.hypot(dx, dy) || 1;
+  return { x: dx / n, y: dy / n };
+}
+// Neon lanterns (where the old hook rings hung): touch or slash one to get the air lunge back.
+function useLantern(l, p) {
+  l.cool = 1.2; refillDash(p); audio.pickup(); sparks(l.x, l.y, 10, [255, 150, 230]);
+  game.used.lantern = (game.used.lantern || 0) + 1;
+}
+function sparks(x, y, n, c) {
+  for (let i = 0; i < n; i++) { const a = R() * 6.283, v = 40 + R() * 140; game.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 30, t: 0.2 + R() * 0.25, c, glow: true }); }
+}
+function coinBurst(x, y, dir, n) {
+  for (let i = 0; i < n; i++) game.particles.push({ x, y, vx: dir * 40 + (R() - 0.5) * 120, vy: -90 - R() * 90, t: 0.6 + R() * 0.3, c: [255, 210, 90], glow: true, coin: true });
+}
 
 function update(dt) {
   // H or Esc: controls screen and pause. Backquote: frame meter.
@@ -157,70 +191,89 @@ function update(dt) {
   game.flash = Math.max(0, game.flash - dt * 2.5); // a pickup or door flash fades in about 0.2 s
   if (game.missQuietT > 0) game.missQuietT -= dt;
 
+  // hit-stop: a few frozen frames on a kill or a deflect (inputs wait for the next step)
+  if (game.hitstop > 0) { game.hitstop -= dt; return; }
+
+  // time slow: hold Shift (or Q). The world crawls, Kit moves at full speed, the meter drains, then time snaps back.
+  const sl = game.slow;
+  const wantSlow = input.slowHeld() && !p.caught;
+  if (!wantSlow) sl.lock = false;
+  if (!sl.on && wantSlow && !sl.lock && sl.meter > SLOW.MIN) { sl.on = true; audio.slowIn && audio.slowIn(); game.flash = Math.max(game.flash, 0.12); game.flashCol = [0.3, 1, 0.45]; game.used.slow = (game.used.slow || 0) + 1; }
+  if (sl.on && (!wantSlow || sl.meter <= 0)) {
+    sl.on = false; audio.slowOut && audio.slowOut();
+    if (sl.meter <= 0) { sl.lock = true; audio.emptyMeter && audio.emptyMeter(); }
+  }
+  if (sl.on) { sl.meter = Math.max(0, sl.meter - dt / SLOW.DRAIN); sl.idle = 0; }
+  else { sl.idle += dt; if (sl.idle > SLOW.DELAY) sl.meter = Math.min(1, sl.meter + dt / SLOW.REFILL); }
+  sl.k += ((sl.on ? SLOW.K : 1) - sl.k) * Math.min(1, dt * (sl.on ? 14 : 22));
+  sl.vis += ((sl.on ? 1 : 0) - sl.vis) * Math.min(1, dt * (sl.on ? 10 : 16));
+  if (audio.setTimeScale) audio.setTimeScale(sl.k);
+  const wdt = dt * sl.k;
+  game.wtime += wdt;
+
+  p.slowmo = sl.on;
   updatePlayer(p, input, room, dt, events, game.cam);
-  // parkour deaths are quick: a zap or a fall puts Kit back at the checkpoint in half a second
+  // parkour deaths are quick: a zap or a fall puts Kit back at the checkpoint
   if (!p.caught && room.hazards && room.hazards.some((z) => p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - p.h < z.y + z.h))
     events.push({ type: 'die', why: 'ZAP!' });
   if (!p.caught && room.hazards && p.y > room.h + 24) events.push({ type: 'die', why: '' });
-  if (room.doors) updateDoors(room, p, (d) => { say(d.ability === 'dash' ? 'CRASH!' : 'A SHUTTER ROLLS UP', 1); audio.land(); game.flash = 0.25; });
-  if (game.time > 1) hint('move', 'SPACE JUMPS. JUMP INTO A WALL, THEN JUMP AGAIN TO WALL JUMP.', 4);
-  for (const e of game.enemies) {
-    if (e.loot > 0 && e.state === 'patrol' && Math.abs(e.x - p.x) < 90 && Math.abs(e.y - p.y) < 30)
-      hint('steal', p.abilities.dash ? 'DASH THROUGH A GUARD TO SWIPE THEIR WALLET' : 'GUARDS: A ? MEANS THEY SAW SOMETHING. GET OUT OF SIGHT.', 5);
+  // cracked grates and shutters break under a slash or a roll
+  if (room.doors) {
+    const hitting = slashActive(p) || p.roll > 0 || p.invuln > 0;
+    updateDoors(room, { ...p, dashT: hitting ? 1 : 0, w: p.w + (slashActive(p) ? 16 : 0) }, () => { say('CRASH!', 1); audio.land(); game.flash = 0.25; game.shake = Math.max(game.shake, 3); });
   }
-  p.visibility = lightLevel(room, game.lights.filter((l) => !l.flash), p.x, p.y - 7);
-  p.hidden = room.hides.some((h) => p.x > h.x0 + 2 && p.x < h.x1 - 2) && Math.abs(p.vx) < T.RUN * 0.6 && p.grounded;
+  if (game.time > 1) hint('move', 'CLICK SLASHES TOWARD THE CURSOR. A SLASH IN THE AIR LUNGES. HOLD SHIFT TO SLOW TIME.', 5);
 
-  // footsteps, splashes, noise
-  if (p.grounded && Math.abs(p.vx) > 20 && !p.sliding) {
+  // throw: right click picks up an item at Kit's feet, or throws the one in hand toward the cursor
+  const aim = aimDir(p);
+  if (input.throwPressed() && !p.caught) {
+    if (p.held) {
+      const sp = p.held === 'knife' ? 420 : 340;
+      game.bullets.push({ x: p.x + aim.x * 6, y: p.y - 9 + aim.y * 6, vx: aim.x * sp, vy: aim.y * sp, owner: 'player', kind: 'throw', item: p.held, t: 0 });
+      p.held = null; audio.slash && audio.slash(); game.used.throw = (game.used.throw || 0) + 1;
+    } else {
+      let best = null, bd = 22;
+      for (const it of game.items) { const d = Math.hypot(it.x - p.x, it.y - p.y + 4); if (d < bd) { bd = d; best = it; } }
+      if (best) { p.held = best.kind; game.items = game.items.filter((q) => q !== best); audio.pickup(); }
+    }
+  }
+
+  // the slash: kills anything it touches, sends bullets back, relights lanterns
+  if (slashActive(p)) {
+    const hitFn = (x, y, r) => slashHit(p, x, y, r || 0);
+    for (const e of game.enemies) if (!e.dead && !p.slash.hit.has(e) && enemyHitBy(e, hitFn)) { p.slash.hit.add(e); killEnemy(e, p.slash.dx, p.slash.dy, events); }
+    deflectBullets(game.bullets, hitFn, p.slash.dx, p.slash.dy, events);
+    for (const l of game.lanterns) if (l.cool <= 0 && hitFn(l.x, l.y, 6)) useLantern(l, p);
+  }
+  for (const l of game.lanterns) { l.cool = Math.max(0, l.cool - dt); if (l.cool <= 0 && !p.caught && Math.hypot(l.x - p.x, l.y - (p.y - 7)) < 13) useLantern(l, p); }
+
+  // footsteps and splashes
+  if (p.grounded && Math.abs(p.vx) > 20 && !(p.roll > 0)) {
     game.stepT -= dt * Math.abs(p.vx) / 60;
     if (game.stepT <= 0) {
       game.stepT = 0.55;
       const wet = inPuddle(p.x);
-      if (wet && !p.sneaking) { audio.splash(); events.push({ type: 'noise', x: p.x, y: p.y, r: T.NOISE_RADIUS }); splash(p.x, p.y, 6); }
-      else audio.step(wet);
+      if (wet) { audio.splash(); splash(p.x, p.y, 6); } else audio.step(wet);
     }
   }
 
-  for (const e of game.enemies) updateEnemy(e, p, room, game.lights, dt, events, game.time);
-  audio.setChase(game.enemies.some((e) => e.state === 'chase'));
+  for (const e of game.enemies) updateEnemy(e, p, room, wdt, events, game.wtime, game.bullets);
+  updateBullets(game.bullets, game.enemies, room, p, wdt, events);
+  if (audio.setChase) audio.setChase(game.enemies.some((e) => !e.dead && (e.state === 'fight' || e.state === 'chase')));
 
-  // dash-swipe: dashing through a guard who isn't chasing takes their wallet and leaves them dazed
-  p.stealTarget = null;
-  for (const e of game.enemies) {
-    e.dazed = Math.max(0, (e.dazed || 0) - dt);
-    if (p.dashT <= 0 || e.dazed > 0) continue;
-    if (Math.abs(p.x - e.x) > (e.w + p.w) / 2 + 6 || p.y < e.y - e.h - 4 || p.y - p.h > e.y + 4) continue; // generous: front or back
-    e.dazed = 1.4; e.sus = 0; if (e.state !== 'chase') e.state = 'suspicious';
-    if (e.loot > 0) {
-      game.coins += e.loot;
-      game.popups.push({ x: e.x, y: e.y - e.h - 6, s: '+$' + e.loot, t: 1.2 });
-      e.loot = 0; audio.coin(); game.used.steal = (game.used.steal || 0) + 1;
-    } else game.popups.push({ x: e.x, y: e.y - e.h - 6, s: 'EMPTY', t: 1.0, c: [150, 145, 160] }); // already robbed: say so
-    game.flash = Math.max(game.flash || 0, 0.15);
-  }
-
-  // pickups
+  // pickups (coins only now; every move is there from the start)
   for (const k of game.pickups) {
     if (k.taken || Math.abs(p.x - k.x) > 8 || Math.abs(p.y - k.y) > 14) continue;
     k.taken = true; audio.pickup();
-    if (k.kind === 'coins') { game.coins += k.amount || 25; game.popups.push({ x: k.x, y: k.y - 16, s: '+$' + (k.amount || 25), t: 1.2 }); audio.coin(); continue; }
-    const def = PICKUPS[k.kind];
-    if (def) {
-      p.abilities[def.ability] = true; say(def.msg, 6);
-      game.titleCard = { s: 'NEW MOVE', sub: def.name, t: 3.2 }; game.flash = 0.5;
-      game.hints = { ...game.hints }; game.used[def.ability === 'dash' ? 'dash' : def.ability] = 0;
-    }
+    if (k.kind === 'coins') { game.coins += k.amount || 25; game.popups.push({ x: k.x, y: k.y - 16, s: '+$' + (k.amount || 25), t: 1.2 }); audio.coin(); }
   }
   // checkpoints
   for (const cp of room.checkpoints) if (Math.abs(p.x - cp.x) < 20 && Math.abs(p.y - cp.y) < 24) setCheckpoint(cp);
-  // exit
-  // exits: rectangles that lead to another room (room.exits), or the old single room.exit
-  if (game.exitLock && (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyA', 'KeyD', 'KeyW', 'KeyS'].some((k) => input.pressed.has(k)) || game.time - game.arrivedAt > 3)) game.exitLock = false;
+  // exits: rectangles that lead to another room
+  if (game.exitLock && (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyA', 'KeyD', 'KeyW', 'KeyS', 'Space'].some((k) => input.pressed.has(k)) || game.time - game.arrivedAt > 3)) game.exitLock = false;
   for (const ex of room.exits || []) {
     // an exit right beside the arrival spot waits for a fresh key press, so a held direction can't carry Kit through two doors
     if (game.exitLock && game.arrivalAt && Math.hypot(clamp(game.arrivalAt.x, ex.x0, ex.x1) - game.arrivalAt.x, clamp(game.arrivalAt.y, ex.y0, ex.y1) - game.arrivalAt.y) < 64) continue;
-    // Kit's body (feet to head) touching the strip counts: landing leaves feet a hair below a floor top (float drift)
     const inside = p.x >= ex.x0 && p.x <= ex.x1 && p.y >= ex.y0 - 1 && p.y - p.h <= ex.y1 + 1;
     if (ex.digit && ex.digit === game.arrivedVia) { if (!inside && game.time - game.arrivedAt > 0.6) game.arrivedVia = null; continue; } // no bouncing straight back
     if (inside) { goTo(ex.to, ex.entry); break; }
@@ -228,27 +281,31 @@ function update(dt) {
   if (room.hooks && room.hooks.update) room.hooks.update(api, dt, events);
 
   for (const ev of events) {
-    if (ev.type === 'noise') for (const e of game.enemies) hearNoise(e, ev.x, ev.y, ev.r);
-    if (ev.type === 'jump') audio.jump();
-    if (ev.type === 'hookMiss' && !(game.missQuietT > 0)) { game.miss = { x: ev.x, y: ev.y, t: 0.6 }; say('NO HOOK POINT IN REACH. LOOK FOR A RING.', 1.2); }
-    if (ev.type === 'land') { audio.land(); if (inPuddle(ev.x)) { splash(ev.x, ev.y, 10); audio.splash(); for (const e of game.enemies) hearNoise(e, ev.x, ev.y, T.NOISE_RADIUS); } }
-    if (ev.type === 'slide' || ev.type === 'dash') audio.slide();
-    if (ev.type === 'alert') { audio.alert(); hint('chase', 'SPOTTED! BREAK LINE OF SIGHT OR HIDE TO LOSE THEM', 4); }
-    if (ev.type === 'lost') { game.popups.push({ x: ev.e.x, y: ev.e.y - ev.e.h - 10, s: 'LOST YOU', t: 1.4, c: [140, 200, 190] }); hint('lost', 'THEY LOST YOU. THEY SEARCH, THEN GIVE UP.', 3.5); }
-    if (ev.type === 'walljump' || ev.type === 'grapple' || ev.type === 'slide' || ev.type === 'dash') game.used[ev.type] = (game.used[ev.type] || 0) + 1;
-    if (ev.type === 'die' && game.state === 'play') {
-      game.state = 'caught'; game.caughtT = 0.5; game.flash = 0.35; p.caught = true; game.diedOnly = true; audio.land(); if (ev.why) say(ev.why, 0.6);
-      game.deaths = (game.deaths || 0) + 1;
+    if (ev.type === 'jump' || ev.type === 'walljump') audio.jump();
+    if (ev.type === 'land') { audio.land(); if (inPuddle(ev.x)) { splash(ev.x, ev.y, 10); audio.splash(); } }
+    if (ev.type === 'roll' || ev.type === 'dash') { if (audio.dash) audio.dash(); else audio.slide(); }
+    if (ev.type === 'slash') { audio.slash ? audio.slash() : audio.slide(); game.used.slash = (game.used.slash || 0) + 1; }
+    if (ev.type === 'alert') { audio.alert(); if (ev.e) alertNearby(game.enemies, ev.e, room, events); }
+    if (ev.type === 'shoot') { if (audio.gunshot) audio.gunshot(); game.shake = Math.max(game.shake, 1.5); for (const e of game.enemies) hearNoise(e, ev.x, ev.y, 160); }
+    if (ev.type === 'deflect') { if (audio.deflect) audio.deflect(); game.hitstop = Math.max(game.hitstop, 0.05); game.shake = Math.max(game.shake, 2); sparks(ev.x, ev.y, 8, [255, 240, 160]); }
+    if (ev.type === 'spark') sparks(ev.x, ev.y, 5, [255, 200, 120]);
+    if (ev.type === 'enemyDown') {
+      game.kills++; game.used.kill = (game.used.kill || 0) + 1;
+      if (audio.kill) audio.kill(); else audio.coin();
+      game.hitstop = Math.max(game.hitstop, 0.07); game.shake = Math.max(game.shake, 3.5); game.flash = Math.max(game.flash, 0.08); game.flashCol = [0.9, 0.85, 1];
+      refillDash(p); game.slow.meter = Math.min(1, game.slow.meter + SLOW.KILL);
+      const ex = ev.x ?? ev.e.x, ey = ev.y ?? ev.e.y - 16, loot = 5 + ((game.kills * 7) % 11);
+      game.coins += loot; game.popups.push({ x: ex, y: ey - 14, s: '+$' + loot, t: 1.0 });
+      sparks(ex, ey, 14, [255, 120, 220]); coinBurst(ex, ey, ev.dx || 0, 6);
     }
-    if (ev.type === 'caught' && game.state === 'play') {
-      game.state = 'caught'; game.caughtT = 1.4; game.flash = 0.6; p.caught = true; audio.caught(); say('CAUGHT', 1.4);
+    if (ev.type === 'walljump' || ev.type === 'roll') game.used[ev.type] = (game.used[ev.type] || 0) + 1;
+    if ((ev.type === 'die' || ev.type === 'killPlayer') && game.state === 'play' && !p.caught) {
+      game.state = 'caught'; game.caughtT = ev.type === 'die' ? 0.5 : 0.9; game.flash = 0.45; game.flashCol = [0.6, 0.05, 0.12];
+      p.caught = true; game.shake = 4; game.slow.on = false; game.deaths = (game.deaths || 0) + 1;
+      if (audio.death) audio.death(); else audio.caught();
+      if (ev.why) say(ev.why, 0.6); else if (ev.type === 'killPlayer') say('DEAD. CLICK SLASHES, SHIFT SLOWS TIME', 1.6);
     }
   }
-  for (const e of game.enemies) {
-    if (e.state === 'suspicious' && !e.wasSus) audio.suspicious();
-    e.wasSus = e.state === 'suspicious';
-  }
-
   game.prompts = computePrompts(p, room);
   updateParticles(dt);
   updateCamera(dt);
@@ -264,36 +321,27 @@ function computePrompts(p, room) {
   const out = [];
   if (game.state !== 'play' || p.caught) return out;
   const teach = (id) => (game.used[id] || 0) < 3;
-  if (p.abilities.dash && teach('steal') && game.enemies.some((e) => e.loot > 0 && !(e.dazed > 0) && e.state !== 'chase' && Math.abs(e.x - p.x) < 46 && Math.abs(e.y - p.y) < 14 && lineOfSight(room, p.x, p.y - 7, e.x, e.y - 7)))
-    out.push({ id: 'steal', x: p.x, y: p.y - 24, keys: ['SHIFT'], text: 'DASH THROUGH TO SWIPE' });
-  if (p.abilities.walljump && !p.grounded && !p.grapple && (p.wallDir || p.wallCoyote > 0) && teach('walljump'))
-    out.push({ id: 'walljump', x: p.x, y: p.y - 24, keys: ['SPACE'], text: 'WALL JUMP' });
-  if (p.abilities.grapple && p.aimTarget && !p.grapple && teach('grapple')) {
-    const t = p.aimTarget;
-    out.push({ id: 'grapple', x: t.x, y: t.y - 20, keys: ['CLICK', 'F'], text: 'SWING' });
-  }
-  if (p.grapple && teach('grapple')) out.push({ id: 'release', x: p.x, y: p.y - 24, keys: ['SPACE'], text: 'LET GO, UP CLIMBS' });
-  if (p.grounded && !p.sliding) {
+  const near = game.enemies.some((e) => !e.dead && Math.abs(e.x - p.x) < 120 && Math.abs(e.y - p.y) < 40);
+  if (near && teach('kill')) out.push({ id: 'slash', x: p.x, y: p.y - 24, keys: ['CLICK'], text: 'SLASH' });
+  else if (near && (game.used.kill || 0) >= 1 && teach('slow') && game.slow.meter > 0.5) out.push({ id: 'slow', x: p.x, y: p.y - 24, keys: ['SHIFT'], text: 'HOLD: SLOW TIME' });
+  if (p.held && teach('throw')) out.push({ id: 'throw', x: p.x, y: p.y - 24, keys: ['R-CLICK'], text: 'THROW' });
+  else if (!p.held && teach('throw') && game.items.some((it) => Math.hypot(it.x - p.x, it.y - p.y + 4) < 22)) out.push({ id: 'pickup', x: p.x, y: p.y - 24, keys: ['R-CLICK'], text: 'PICK UP' });
+  if (p.abilities.walljump && !p.grounded && p.wallDir && teach('walljump'))
+    out.push({ id: 'walljump', x: p.x, y: p.y - 24, keys: ['W'], text: 'WALL JUMP' });
+  if (p.grounded && !(p.roll > 0)) {
     const ahead = p.x + p.facing * 5;
     const blockedTall = overlapsSolid(room, ahead, p.y, p.w, T.HIT_H);
     const lowGap = blockedTall && !overlapsSolid(room, ahead, p.y, p.w, T.SLIDE_H) && !overlapsSolid(room, ahead + p.facing * 10, p.y, p.w, T.SLIDE_H) && overlapsSolid(room, ahead, p.y + 3, p.w, 2);
-    if (lowGap && p.abilities.dash) out.push({ id: 'slide', x: p.x, y: p.y - 24, keys: ['SHIFT'], text: 'DASH UNDER' });
-    if (lowGap && !p.abilities.dash) out.push({ id: 'slide-locked', x: p.x, y: p.y - 24, keys: [], text: 'TOO LOW TO CRAWL' });
+    if (lowGap) out.push({ id: 'slide', x: p.x, y: p.y - 24, keys: ['S'], text: 'ROLL UNDER' });
   }
-  // breakable grates and shutters: say how to break them (and that you can't yet)
   for (const d of room.doors || []) {
     if (d.open) continue;
-    const near = d.cells.some(([x, y]) => Math.abs(x * 8 + 4 - p.x) < 28 && Math.abs(y * 8 + 4 - (p.y - 7)) < 28);
-    if (!near) continue;
-    const below = d.cells.some(([x, y]) => y * 8 >= p.y - 1);
-    if (d.ability === 'dash') out.push(p.abilities.dash
-      ? { id: 'smash', x: p.x, y: p.y - 24, keys: below ? ['SPACE', 'SHIFT+S'] : ['SHIFT'], text: below ? 'JUMP, DASH DOWN TO SMASH' : 'DASH INTO IT' }
-      : { id: 'smash-locked', x: p.x, y: p.y - 24, keys: [], text: 'CRACKED. NEEDS A HARD HIT' });
+    const nearD = d.cells.some(([x, y]) => Math.abs(x * 8 + 4 - p.x) < 28 && Math.abs(y * 8 + 4 - (p.y - 7)) < 28);
+    if (!nearD) continue;
+    out.push({ id: 'smash', x: p.x, y: p.y - 24, keys: ['CLICK'], text: 'SLASH IT OPEN' });
     break;
   }
-  if (p.hidden) out.push({ id: 'hidden', x: p.x, y: p.y - 22, keys: [], text: 'HIDDEN' });
-  let overKit = false;
-  return out.filter((q) => q.id === 'grapple' || (!overKit && (overKit = true)));
+  return out.slice(0, 1);
 }
 
 function titleCam(dt) {
@@ -316,8 +364,9 @@ function splash(x, y, n) {
   for (let i = 0; i < n; i++) game.particles.push({ x: x + (R() - 0.5) * 6, y: y - 1, vx: (R() - 0.5) * 60, vy: -40 - R() * 70, t: 0.35 + R() * 0.2, c: [150, 160, 190] });
 }
 
-function updateParticles(dt) {
-  const room = game.room, cam = game.cam;
+function updateParticles(rdt) {
+  const room = game.room, cam = game.cam, dt = rdt * game.slow.k;
+  game.shake = Math.max(0, game.shake - rdt * 18);
   // rain splashes on surfaces open to the sky (room.splashLines: [x0, x1, y]) and drips off edges (room.drips: [x0, x1, y, yEnd])
   const lines = (room.splashLines || []).filter((l) => l[1] > cam.x && l[0] < cam.x + W && l[2] > cam.y && l[2] < cam.y + H);
   for (let i = 0; i < 6 && lines.length; i++) {
@@ -334,7 +383,7 @@ function updateParticles(dt) {
     if (q.drip && q.y >= q.yEnd) { q.t = 0; }
   }
   game.particles = game.particles.filter((q) => q.t > 0);
-  for (const pp of game.popups) { pp.t -= dt; pp.y -= dt * 14; }
+  for (const pp of game.popups) { pp.t -= rdt; pp.y -= rdt * 14; }
   game.popups = game.popups.filter((q) => q.t > 0);
 }
 
@@ -348,7 +397,7 @@ function drawHud() {
     // big title: 2x scaled text
     const tw = textWidth(t) * 3;
     bigText(hud, t, Math.floor((W - tw) / 2), 14, 3, [255, 150, 225]);
-    const s = 'A RAINY NIGHT. A TINY THIEF. THE TRIAD\'S POCKETS.';
+    const s = 'A RAINY NIGHT. ONE SMALL BLADE. THE WHOLE TRIAD.';
     drawText(hud, s, Math.floor((W - textWidth(s)) / 2), 40, DIM);
     drawControls('CONTROLS', 56);
     const c = 'CLICK OR PRESS SPACE TO START', k = 0.65 + 0.35 * Math.sin(game.time * 3);
@@ -357,37 +406,8 @@ function drawHud() {
     return;
   }
   drawText(hud, '$' + game.coins, 8, 8, YEL);
-  if (p.abilities.dash) drawText(hud, 'DASH', 8, 16, p.dashes > 0 ? [255, 120, 210] : DIM);
-  // enemy states
-  for (const e of game.enemies) {
-    const sx = Math.round(e.x - game.cam.x), sy = Math.round(e.y - e.h - (e.kind === 'enforcer' ? 18 : 8) - game.cam.y);
-    if (sx < -10 || sx > W + 10) continue;
-    // loot glint on the back pocket: shows who can be robbed (only when Kit is close and the guard isn't hunting)
-    if (e.loot > 0 && e.state !== 'chase' && Math.hypot(e.x - p.x, e.y - p.y) < 110) {
-      const gx = Math.round(e.x - e.facing * 6 - game.cam.x), gy = Math.round(e.y - e.h * 0.45 - game.cam.y);
-      const on = Math.floor(game.time * 2.5) % 3 !== 0;
-      if (on) { hud.px(gx, gy, YEL); hud.px(gx - 1, gy, [180, 140, 50]); hud.px(gx, gy - 1, [180, 140, 50]); }
-    }
-    if (e.state === 'chase') {
-      drawText(hud, '!', sx - 1, sy, RED);
-      // losing-you meter: drains while the guard can't see Kit; empty = he gives up the chase
-      if (e.lostT > 0.05) {
-        const w = Math.round((1 - clamp(e.lostT / T.LOSE_TIME, 0, 1)) * 9);
-        for (let i = 0; i < 9; i++) hud.px(sx - 4 + i, sy + 7, i < w ? RED : [60, 60, 70]);
-      }
-    }
-    else if (e.state === 'suspicious' || e.sus > 0.15) {
-      drawText(hud, '?', sx - 1, sy, YEL);
-      const w = Math.round(clamp(e.sus, 0, 1) * 9);
-      for (let i = 0; i < 9; i++) hud.px(sx - 4 + i, sy + 7, i < w ? YEL : [60, 60, 70]);
-    } else if (e.state === 'search') drawText(hud, '?', sx - 1, sy, DIM);
-  }
+  drawMeter();
   for (const q of game.prompts) drawPrompt(q);
-  if (p.stealTarget) {
-    const sx = Math.round(p.x - game.cam.x), sy = Math.round(p.y - 24 - game.cam.y);
-    const w = Math.round(clamp(p.stealT / T.STEAL_TIME, 0, 1) * 19);
-    for (let i = 0; i < 19; i++) hud.px(sx - 9 + i, sy + 10, i < w ? YEL : [60, 60, 70]);
-  }
   for (const q of game.popups) drawText(hud, q.s, Math.round(q.x - game.cam.x - textWidth(q.s) / 2), Math.round(q.y - game.cam.y), q.c || YEL, Math.min(255, q.t * 400));
   if (game.titleCard) { // area title card: fades in and out near the top
     const tc = game.titleCard, a = clamp(Math.min(tc.t, 3.2 - tc.t + (tc.small ? 1.4 : 0)) * 2, 0, 1);
@@ -433,28 +453,38 @@ function drawPrompt(q) {
     x += widths[i];
   });
 }
-// Crosshair at the mouse: pink and ringed when it is on a sign Kit can grapple.
+// Time-slow meter, top left: a row of cells that drain while time is slow and refill after.
+function drawMeter() {
+  const sl = game.slow, n = 12, x0 = 8, y0 = 28;
+  drawText(hud, sl.on ? 'SLOW' : 'TIME', x0, y0 - 8, sl.on ? [120, 255, 140] : DIM);
+  const lit = sl.meter * n;
+  for (let i = 0; i < n; i++) {
+    const full = i + 1 <= lit, part = !full && i < lit;
+    const c = sl.lock ? [120, 40, 50] : full ? (sl.on ? [150, 255, 160] : [90, 220, 120]) : part ? [50, 130, 70] : [30, 40, 36];
+    hud.rect(x0 + i * 5, y0, 4, 5, c);
+  }
+  if (sl.lock && Math.floor(game.time * 6) % 2) drawText(hud, 'EMPTY', x0 + n * 5 + 4, y0, RED);
+  if (game.kills) drawText(hud, 'KO ' + game.kills, x0, y0 + 9, [200, 190, 210]);
+}
+// Crosshair at the mouse: the slash, the lunge and throws all go this way.
 function drawCrosshair(p) {
   const mx = Math.round(input.mouse.x), my = Math.round(input.mouse.y);
   if (!input.mouse.seen) return;
-  const hot = p && p.abilities.grapple && p.aimTarget && p.mouseAimT > 0;
-  const c = hot ? MAG : [245, 240, 250], sh = [10, 8, 14];
-  // a bold plus with a dark outline so it reads on bright neon and on black
+  const c = p && p.held ? YEL : [245, 240, 250], sh = [10, 8, 14];
   const arms = [];
-  for (let k = 2; k <= 6; k++) arms.push([-k, 0], [k, 0], [0, -k], [0, k]);
+  for (let k = 3; k <= 6; k++) arms.push([-k, 0], [k, 0], [0, -k], [0, k]);
   for (const [dx, dy] of arms) for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) hud.px(mx + dx + ox, my + dy + oy, sh);
   for (const [dx, dy] of arms) hud.px(mx + dx, my + dy, c);
-  hud.px(mx, my, c);
-  if (hot) for (let a = 0; a < 20; a++) hud.px(mx + Math.round(Math.cos(a / 20 * 6.283) * 8), my + Math.round(Math.sin(a / 20 * 6.283) * 8), c);
+  hud.px(mx, my, MAG);
 }
 const CONTROLS = [
   [['A', 'D'], 'MOVE  (OR ARROWS)'],
-  [['SPACE'], 'JUMP  (TAP = SHORT HOP)'],
-  [['SPACE'], 'ON A WALL: WALL JUMP'],
-  [['SHIFT', 'X'], 'DASH + DIRECTION (PINK DOT = READY)'],
-  [['SHIFT'], 'DASH THROUGH A GUARD: SWIPE'],
-  [['W'], 'HOLD ON A WALL: CLIMB'],
-  [['CLICK', 'F'], 'HOOK A CYAN RING, SPACE LETS GO'],
+  [['W', 'SPACE'], 'JUMP. ON A WALL: WALL JUMP'],
+  [['CLICK'], 'SLASH TOWARD THE CURSOR (LUNGES)'],
+  [['SHIFT'], 'HOLD: SLOW TIME (METER, TOP LEFT)'],
+  [['R-CLICK'], 'PICK UP / THROW AN ITEM'],
+  [['S'], 'ROLL (DODGES, GOES UNDER LOW GAPS)'],
+  [['CTRL'], 'WALK'],
   [['M'], 'MUTE'],
   [['H', 'ESC'], 'THIS SCREEN'],
 ];
@@ -464,9 +494,9 @@ function drawControls(title, top = 44) {
   CONTROLS.forEach(([keys, text], i) => {
     let x = 126; const y = top + 28 + i * 14;
     keys.forEach((k, j) => { if (j) { drawText(hud, '/', x, y + 2, DIM); x += 6; } x += keycap(k, x, y) + 2; });
-    drawText(hud, text, 196, y + 2, WHITE);
+    drawText(hud, text, 206, y + 2, WHITE);
   });
-  const tip = 'A ? MEANS A GUARD SAW YOU. GET OUT OF SIGHT BEFORE THE !';
+  const tip = 'ONE HIT KILLS. THEM AND YOU. SLASH A BULLET TO SEND IT BACK.';
   drawText(hud, tip, Math.floor((W - textWidth(tip)) / 2), top + 156, DIM);
 }
 function drawPerf() {
@@ -502,47 +532,16 @@ function drawPickup(k) {
   for (let i = -4; i <= 4; i++) { dyn.aux(sx + i, sy - 3, 0, 120); }
 }
 
-// THE hook language: every grapple point, and nothing else in the game, wears this cyan ring with four ticks.
-// Out of reach: a dim ring. In reach: bright and pulsing. The one a click or F would hook: a double ring and a
-// dotted line from Kit's hand. District art must never draw anything that looks like this.
-const HOOK = [40, 255, 215], HOOK_DIM = [20, 120, 105];
-function drawAnchors(cam) {
-  const p = game.player, room = game.room;
-  if (!room.grapplePoints || !room.grapplePoints.length || !p.abilities.grapple) return;
-  const inReach = new Set(p.grapple ? [] : reachable(p, room));
-  const target = !p.grapple && p.aimTarget;
-  const t = game.time;
-  for (const g of room.grapplePoints) {
-    const cx = Math.round(g.x - cam.x), cy = Math.round(g.y - cam.y);
-    if (cx < -20 || cy < -20 || cx > W + 20 || cy > H + 20) continue;
-    const near = inReach.has(g), isT = target === g || (p.grapple && p.grapple.point === g);
-    const r = near ? 10 + (Math.floor(t * 4) % 2) : 10;
-    const c = near || isT ? HOOK : HOOK_DIM, e = near || isT ? 200 : 70, ink = [6, 10, 12];
-    const ring = (rad, col, em, dashed) => {
-      for (let a = 0; a < 48; a++) {
-        if (dashed && a % 3 === 2) continue;
-        const x = cx + Math.round(Math.cos(a / 48 * 6.283) * rad), y = cy + Math.round(Math.sin(a / 48 * 6.283) * rad);
-        dyn.px(x, y, col); if (em) dyn.aux(x, y, 0, em);
-        hud.px(x, y, col); // crisp copy on the HUD so bright neon and bloom never wash it out
-      }
-    };
-    // dark rims inside and outside (two pixels each, on the HUD) keep the ring readable on a bright sign and on black
-    const rim = (rad) => { for (let a = 0; a < 64; a++) hud.px(cx + Math.round(Math.cos(a / 64 * 6.283) * rad), cy + Math.round(Math.sin(a / 64 * 6.283) * rad), ink); };
-    rim(r - 1); rim(r - 2); rim(r + 1); rim(r + 2);
-    ring(r, c, e, !near && !isT);
-    for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) for (let k = r + 2; k <= r + 4; k++) {
-      dyn.px(cx + dx * k, cy + dy * k, c); dyn.aux(cx + dx * k, cy + dy * k, 0, e); hud.px(cx + dx * k, cy + dy * k, c);
-    }
-    if (isT) {
-      ring(r - 4, HOOK, 150); rim(r - 5);
-      if (!p.grapple) { // preview line from Kit's hand
-        const hx = p.x - cam.x, hy = p.y - 10 - cam.y, d = Math.hypot(cx - hx, cy - hy), n = Math.floor(d / 3);
-        for (let i = 2; i < n - 2; i++) if ((i + Math.floor(t * 12)) % 3 === 0) {
-          const x = Math.round(hx + (cx - hx) * i / n), y = Math.round(hy + (cy - hy) * i / n);
-          dyn.px(x, y, HOOK); dyn.aux(x, y, 0, 160);
-        }
-      }
-    }
+// Neon lanterns: a small paper lantern on a wire. Lit = touch or slash it to get the air lunge back.
+function drawLanterns(cam) {
+  for (const l of game.lanterns) {
+    const cx = Math.round(l.x - cam.x), cy = Math.round(l.y - cam.y + Math.sin(game.time * 2 + l.x) * 1.2);
+    if (cx < -12 || cy < -12 || cx > W + 12 || cy > H + 12) continue;
+    const lit = l.cool <= 0, body = lit ? [255, 90, 190] : [90, 50, 80], rib = lit ? [255, 190, 235] : [60, 40, 60], em = lit ? 210 : 30;
+    for (let y = cy - 16; y < cy - 6; y++) dyn.px(cx, y, [70, 66, 80]);
+    for (let y = -4; y <= 4; y++) { const hw = y === -4 || y === 4 ? 2 : (Math.abs(y) === 3 ? 3 : 4); for (let x = -hw; x <= hw; x++) { const c = (y === -2 || y === 1) ? rib : body; dyn.px(cx + x, cy + y, c); dyn.aux(cx + x, cy + y, 0, em); } }
+    dyn.rect(cx - 2, cy - 6, 5, 1, [40, 34, 44]); dyn.rect(cx - 2, cy + 5, 5, 1, [40, 34, 44]);
+    dyn.px(cx, cy + 6, body); dyn.px(cx, cy + 7, rib); dyn.aux(cx, cy + 7, 0, em);
   }
 }
 // A miss: a red X where Kit tried to hook.
@@ -585,10 +584,12 @@ function render() {
   dyn.clear(); hud.clear();
   const cam = { x: Math.round(game.cam.x), y: Math.round(game.cam.y) };
   for (const k of game.pickups) if (!k.taken) drawPickup(k);
-  for (const e of game.enemies) drawEnemy(dyn, e, e.x - cam.x, e.y - cam.y, game.time);
-  if (game.state !== 'title') drawAnchors(cam);
+  for (const it of game.items) drawItem(dyn, it, it.x - cam.x, it.y - cam.y, game.time);
+  for (const e of game.enemies) drawEnemy(dyn, e, e.x - cam.x, e.y - cam.y, game.wtime);
+  if (game.state !== 'title') drawLanterns(cam);
   if (game.state !== 'title') drawPlayer(dyn, game.player, game.player.x - cam.x, game.player.y - cam.y, game.time);
-  for (const q of game.particles) dyn.px(q.x - cam.x, q.y - cam.y, q.c, 200);
+  drawBullets(dyn, game.bullets, cam);
+  for (const q of game.particles) { dyn.px(q.x - cam.x, q.y - cam.y, q.c, 200); if (q.glow) dyn.aux(Math.round(q.x - cam.x), Math.round(q.y - cam.y), 0, 200); }
   if (game.room.hooks && game.room.hooks.drawDyn) game.room.hooks.drawDyn(api, dyn, cam);
   drawHud();
   if (game.state !== 'title' && game.room.hooks && game.room.hooks.drawHud) game.room.hooks.drawHud(api, hud);
@@ -599,7 +600,8 @@ function render() {
   drawCrosshair(game.state === 'title' ? null : game.player);
   renderer.render({
     cam, time: game.time, lights: game.lights.length ? game.lights : allLights(), dyn, hud,
-    fade: game.state === 'title' ? 1 : game.fade, flash: game.flash, flashCol: game.state === 'caught' ? [0.5, 0.05, 0.1] : [0.55, 0.6, 0.6],
+    fade: game.state === 'title' ? 1 : game.fade, flash: game.flash, flashCol: game.flashCol || [0.55, 0.6, 0.6],
+    slow: game.slow.vis, rainTime: game.wtime, shake: { x: Math.round((R() - 0.5) * 2 * game.shake), y: Math.round((R() - 0.5) * 2 * game.shake) },
   });
 }
 

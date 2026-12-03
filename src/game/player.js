@@ -1,317 +1,291 @@
-// Kit: controller (game feel numbers in tuning.js) and a procedural pixel rig drawn every frame.
+// Kit: controller (game-feel numbers in tuning.js) and a procedural pixel rig drawn every frame.
+// Katana Zero style controls: slash toward the aim (the first slash of each airtime is a strong lunge, the air
+// mobility), dodge roll on S/Down, wall slide + wall jump, walk on Ctrl, fast fall on Down in the air.
+// While time is slowed (p.slowmo, set by main) and during a lunge, Kit leaves Sandevistan afterimages.
 import { T } from './tuning.js';
-import { approach, clamp, sign } from '../engine/core.js';
-import { moveX, moveY, onGround, overlapsSolid, lineOfSight } from './world.js';
+import { approach, clamp, sign, TILE } from '../engine/core.js';
+import { moveX, moveY, onGround, overlapsSolid, tileAt, SOLID, ONEWAY } from './world.js';
 import { hex, shade } from '../engine/painter.js';
 
+const DEG = Math.PI / 180, TAU = Math.PI * 2;
 const COL = {
-  coat: hex('#c8962e'), coatDark: hex('#8a6420'), coatLight: hex('#e0b850'), face: hex('#2a2024'), skin: hex('#c89070'),
-  eye: hex('#f0e8d8'), bootL: hex('#a8323a'), bootR: hex('#2e5a9a'), pouch: hex('#6a4a30'), legs: hex('#2a2a3a'),
+  coat: hex('#c8962e'), coatDark: hex('#8a6420'), coatLight: hex('#e0b850'), coatShine: hex('#f2d27a'),
+  clasp: hex('#5a3e18'), face: hex('#2a2024'), skin: hex('#c89070'), eye: hex('#f0e8d8'),
+  bootL: hex('#a8323a'), bootLHi: hex('#d0545a'), bootR: hex('#2e5a9a'), bootRHi: hex('#4e80c4'), sole: hex('#1c1820'),
+  pouch: hex('#6a4a30'), coin: hex('#f0d070'), legs: hex('#2a2a3a'),
+  scab: hex('#26202e'), grip: hex('#5a3848'), pommel: hex('#c8c8d4'),
+  steel: hex('#d8dce8'), steelDark: hex('#8a90a4'), edge: hex('#ff50d2'),
 };
+const ARC = { core: [255, 246, 255], mag: [255, 60, 205], cyan: [70, 228, 255] };
 
 export function createPlayer(x, y) {
   return {
     x, y, w: T.HIT_W, h: T.HIT_H, vx: 0, vy: 0, facing: 1,
-    grounded: false, coyote: 0, buffer: 0, jumping: false,
-    wallDir: 0, wallCoyote: 0, wallLock: 0,
-    sliding: 0, slideCooldown: 0, sneaking: false,
-    abilities: { dash: true, walljump: true, climb: true, grapple: true }, // all unlocked from the start (movement test build)
-    dashes: 1, dashT: 0, freeze: 0, trail: [], stamina: T.STAMINA,
-    grapple: null, stealT: 0, stealTarget: null,
-    anim: 0, landT: 0, hem: 0, caught: false, dropThrough: 0, noiseT: 0,
-    hidden: false, visibility: 0,
-    fling: 0, aimTarget: null, mouseAimT: 0, lastMouse: null,
+    grounded: false, coyote: 0, buffer: 0, jumping: false, lastVy: 0,
+    wallDir: 0, wallCoyote: 0, wallLock: 0, lastWall: 0,
+    abilities: { dash: true, walljump: true },
+    // dashes = the strong air lunge (1 per airtime); dashT = time left in the lunge
+    dashes: 1, dashT: 0, dashDir: null, freeze: 0, invuln: 0, refillT: 0, fling: 0,
+    slash: null, slashCD: 0, slashBuf: 0, slashFlip: false,
+    roll: 0, rollDir: 1, rollCD: 0,
+    ghosts: [], ghostT: 0, slowmo: false,
+    held: null, // 'bottle' | 'knife' | 'brick' | null, set by main; drawn in Kit's hand
+    walking: false, sneaking: false, fastFall: false,
+    anim: 0, landT: 0, hem: 0, caught: false, caughtT: 0, dropThrough: 0, noiseT: 0,
+    hidden: false, visibility: 0, stealT: 0, stealTarget: null,
+    grapple: null, aimTarget: null, // the grapple is gone; kept null so old checks read false
   };
 }
 
-// Grapple (Kite Hook). Range and max swing speed live in tuning.js; the rest of the rope feel is here.
-// The rope is a distance constraint: Kit falls and moves freely, and when the rope is taut the outward part of his
-// velocity is removed, so he swings like a pendulum and keeps his momentum when he lets go.
-const GR = {
-  HAND: 10,        // rope attaches this far above Kit's feet
-  REEL: 170,       // px/s the hook reels in right after it bites (lifts Kit off a roof)
-  REEL_TO: 0.65,    // reel down to this share of the first rope length
-  MIN_LEN: 30,
-  MIN_REEL: 12,
-  CLIMB_ROPE: 110,  // px/s up or down the rope while holding Up or Down
-  MAX_ROPE: 150,    // a sign at head height still lifts Kit to hang under it
-  LIFT: 20,        // every hook reels in at least this much, so a hook from the ground always lifts
-  PUMP: 400,       // px/s^2 along the swing when holding a direction below the anchor
-  MAX_FALL: 420,
-  RELEASE_VX: 1.1, RELEASE_VY: 55, JUMP_VY: 140, // let-go boost (jump to let go gives more lift)
-  FLING_DRAG: 70,  // after letting go, air speed above a run fades this slowly (px/s^2)
-  AIM_COS: 0.45,   // mouse aim: sign must be within about 63 degrees of the cursor direction
-  KEYS: ['KeyF', 'KeyK'],
-};
+// Grapple removed. Kept as a no-op so an old import still resolves; remove once main.js no longer imports it.
+export function reachable() { return []; }
 
-// Grapple points Kit can reach from where he is (in range, line of sight, ability unlocked).
-export function reachable(p, room) {
-  const pts = room.grapplePoints;
-  if (!pts || !p.abilities.grapple) return [];
-  const hx = p.x, hy = p.y - GR.HAND;
-  return pts.filter((g) => Math.hypot(g.x - hx, g.y - hy) <= T.GRAPPLE_RANGE && lineOfSight(room, hx, hy, g.x, g.y));
-}
-
-// Mouse aim: of the reachable points in the cursor's direction, the one nearest the cursor.
-export function mouseTarget(p, room, mouse, cam) {
-  if (!mouse || !cam) return null;
-  const mx = mouse.x + cam.x, my = mouse.y + cam.y, hx = p.x, hy = p.y - GR.HAND;
-  const ax = mx - hx, ay = my - hy, al = Math.hypot(ax, ay) || 1;
-  let best = null, bd = Infinity;
-  for (const g of reachable(p, room)) {
-    const gx = g.x - hx, gy = g.y - hy, gl = Math.hypot(gx, gy) || 1;
-    const d = Math.hypot(g.x - mx, g.y - my);
-    if (d < bd) { bd = d; best = g; }
+// Unit aim vector from Kit's centre: the world mouse when it is on the canvas, else held keys, else facing.
+export function aimVector(p, input, cam) {
+  const m = input && input.mouse;
+  if (m && m.seen && cam) {
+    const dx = m.x + cam.x - p.x, dy = m.y + cam.y - (p.y - 7), l = Math.hypot(dx, dy);
+    if (l > 1.5) return { x: dx / l, y: dy / l };
   }
-  return best;
+  const dx = (input.right() ? 1 : 0) - (input.left() ? 1 : 0), dy = (input.down() ? 1 : 0) - (input.up() ? 1 : 0);
+  if (dx || dy) { const l = Math.hypot(dx, dy); return { x: dx / l, y: dy / l }; }
+  return { x: p.facing, y: 0 };
 }
 
-// Keyboard aim: the nearest reachable point in the facing direction (or straight overhead).
-export function keyTarget(p, room) {
-  let best = null, bd = Infinity;
-  for (const g of reachable(p, room)) {
-    // prefer signs ahead of Kit, but one just behind still counts (forgiving)
-    let d = Math.hypot(g.x - p.x, g.y - (p.y - GR.HAND)) + ((g.x - p.x) * p.facing < -10 ? 60 : 0);
-    if (g === p.lastHook && p.lastHookT > 0) d += 200; // just let go of it: reach for the next one
-    if (p.lastHook && p.lastHookT > 0 && g.y > p.lastHook.y) d += 200; // climbing a chain: reach up, not back down
-    if (d < bd) { bd = d; best = g; }
+// Restore the strong lunge (main calls this on a kill or a lantern; landing and walls call it here).
+export function refillDash(p) {
+  if (p.dashes < 1) { p.dashes = 1; p.refillT = 0.25; }
+}
+
+export function slashActive(p) { return !!(p.slash && !p.caught && p.slash.t < T.SLASH_ACTIVE); }
+
+// Is the point (x, y), with radius r, inside the active slash sector?
+export function slashHit(p, x, y, r = 0) {
+  if (!slashActive(p)) return false;
+  const dx = x - p.x, dy = y - (p.y - 7), d = Math.hypot(dx, dy);
+  if (d - r > T.SLASH_RANGE) return false;
+  if (d <= r + 4) return true;
+  const c = clamp((dx * p.slash.dx + dy * p.slash.dy) / d, -1, 1);
+  return Math.acos(c) <= T.SLASH_HALF_ANGLE * DEG + Math.asin(Math.min(1, r / d));
+}
+
+const headroom = (room, p) => !overlapsSolid(room, p.x, p.y, p.w, T.HIT_H);
+
+// Standing on a one-way platform with no solid tile under either foot.
+function onOneWayOnly(room, p) {
+  const ty = Math.floor((p.y + 0.5) / TILE);
+  let one = false;
+  for (const x of [p.x - p.w / 2 + 0.5, p.x + p.w / 2 - 0.5]) {
+    const t = tileAt(room, Math.floor(x / TILE), ty);
+    if (t === SOLID) return false;
+    if (t === ONEWAY) one = true;
   }
-  return best;
+  return one;
 }
 
-function attachGrapple(p, g, src, events) {
-  const len = Math.hypot(p.x - g.x, p.y - GR.HAND - g.y);
-  p.grapple = { x: g.x, y: g.y, point: g, len, reelTo: Math.max(GR.MIN_REEL, Math.min(len * GR.REEL_TO, len - GR.LIFT)), t: 0, src };
-  p.sliding = 0; p.h = T.HIT_H; p.jumping = false; p.fling = 0; p.dashT = 0; p.dashes = 1; p.stamina = T.STAMINA; // a hook refills grip like the ground does
-  events.push({ type: 'grapple', x: g.x, y: g.y });
-}
-
-function releaseGrapple(p, jump, events) {
-  p.lastHook = p.grapple.point; p.lastHookT = 0.8;
-  p.grapple = null;
-  p.vx *= GR.RELEASE_VX;
-  p.vy -= jump ? GR.JUMP_VY : GR.RELEASE_VY;
-  p.buffer = 0; p.coyote = 0; p.jumping = false;
-  p.fling = 1;
-  events.push({ type: 'grappleRelease', x: p.x, y: p.y });
-}
-
-// The rope stays on until Kit lets go on purpose: Space, a second click, or F/K again. No holding needed.
-function letGo(p, input) {
-  if (p.grapple.t <= 0.05) return false;
-  return (input.mouse && input.mouse.clicked) || GR.KEYS.some((k) => input.pressed && input.pressed.has(k));
-}
-
-// One step on the rope. Returns false once Kit has let go (the normal controller runs this frame).
-function updateGrapple(p, input, room, dt, events, dir) {
-  const g = p.grapple;
-  g.t += dt;
-  if (input.jumpPressed()) { releaseGrapple(p, true, events); return false; }
-  if (letGo(p, input)) { releaseGrapple(p, false, events); return false; }
-  // landed while holding on: the rope only lets go if Kit stands on a slack rope and runs off (never in the first 0.6 s)
-  if (p.grounded && g.t > 0.6 && g.len <= g.reelTo + 0.5 && input.left() !== input.right()
-    && Math.hypot(p.x - g.x, p.y - GR.HAND - g.y) < g.len - 2) { p.grapple = null; return false; }
-
-  p.vy = Math.min(p.vy + T.GRAVITY * dt, GR.MAX_FALL);
-  let dx = p.x - g.x, dy = p.y - GR.HAND - g.y, d = Math.hypot(dx, dy) || 1;
-  if (dir && dy > 0) { // pump along the tangent
-    const tx = dy / d, ty = -dx / d;
-    p.vx += dir * tx * GR.PUMP * dt; p.vy += dir * ty * GR.PUMP * dt;
+function startSlash(p, input, room, cam, events) {
+  const a = aimVector(p, input, cam);
+  if (p.roll > 0) endRoll(p);
+  p.slashFlip = !p.slashFlip;
+  p.slash = { t: 0, dur: T.SLASH_TIME, dx: a.x, dy: a.y, hit: new Set(), flip: p.slashFlip };
+  p.slashCD = T.SLASH_COOLDOWN;
+  if (Math.abs(a.x) > 0.15) p.facing = sign(a.x);
+  const launch = p.grounded ? a.y < -T.SLASH_LAUNCH_DY : true;
+  let boost = false;
+  if (launch && p.dashes > 0 && p.dashT <= 0) {
+    // the strong lunge: velocity held for LUNGE_TIME, gravity off, invulnerable, a tiny hit-freeze first
+    boost = true; p.dashes = 0;
+    p.vx = a.x * T.SLASH_BOOST; p.vy = a.y * T.SLASH_BOOST;
+    p.dashT = T.LUNGE_TIME; p.dashDir = { x: a.x, y: a.y }; p.freeze = T.LUNGE_FREEZE;
+    p.invuln = Math.max(p.invuln, T.LUNGE_FREEZE + T.LUNGE_INVULN);
+    p.jumping = false; p.fling = 0; p.wallLock = 0;
+  } else if (p.grounded) {
+    const hx = Math.abs(a.x) > 0.15 ? sign(a.x) : p.facing;
+    p.vx = hx * T.SLASH_GROUND_LUNGE * Math.max(0.5, Math.abs(a.x)) + p.vx * 0.35;
+  } else if (p.dashT <= 0) {
+    // later air slashes: a small push along the aim and a short float
+    p.vx = p.vx * 0.6 + a.x * T.SLASH_PUSH;
+    if (a.y > 0.5) p.vy = Math.max(p.vy, a.y * T.SLASH_PUSH * 1.4);
+    else if (p.vy > 0) p.vy *= T.SLASH_AIR_FLOAT;
+    if (Math.abs(p.vx) > T.RUN) p.fling = 1;
   }
-  // hold Up to climb the rope (reel in close under the ring), Down to let rope out
-  if (input.up()) g.reelTo = Math.max(GR.MIN_REEL, g.reelTo - GR.CLIMB_ROPE * dt);
-  else if (input.down()) g.reelTo = Math.min(GR.MAX_ROPE, g.reelTo + GR.CLIMB_ROPE * dt);
-  if (g.len > g.reelTo) g.len = Math.max(g.reelTo, g.len - GR.REEL * dt);
-  else if (g.len < g.reelTo) g.len = Math.min(g.reelTo, g.len + GR.CLIMB_ROPE * dt);
-  const sp = Math.hypot(p.vx, p.vy);
-  if (sp > T.GRAPPLE_SWING) { p.vx *= T.GRAPPLE_SWING / sp; p.vy *= T.GRAPPLE_SWING / sp; }
+  events.push({ type: 'slash', x: p.x, y: p.y, cx: p.x, cy: p.y - 7, dx: a.x, dy: a.y, boost });
+}
 
-  if (moveX(room, p, p.vx * dt)) p.vx = 0;
-  if (moveY(room, p, p.vy * dt)) p.vy = 0;
-  dx = p.x - g.x; dy = p.y - GR.HAND - g.y; d = Math.hypot(dx, dy) || 1;
-  g.taut = d >= g.len - 0.5;
-  if (d > g.len) {
-    const nx = dx / d, ny = dy / d;
-    moveX(room, p, g.x + nx * g.len - p.x);
-    moveY(room, p, g.y + ny * g.len + GR.HAND - p.y);
-    const vr = p.vx * nx + p.vy * ny;
-    if (vr > 0) { p.vx -= vr * nx; p.vy -= vr * ny; }
+function endLunge(p) {
+  p.dashT = 0;
+  p.vx *= T.LUNGE_KEEP;
+  p.vy *= p.vy < 0 ? T.LUNGE_KEEP_UP : T.LUNGE_KEEP;
+  if (Math.abs(p.vx) > T.RUN) p.fling = 1;
+}
+
+function startRoll(p, d, events) {
+  p.roll = T.ROLL_TIME; p.rollDir = d; p.facing = d; p.h = T.SLIDE_H;
+  p.vx = d * T.ROLL_SPEED; p.invuln = Math.max(p.invuln, T.ROLL_TIME);
+  events.push({ type: 'roll', x: p.x, y: p.y, dir: d });
+}
+
+function endRoll(p) { p.roll = 0; p.h = T.HIT_H; p.rollCD = T.ROLL_COOLDOWN; }
+
+// Horizontal move that steps up over a lip of up to 4 px (lunges clip ledge corners instead of stopping dead).
+function moveXStep(room, p, dx) {
+  if (!moveX(room, p, dx)) return false;
+  const s = sign(dx);
+  for (let k = 1; k <= 4; k++) {
+    if (!overlapsSolid(room, p.x + s, p.y - k, p.w, p.h) && !overlapsSolid(room, p.x, p.y - k, p.w, p.h)) {
+      p.y -= k; moveX(room, p, s); return false;
+    }
   }
-  if (Math.abs(p.vx) > 15) p.facing = sign(p.vx);
   return true;
 }
 
+// Rising into a ceiling corner: nudge sideways up to CORNER px. Returns true if nudged.
+function cornerNudge(room, p) {
+  for (let k = 1; k <= T.CORNER; k++) for (const d of [-1, 1]) {
+    if (!overlapsSolid(room, p.x + d * k, p.y - 1, p.w, p.h)) { p.x += d * k; return true; }
+  }
+  return false;
+}
+
 export function updatePlayer(p, input, room, dt, events, cam) {
-  if (p.caught) { p.vx = approach(p.vx, 0, 600 * dt); p.grapple = null; p.dashT = 0; return; }
-  if (p.lastHookT > 0) p.lastHookT -= dt;
-  if (p.trail.length) p.trail = p.trail.filter((t) => (t.t -= dt) > 0);
-  if (p.freeze > 0) { p.freeze -= dt; return; } // hit-pause at the start of a dash
+  stepPlayer(p, input, room, dt, events, cam);
+  trackGhosts(p, dt);
+}
+
+function stepPlayer(p, input, room, dt, events, cam) {
+  p.invuln = Math.max(0, p.invuln - dt);
+  p.refillT = Math.max(0, p.refillT - dt);
+  // read this step's presses first so a press during the hit-freeze is kept
+  p.slashBuf = input.slashPressed && input.slashPressed() ? T.ACTION_BUFFER : p.slashBuf - dt;
+  p.buffer = input.jumpPressed() ? T.BUFFER : p.buffer - dt;
+  const rollPressed = !!(input.rollPressed && input.rollPressed());
+
+  if (p.caught) { // knocked flat: slide to a stop under gravity
+    p.caughtT += dt; p.slash = null; p.dashT = 0; p.roll = 0; p.freeze = 0;
+    p.grounded = onGround(room, p);
+    p.vx = approach(p.vx, 0, (p.grounded ? 500 : 120) * dt);
+    p.vy = Math.min(p.vy + T.GRAVITY * dt, T.MAX_FALL);
+    if (moveX(room, p, p.vx * dt)) p.vx *= -0.3;
+    if (moveY(room, p, p.vy * dt)) p.vy = 0;
+    return;
+  }
+  p.caughtT = 0;
+
+  if (p.slash) { if (p.freeze <= 0) p.slash.t += dt; if (p.slash.t >= p.slash.dur) p.slash = null; }
+  p.slashCD -= dt; p.rollCD -= dt;
+  if (p.freeze > 0) { p.freeze -= dt; return; } // hit-pause at the start of a lunge
+
   const wasGrounded = p.grounded;
   p.grounded = onGround(room, p);
-  if (p.grounded) { p.coyote = T.COYOTE; p.fling = 0; if (!wasGrounded && p.vy >= 0) { p.landT = 0.12; events.push({ type: 'land', x: p.x, y: p.y, v: p.lastVy || 0 }); } }
-  else p.coyote -= dt;
-  p.buffer = input.jumpPressed() ? T.BUFFER : p.buffer - dt;
+  if (p.grounded) {
+    p.coyote = T.COYOTE; p.fling = 0;
+    if (!wasGrounded && p.vy >= 0) { p.landT = 0.12; events.push({ type: 'land', x: p.x, y: p.y, v: p.lastVy || 0 }); }
+    if (p.dashT <= 0 && p.dashes < 1) p.dashes = 1;
+  } else p.coyote -= dt;
   p.dropThrough = Math.max(0, p.dropThrough - dt);
 
   const dir = (input.right() ? 1 : 0) - (input.left() ? 1 : 0);
+  p.walking = !!(input.walkHeld && input.walkHeld());
+  p.sneaking = p.walking && p.grounded;
 
-  // grapple: aim (mouse once it moves, otherwise facing), attach on click or F/K, swing while held
-  const mouse = input.mouse;
-  if (mouse) {
-    if (p.lastMouse && (mouse.x !== p.lastMouse.x || mouse.y !== p.lastMouse.y)) p.mouseAimT = 2.5;
-    p.lastMouse = { x: mouse.x, y: mouse.y };
-    if (mouse.clicked) p.mouseAimT = 2.5;
+  // slash (buffered); a roll under a low ceiling can't be cancelled into a standing slash
+  if (p.slashBuf > 0 && p.slashCD <= 0 && !(p.roll > 0 && !headroom(room, p))) {
+    p.slashBuf = 0;
+    startSlash(p, input, room, cam, events);
+    if (p.freeze > 0) { p.lastVy = p.vy; return; }
   }
-  p.mouseAimT = Math.max(0, p.mouseAimT - dt);
-  const keyPressed = GR.KEYS.some((k) => input.pressed && input.pressed.has(k));
-  if (keyPressed) p.mouseAimT = 0;
-  p.aimTarget = null;
-  if (!p.grapple && p.abilities.grapple) {
-    const mt = p.mouseAimT > 0 ? mouseTarget(p, room, mouse, cam) : null;
-    p.aimTarget = p.mouseAimT > 0 ? mt : keyTarget(p, room);
-    // a click anywhere hooks the sign nearest the cursor, or else the nearest sign Kit faces
-    const ct = mouse && mouse.clicked ? (mt || mouseTarget(p, room, mouse, cam) || keyTarget(p, room)) : null;
-    if (ct) attachGrapple(p, ct, 'mouse', events);
-    else if (mouse && mouse.clicked && cam) events.push({ type: 'hookMiss', x: mouse.x + cam.x, y: mouse.y + cam.y });
-    else if (keyPressed) { const kt = keyTarget(p, room); if (kt) attachGrapple(p, kt, 'key', events); else events.push({ type: 'hookMiss', x: p.x + p.facing * 30, y: p.y - 30 }); }
-  }
-  // a click on a ring while on the rope: hook that ring if it is in reach, say so if not; only a click away from rings lets go
-  if (p.grapple && p.grapple.t > 0.05 && mouse && mouse.clicked && cam && room.grapplePoints) {
-    const wx = mouse.x + cam.x, wy = mouse.y + cam.y;
-    const near = room.grapplePoints.filter((g) => g !== p.grapple.point && Math.hypot(g.x - wx, g.y - wy) < 26);
-    if (near.length) {
-      const ok = near.find((g) => reachable(p, room).includes(g));
-      if (ok) attachGrapple(p, ok, 'mouse', events); else events.push({ type: 'hookMiss', x: wx, y: wy });
-      mouse.clicked = false;
-    }
-  }
-  if (p.grapple && updateGrapple(p, input, room, dt, events, dir)) {
-    p.anim += Math.abs(p.vx) * dt * 0.05;
-    p.landT = Math.max(0, p.landT - dt);
-    p.hem += (clamp(-p.vx * 0.04, -3, 3) - p.hem) * Math.min(1, dt * 10);
-    p.lastVy = p.vy;
-    return;
-  }
-  p.sneaking = false;
 
-  // dash: 8 directions from the held keys (facing if none). One in the air; ground, walls and the hook refill it.
-  const vdir = (input.down() ? 1 : 0) - (input.up() ? 1 : 0);
-  if (p.grounded && p.dashT <= 0.05) p.dashes = 1;
-  if (p.abilities.dash && input.dashPressed && input.dashPressed() && p.dashes > 0 && p.dashT <= 0) {
-    let dx = dir, dy = vdir;
-    if (!dx && !dy) dx = p.facing;
-    if (p.grounded && dy > 0) dy = 0; // down-dash on the ground = a low dash along it
-    const n = Math.hypot(dx, dy);
-    p.vx = dx / n * T.DASH_SPEED; p.vy = dy / n * T.DASH_SPEED;
-    p.dashT = T.DASH_TIME; p.dashes--; p.freeze = T.DASH_FREEZE; p.dashDir = { x: dx / n, y: dy / n };
-    if (dx) p.facing = sign(dx);
-    p.sliding = 0; p.jumping = false; p.fling = 0;
-    if (p.grounded && dy === 0) { p.h = T.SLIDE_H; p.lowDash = true; } // ground dashes duck under low gaps
-    events.push({ type: 'dash', x: p.x, y: p.y, dx, dy });
-  }
+  // the strong lunge: straight line at fixed speed; Jump cancels it into a wall jump or a coyote jump
   if (p.dashT > 0) {
     p.dashT -= dt;
-    p.trail.push({ x: p.x, y: p.y, t: 0.18, f: p.facing });
-    // jump out of a ground dash keeps the speed (a long, fast jump)
-    if (p.buffer > 0 && p.coyote > 0 && !overlapsSolid(room, p.x, p.y, p.w, T.HIT_H)) {
-      p.dashT = 0; p.h = T.HIT_H; p.lowDash = false; p.vy = -T.JUMP; p.buffer = 0; p.coyote = 0; p.jumping = true; p.fling = 1;
-      events.push({ type: 'jump', x: p.x, y: p.y });
-    } else {
-      if (moveX(room, p, p.vx * dt)) p.vx = 0;
-      if (moveY(room, p, p.vy * dt)) p.vy = 0;
-      if (p.dashT <= 0) { p.vx *= T.DASH_KEEP; if (p.vy < 0) p.vy *= 0.5; else p.vy *= T.DASH_KEEP; if (Math.abs(p.vx) > T.RUN) p.fling = 1; }
-      p.anim += Math.abs(p.vx) * dt * 0.12;
+    let wallNear = false;
+    for (const d of [-1, 1]) if (overlapsSolid(room, p.x + d * 2, p.y - 2, p.w, p.h - 4)) wallNear = true;
+    if (p.buffer > 0 && ((p.coyote > 0 && p.dashDir.y > -0.3) || (wallNear && !p.grounded))) endLunge(p);
+    else {
+      if (moveXStep(room, p, p.vx * dt)) p.vx = 0;
+      if (moveY(room, p, p.vy * dt)) { if (!(p.vy < 0 && cornerNudge(room, p))) p.vy = 0; }
+      if (p.dashT <= 0) endLunge(p);
       p.lastVy = p.vy;
+      animate(p, dt);
       return;
     }
   }
-  if (p.lowDash) { // stand back up once there is headroom
-    if (!overlapsSolid(room, p.x, p.y, p.w, T.HIT_H)) { p.h = T.HIT_H; p.lowDash = false; }
-    else if (p.grounded) p.vx = (sign(p.vx) || p.facing) * Math.max(Math.abs(p.vx), 60);
+
+  // roll (S/Down on the ground). Standing still on a one-way platform, Down drops through instead.
+  if (rollPressed && p.grounded && p.roll <= 0 && p.rollCD <= 0) {
+    if (!dir && onOneWayOnly(room, p)) p.dropThrough = 0.2;
+    else startRoll(p, dir || p.facing, events);
+  }
+  if (input.down() && input.jumpPressed() && p.grounded && onOneWayOnly(room, p)) { p.dropThrough = 0.2; p.buffer = 0; }
+
+  if (p.roll > 0) {
+    p.roll -= dt;
+    const k = clamp(1 - p.roll / T.ROLL_TIME, 0, 1);
+    p.vx = p.rollDir * (T.ROLL_SPEED + (T.ROLL_END_SPEED - T.ROLL_SPEED) * k);
+    p.invuln = Math.max(p.invuln, p.roll);
+    const head = headroom(room, p);
+    if (p.buffer > 0 && p.coyote > 0 && head) { endRoll(p); p.fling = 1; } // roll-jump: the jump below keeps the roll speed
+    else if (!p.grounded && head) endRoll(p); // rolled off a ledge
+    else if (p.roll <= 0) { if (head) endRoll(p); else p.roll = 0.05; } // stay curled under a low ceiling
+  } else if (p.h !== T.HIT_H) {
+    if (headroom(room, p)) p.h = T.HIT_H; else { p.roll = 0.05; p.rollDir = p.facing; }
   }
 
-  // slide
-  p.slideCooldown -= dt;
-  if (p.abilities.slide && input.slidePressed() && p.grounded && !p.sliding && p.slideCooldown <= 0) {
-    p.sliding = T.SLIDE_TIME;
-    p.vx = (dir || p.facing) * T.SLIDE_SPEED;
-    p.facing = dir || p.facing;
-    p.h = T.SLIDE_H;
-    events.push({ type: 'slide', x: p.x, y: p.y });
-  } else if (!p.abilities.slide && input.slidePressed() && p.grounded && input.down() && dir === 0) {
-    // drop through one-way platforms with down
-    p.dropThrough = 0.2;
-  }
-  if (input.down() && input.jumpPressed() && p.grounded) { p.dropThrough = 0.2; p.buffer = 0; }
-
-  if (p.sliding) {
-    p.sliding -= dt;
-    p.vx = approach(p.vx, sign(p.vx) * T.SLIDE_MIN, 300 * dt);
-    if (p.sliding <= 0) {
-      if (overlapsSolid(room, p.x, p.y, p.w, T.HIT_H)) p.sliding = 0.05; // stay low under a ceiling
-      else { p.sliding = 0; p.h = T.HIT_H; p.slideCooldown = T.SLIDE_COOLDOWN; }
-    }
-  } else {
-    const max = p.sneaking ? T.SNEAK : T.RUN;
+  // horizontal control
+  if (p.roll <= 0) {
+    const max = p.walking && p.grounded ? T.WALK : T.RUN;
     const air = p.grounded ? 1 : T.AIR_MULT;
+    const sl = p.slash && p.slash.t < T.SLASH_ACTIVE + 0.03 ? T.SLASH_CONTROL : 1;
     if (p.wallLock > 0) p.wallLock -= dt;
-    else if (p.fling && !p.grounded && (dir === 0 || dir === sign(p.vx)) && (dir === 0 || Math.abs(p.vx) > max)) {
-      // flung off the rope: keep the momentum, fade it slowly
-      p.vx = approach(p.vx, dir * max, GR.FLING_DRAG * dt);
+    else if (p.fling && !p.grounded && (dir === 0 || dir === sign(p.vx)) && Math.abs(p.vx) > max) {
+      p.vx = approach(p.vx, dir * max, T.CARRY_DRAG * dt); // keep lunge momentum, fade it
     } else if (dir !== 0) {
       const turning = sign(p.vx) !== dir && p.vx !== 0;
-      p.vx = approach(p.vx, dir * max, (turning ? T.TURN : T.ACCEL) * air * dt);
-      p.facing = dir;
-    } else p.vx = approach(p.vx, 0, T.DECEL * air * dt);
+      p.vx = approach(p.vx, dir * max, (turning ? T.TURN : T.ACCEL) * air * sl * dt);
+      if (!p.slash) p.facing = dir;
+    } else p.vx = approach(p.vx, 0, T.DECEL * air * sl * dt);
   }
 
-  // wall contact
+  // wall contact (refills the lunge)
   p.wallDir = 0;
-  if (!p.grounded && p.abilities.walljump) {
+  if (!p.grounded && p.abilities.walljump !== false && p.roll <= 0) {
     for (const d of [-1, 1]) if (overlapsSolid(room, p.x + d * 1.5, p.y - 2, p.w, p.h - 4)) p.wallDir = d;
-    if (p.wallDir) p.wallCoyote = T.WALL_COYOTE; else p.wallCoyote -= dt;
+    if (p.wallDir) { p.wallCoyote = T.WALL_COYOTE; p.lastWall = p.wallDir; refillDash(p); } else p.wallCoyote -= dt;
   }
-  if (p.grounded) p.stamina = T.STAMINA;
 
   // jump
   if (p.buffer > 0) {
-    if (p.coyote > 0 && !p.sliding) {
-      p.vy = -T.JUMP; p.coyote = 0; p.buffer = 0; p.jumping = true; events.push({ type: 'jump', x: p.x, y: p.y });
-    } else if (p.coyote > 0 && p.sliding && !overlapsSolid(room, p.x, p.y, p.w, T.HIT_H)) {
-      p.sliding = 0; p.h = T.HIT_H; p.vy = -T.JUMP; p.coyote = 0; p.buffer = 0; p.jumping = true;
-    } else if (p.climbing && p.wallDir && p.stamina > 0.25) {
-      // climb-jump: jump straight up the wall while climbing (costs stamina)
-      p.vy = -T.JUMP * 0.9; p.buffer = 0; p.jumping = true; p.stamina -= 0.35;
+    if (p.coyote > 0 && p.roll <= 0) {
+      p.vy = -T.JUMP; p.coyote = 0; p.buffer = 0; p.jumping = true;
       events.push({ type: 'jump', x: p.x, y: p.y });
-    } else if (p.abilities.walljump && (p.wallDir || p.wallCoyote > 0) && !p.grounded) {
-      const wd = p.wallDir || p.lastWall || 1;
-      p.vx = -wd * T.WALL_JUMP_VX; p.vy = -T.WALL_JUMP_VY; p.facing = -wd;
-      p.wallLock = T.WALL_JUMP_LOCK; p.buffer = 0; p.wallCoyote = 0; p.jumping = true;
-      events.push({ type: 'walljump', x: p.x, y: p.y });
+    } else if (p.abilities.walljump !== false && (p.wallDir || p.wallCoyote > 0) && !p.grounded) {
+      const wd = p.wallDir || p.lastWall || 1, away = dir === -wd;
+      p.vx = -wd * (away ? T.WALL_JUMP_AWAY_VX : T.WALL_JUMP_VX); p.vy = -T.WALL_JUMP_VY; p.facing = -wd;
+      p.wallLock = away ? T.WALL_JUMP_LOCK * 1.5 : T.WALL_JUMP_LOCK;
+      p.buffer = 0; p.wallCoyote = 0; p.jumping = false; p.fling = 0; // wall jumps are fixed height (no jump cut)
+      events.push({ type: 'walljump', x: p.x, y: p.y, dir: -wd });
     }
   }
-  if (p.wallDir) p.lastWall = p.wallDir;
   if (p.jumping && !input.jumpHeld() && p.vy < 0) { p.vy *= T.JUMP_CUT; p.jumping = false; }
   if (p.vy >= 0) p.jumping = false;
 
-  // gravity
-  let g = T.GRAVITY;
-  if (Math.abs(p.vy) < 40 && p.jumping) g *= 0.6; // hang at apex
-  p.vy = Math.min(p.vy + g * dt, T.MAX_FALL);
-  if (p.wallDir && p.vy > T.WALL_SLIDE_MAX && dir === p.wallDir) p.vy = T.WALL_SLIDE_MAX;
-  // Grip Gloves: hold up against a wall to climb it (stamina refills on the ground)
-  if (p.abilities.climb && p.wallDir && dir === p.wallDir && input.up() && p.stamina > 0) {
-    if (p.vy > -T.CLIMB) p.vy = -T.CLIMB; p.stamina -= dt; p.climbing = true; // never slows a climb-jump already rising faster
-  } else p.climbing = false;
+  // gravity: apex hang while Jump is held, fast fall while Down is held
+  let g = T.GRAVITY, maxFall = T.MAX_FALL;
+  if (!p.grounded && Math.abs(p.vy) < T.APEX_V && input.jumpHeld()) g *= T.APEX_G;
+  p.fastFall = !p.grounded && input.down() && p.vy > -40;
+  if (p.fastFall) { g *= T.FAST_FALL_G; maxFall = T.FAST_FALL; }
+  if (p.vy < maxFall) p.vy = Math.min(p.vy + g * dt, maxFall);
+  else p.vy = approach(p.vy, maxFall, 900 * dt);
+  if (p.wallDir && !p.fastFall && dir !== -p.wallDir && p.vy > T.WALL_SLIDE_MAX) p.vy = approach(p.vy, T.WALL_SLIDE_MAX, 2400 * dt);
 
-  // mantle: pushing into a wall whose top is level with Kit's body pops Kit up onto the ledge (no stalling under a lip)
-  if (!p.grounded && dir && p.vy > -140 && p.vy < 20 && !input.down() && overlapsSolid(room, p.x + dir * 1.5, p.y - 1, p.w, 2)) {
+  // mantle: pushing into a wall whose top is level with Kit's body pops Kit up onto the ledge
+  if (!p.grounded && dir && p.roll <= 0 && p.vy > -140 && p.vy < 20 && !input.down() && overlapsSolid(room, p.x + dir * 1.5, p.y - 1, p.w, 2)) {
     const lx = p.x + dir * (p.w + 1);
     for (let up = 1; up <= p.h - 1; up++) {
       const ny = Math.floor(p.y) - up;
       if (overlapsSolid(room, lx, ny, p.w, p.h) || !overlapsSolid(room, lx, ny + 1, p.w, 1)) continue;
       if (overlapsSolid(room, p.x, ny, p.w, p.h)) break;
-      p.x = lx; p.y = ny; p.vy = 0; p.vx = dir * 30; p.climbing = false; p.jumping = false;
+      p.x = lx; p.y = ny; p.vy = 0; p.vx = dir * 30; p.jumping = false;
       events.push({ type: 'land', x: p.x, y: p.y, v: 0 });
       break;
     }
@@ -319,118 +293,271 @@ export function updatePlayer(p, input, room, dt, events, cam) {
 
   // move
   p.lastVy = p.vy;
-  if (moveX(room, p, p.vx * dt)) {
-    // corner correction when bumping a ledge lip while rising
-    p.vx = 0;
-  }
-  if (moveY(room, p, p.vy * dt)) {
-    if (p.vy < 0) {
-      // try nudging around the corner
-      for (let k = 1; k <= T.CORNER; k++) for (const d of [-1, 1]) {
-        if (!overlapsSolid(room, p.x + d * k, p.y - 1, p.w, p.h)) { p.x += d * k; return; }
-      }
-    }
-    p.vy = 0;
-  }
+  if (moveX(room, p, p.vx * dt)) p.vx = 0;
+  if (moveY(room, p, p.vy * dt)) { if (!(p.vy < 0 && cornerNudge(room, p))) p.vy = 0; }
   if (p.y > room.h + 40) { p.y = room.start.y; p.x = room.start.x; }
+  animate(p, dt);
+}
 
-  // animation state
+function animate(p, dt) {
   p.anim += Math.abs(p.vx) * dt * 0.12;
   p.landT = Math.max(0, p.landT - dt);
   const hemTo = -p.vx * 0.04;
-  p.hem += ((p.fling ? clamp(hemTo, -3, 3) : hemTo) - p.hem) * Math.min(1, dt * 10);
+  p.hem += (clamp(hemTo, -2, 2) - p.hem) * Math.min(1, dt * 10);
 }
 
-const ROPE = hex('#8a8494'), ROPE_DARK = hex('#4a4652'), HOOK = hex('#c8c8d4'), AIM = hex('#f4eef8');
+// Afterimages: a pose snapshot every GHOST_EVERY while time is slowed or Kit is lunging.
+function trackGhosts(p, dt) {
+  if (p.ghosts.length) p.ghosts = p.ghosts.filter((g) => (g.life -= dt) > 0);
+  if (p.caught || !(p.slowmo || p.dashT > 0 || p.freeze > 0)) { p.ghostT = 0; return; }
+  p.ghostT -= dt;
+  if (p.ghostT > 0) return;
+  p.ghostT = T.GHOST_EVERY;
+  const last = p.ghosts[p.ghosts.length - 1];
+  if (last && !p.slash && last.facing === p.facing && Math.abs(last.x - p.x) + Math.abs(last.y - p.y) < 1) return;
+  p.ghosts.push({
+    x: p.x, y: p.y, facing: p.facing, anim: p.anim, vx: p.vx, vy: p.vy, grounded: p.grounded, landT: p.landT,
+    hem: p.hem, roll: p.roll, rollDir: p.rollDir, h: p.h, wallDir: p.wallDir, walking: p.walking, held: p.held,
+    fastFall: p.fastFall, caught: false,
+    slash: p.slash ? { t: p.slash.t, dur: p.slash.dur, dx: p.slash.dx, dy: p.slash.dy, flip: p.slash.flip } : null,
+    life: T.GHOST_LIFE, max: T.GHOST_LIFE,
+  });
+  if (p.ghosts.length > T.GHOST_MAX) p.ghosts.shift();
+}
 
-// Draw Kit into the dynamic layer at screen coords (sx, sy = feet), plus the grapple rope and the aim marker.
+// ---------------------------------------------------------------- drawing
+
+const GHOST_STOPS = [[0, [150, 255, 125]], [0.3, [60, 240, 232]], [0.65, [255, 70, 220]], [1, [125, 40, 205]]];
+function ghostColor(a) {
+  for (let i = 1; i < GHOST_STOPS.length; i++) {
+    const [t1, c1] = GHOST_STOPS[i], [t0, c0] = GHOST_STOPS[i - 1];
+    if (a <= t1) { const k = (a - t0) / (t1 - t0); return [c0[0] + (c1[0] - c0[0]) * k, c0[1] + (c1[1] - c0[1]) * k, c0[2] + (c1[2] - c0[2]) * k]; }
+  }
+  return GHOST_STOPS[GHOST_STOPS.length - 1][1];
+}
+
+// Slash sweep: from one edge of the sector to the other with a snappy ease-out; alternates direction each slash.
+function sweep(sl) {
+  const aim = Math.atan2(sl.dy, sl.dx), half = T.SLASH_HALF_ANGLE * DEG;
+  const dir = (sl.dx >= 0 ? 1 : -1) * (sl.flip ? -1 : 1);
+  const te = sl.t + 1 / 60; // show the first sliver on the frame the slash starts
+  const u = Math.min(1, te / T.SLASH_ACTIVE), lead = 1 - (1 - u) ** 3;
+  const start = aim - half * dir;
+  return { start, dir, half, lead, te, ang: start + dir * 2 * half * lead };
+}
+
+// Draw Kit into the dynamic layer at screen coords (sx, sy = feet): afterimages, Kit, the slash arc, the lunge cue.
 export function drawPlayer(D, p, sx, sy, time) {
   sx = Math.round(sx); sy = Math.round(sy);
-  // dash afterimages: magenta-to-teal silhouettes that glow and fade
-  for (const t of p.trail) {
-    const gx = Math.round(sx + t.x - p.x), gy = Math.round(sy + t.y - p.y), a = t.t / 0.18;
-    const c = a > 0.5 ? [255, 80, 200] : [200, 70, 190];
-    // a solid Kit-shaped smear (head narrower than the body), thinning as it fades
-    for (let y = -p.h + 1; y <= 0; y++) for (let x = -2; x <= 2; x++) {
-      if ((y < -10 && Math.abs(x) > 1) || (a < 0.5 && (y & 1))) continue;
-      if (D.getA && D.getA(gx + x, gy + y) > 0) continue;
-      D.px(gx + x, gy + y, c); D.aux(gx + x, gy + y, 0, Math.round(140 * a));
-    }
+  // afterimages, newest first; a ghost never paints over a pixel already drawn, so newer ones sit in front
+  for (let i = p.ghosts.length - 1; i >= 0; i--) {
+    const g = p.ghosts[i], age = clamp(1 - g.life / g.max, 0, 1);
+    const lvl = age < 0.45 ? 0 : age < 0.75 ? 1 : 2;
+    const skip = (x, y) => (D.getA && D.getA(x, y) > 0)
+      || (lvl === 1 && ((x + y + i) & 1) === 1) || (lvl === 2 && (((x + i) & 1) === 1 || (y & 1) === 1));
+    const tint = { col: ghostColor(age), emit: Math.round(220 * (1 - age) ** 1.3), skip };
+    drawKit(D, g, Math.round(sx + g.x - p.x), Math.round(sy + g.y - p.y), time, tint);
   }
-  drawKit(D, p, sx, sy, time);
-  // stamina: a thin bar beside Kit while it is draining (climbing) or not yet refilled
-  if (p.abilities.climb && p.stamina < T.STAMINA - 0.01 && !p.grounded) {
-    const n = Math.round(clamp(p.stamina / T.STAMINA, 0, 1) * 12), bx = sx - p.facing * 6;
-    const c = p.stamina < 0.4 ? [255, 70, 80] : [255, 210, 90];
-    for (let i = 0; i < 12; i++) { D.px(bx, sy - 1 - i, i < n ? c : [40, 36, 48]); if (i < n) D.aux(bx, sy - 1 - i, 0, 160); }
-  }
-  // dash-ready pip over Kit's head: lit magenta when a dash is available
-  if (p.abilities.dash && !p.caught) {
+  drawKit(D, p, sx, sy, time, null);
+  if (p.slash && !p.caught) drawSlashArc(D, p.slash, sx, sy - 7);
+  if (p.caught) return;
+  // lunge cue in the air: a small magenta pip over the hood, lit while the strong lunge is ready
+  if (!p.grounded && p.abilities.dash !== false) {
     const c = p.dashes > 0 ? [255, 110, 215] : [70, 60, 80];
-    for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { D.px(sx + dx, sy - p.h - 6 + dy, c); if (p.dashes > 0) D.aux(sx + dx, sy - p.h - 6 + dy, 0, 220); }
+    for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      D.px(sx + dx, sy - p.h - 6 + dy, c); D.aux(sx + dx, sy - p.h - 6 + dy, 0, p.dashes > 0 ? 220 : 0);
+    }
   }
-  if (p.grapple && !p.caught) drawRope(D, p, sx, sy, time);
-}
-
-// Corner brackets around the sign Kit would grapple: pulsing, emissive so they read in the dark.
-function drawAim(D, g, ox, oy, time) {
-  const cx = Math.round(g.x + ox), cy = Math.round(g.y + oy);
-  const hw = Math.round((g.w || 12) / 2) + 4, hh = Math.round((g.h || 12) / 2) + 4;
-  const pulse = Math.floor(time * 4) % 2;
-  const k = hw + pulse, j = hh + pulse;
-  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-    for (let i = 0; i < 3; i++) {
-      const a = [cx + sx * (k - i), cy + sy * j], b = [cx + sx * k, cy + sy * (j - i)];
-      for (const [x, y] of [a, b]) { D.px(x, y, AIM); D.aux(x, y, 0, 230); }
+  // refill flash: a four-point spark that pops outward
+  if (p.refillT > 0) {
+    const k = 1 - p.refillT / 0.25, r = 3 + Math.round(k * 7), cy = sy - 7;
+    const c = k < 0.5 ? [255, 240, 255] : [255, 90, 215], e = Math.round(255 * (1 - k));
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let j = 0; j < 2; j++) {
+      const x = sx + dx * (r + j), y = cy + dy * (r + j);
+      D.px(x, y, c); D.aux(x, y, 0, e);
     }
   }
 }
 
-// Thin cable from Kit's raised hand to the hook on the sign; sags when slack, shoots out over the first frames.
-function drawRope(D, p, sx, sy, time) {
-  const g = p.grapple;
-  const f = p.facing;
-  const hx = sx + Math.round(Math.sign(g.x - p.x) || f), hy = sy - 13;
-  let ax = sx + (g.x - p.x), ay = sy + (g.y - p.y);
-  // the hook bites the edge of the sign box, not its middle
-  const pt = g.point || {};
-  if (pt.w && pt.h) {
-    const dx = hx - ax, dy = hy - ay;
-    const k = Math.min(Math.abs(dx) > 0 ? (pt.w / 2 + 1) / Math.abs(dx) : Infinity, Math.abs(dy) > 0 ? (pt.h / 2 + 1) / Math.abs(dy) : Infinity);
-    if (k < 1) { ax = Math.round(ax + dx * k); ay = Math.round(ay + dy * k); }
+// The slash: a crescent sweeping across the sector. White-hot core inside, magenta, then a cyan outer edge; each
+// pixel smears and cools for SLASH_SMEAR after the leading edge passes it.
+function drawSlashArc(D, sl, cx, cy) {
+  const act = T.SLASH_ACTIVE, tail = T.SLASH_SMEAR;
+  const { start, dir, half, lead, te } = sweep(sl);
+  if (te > act + tail) return;
+  const R = T.SLASH_RANGE - 3, span = 2 * half;
+  for (let y = -R - 1; y <= R + 1; y++) for (let x = -R - 1; x <= R + 1; x++) {
+    const depth = R + 0.5 - Math.hypot(x, y); // 0 at the outer edge
+    if (depth < 0 || depth > 5.5) continue;
+    let a = (Math.atan2(y, x) - start) * dir;
+    a = ((a % TAU) + TAU) % TAU;
+    const v = a / span;
+    if (v > lead) continue;
+    const age = Math.max(0, te - act * (1 - Math.cbrt(1 - v)));
+    if (age > tail) continue;
+    const fade = 1 - age / tail;
+    const th = (0.9 + 3.6 * Math.pow(Math.sin(Math.PI * v), 0.8)) * (0.4 + 0.6 * fade);
+    if (depth > th) continue;
+    const rel = depth / th;
+    let band = rel < 0.3 ? 0 : rel < 0.58 ? 1 : 2; // 0 cyan edge, 1 magenta, 2 white core
+    if (fade < 0.55) band = Math.max(0, band - 1); // cooling
+    if (fade < 0.3 && ((x + y) & 1)) continue; // dithered as it dies
+    const c = band === 2 ? ARC.core : band === 1 ? ARC.mag : ARC.cyan;
+    const e = (band === 2 ? 255 : band === 1 ? 215 : 160) * (0.35 + 0.65 * fade);
+    D.px(cx + x, cy + y, c); D.aux(cx + x, cy + y, 0, Math.round(e));
   }
-  const shoot = Math.min(1, g.t / 0.07);
-  const d = Math.hypot(ax - hx, ay - hy);
-  const slack = Math.max(0, g.len - d);
-  const sag = Math.min(14, Math.sqrt(slack * Math.max(1, d)) * 0.35);
-  const n = Math.max(2, Math.ceil(d / 2));
-  let lx = hx, ly = hy;
-  for (let k = 1; k <= Math.round(n * shoot); k++) {
-    const t = k / n;
-    const x = hx + (ax - hx) * t, y = hy + (ay - hy) * t + Math.sin(Math.PI * t) * sag;
-    D.line(lx, ly, x, y, k % 3 === 0 ? ROPE_DARK : ROPE);
-    D.aux(Math.round(x), Math.round(y), 0, 45);
-    lx = x; ly = y;
-  }
-  if (shoot >= 1) { D.px(ax, ay, HOOK); D.px(ax - 1, ay - 1, HOOK); D.px(ax + 1, ay - 1, HOOK); D.aux(ax, ay, 0, 200); }
-  else { D.px(lx, ly, HOOK); D.aux(Math.round(lx), Math.round(ly), 0, 200); }
-  // raised arm (sleeve) toward the anchor
-  const ux = (ax - hx) / (d || 1), uy = (ay - hy) / (d || 1);
-  for (let k = 0; k < 4; k++) D.px(Math.round(sx + ux * k), Math.round(sy - 9 + uy * k), k < 2 ? COL.coat : COL.coatLight);
-  D.px(hx, hy, COL.skin);
 }
 
-function drawKit(D, p, sx, sy, time) {
-  const f = p.facing;
-  const px = (dx, dy, c) => D.px(sx + dx * f, sy + dy, c);
-  const run = Math.abs(p.vx) > 8 && p.grounded;
-  const phase = p.anim * 2.4;
-  const bob = run ? Math.round(Math.abs(Math.sin(phase)) * 1) : 0;
-  const crouch = p.sneaking ? 2 : 0;
-  const land = p.landT > 0 ? 1 : 0;
+// Kit, or an afterimage of Kit when `tint` is given ({col, emit, skip(x, y)}): a flat glowing silhouette of the pose.
+function drawKit(D, s, sx, sy, time, tint) {
+  const f = s.facing || 1;
+  const put = tint
+    ? (x, y) => { if (tint.skip(x, y)) return; D.px(x, y, tint.col); D.aux(x, y, 0, tint.emit); }
+    : (x, y, c) => { D.px(x, y, c); D.aux(x, y, 0, 0); };
+  const glow = tint ? (x, y) => put(x, y) : (x, y, c, e) => { D.px(x, y, c); D.aux(x, y, 0, e); };
+  const px = (dx, dy, c) => put(sx + dx * f, sy + dy, c);
+  const pxg = (dx, dy, c, e) => glow(sx + dx * f, sy + dy, c, e);
 
-  if (p.caught) {
-    // startled: arms up, hood back
+  if (s.caught) { drawDown(px, pxg, s); return; }
+
+  if (s.roll > 0) {
+    // curled ball tumbling forward: hood and boots orbit the centre
+    const th = -Math.PI / 2 + s.anim * 1.1, ca = Math.cos(th), sa = Math.sin(th);
+    for (let y = -8; y <= 0; y++) for (let x = -4; x <= 4; x++) {
+      const d = x * x + (y + 4) * (y + 4);
+      if (d > 14) continue;
+      const lit = (x * ca + (y + 4) * sa) / 3.7; // the side where the hood is catches the light
+      px(x, y, d >= 10 ? (y < -4 ? COL.coat : COL.coatDark) : lit > 0.45 ? COL.coatLight : COL.coat);
+    }
+    // hood opening with the face, on the rim, turning with the roll
+    const hx = Math.round(ca * 2.6), hy = -4 + Math.round(sa * 2.6);
+    px(hx, hy, COL.face); px(hx + Math.round(-sa), hy + Math.round(ca), COL.face);
+    px(Math.round(ca * 1.4), -4 + Math.round(sa * 1.4), COL.skin);
+    // boots tucked opposite the hood, the coat hem trailing behind
+    const bx = Math.round(-ca * 3.2), by = -4 + Math.round(-sa * 3.2);
+    px(bx, by, COL.bootL); px(bx + Math.round(-sa), by + Math.round(ca), COL.bootR);
+    px(-4, -1, COL.coatDark); px(-5, 0, COL.coatDark);
+    return;
+  }
+
+  const air = !s.grounded;
+  const run = Math.abs(s.vx) > 8 && s.grounded;
+  const phase = s.anim * 2.4;
+  const bob = run ? Math.round(Math.abs(Math.sin(phase))) : 0;
+  const crouch = s.walking && s.grounded ? 1 : 0;
+  const land = s.landT > 0 ? 1 : 0;
+  const top = -14 + crouch + land - bob;
+  const onWall = air && s.wallDir && s.vy > 0;
+
+  // blade in its dark scabbard across the back (hilt up behind the hood), when not in hand
+  if (!s.slash) {
+    for (let k = 0; k <= 12; k++) {
+      const bx = Math.round(-5 + k * 2 / 12), by = top - 2 + k;
+      px(bx, by, k < 1 ? COL.pommel : k < 4 ? COL.grip : COL.scab);
+    }
+    pxg(-3, top + 10, COL.edge, 70); // the magenta edge shows at the scabbard mouth
+  }
+
+  // legs and mismatched boots (red left, blue right)
+  const legSwing = run ? Math.round(Math.sin(phase) * 2) : 0;
+  const airLeg = air ? (s.vy < 0 ? -1 : 1) : 0;
+  for (const [lx, sw, bc, hi] of [[-1, legSwing, COL.bootL, COL.bootLHi], [1, -legSwing, COL.bootR, COL.bootRHi]]) {
+    const fx = lx + sw, lift = (run && sw * f < 0 ? 1 : 0) - airLeg;
+    px(fx, -3 - lift, COL.legs);
+    px(fx, -2 - lift, hi); px(fx, -1 - lift, bc); px(fx + 1, -1 - lift, bc);
+    if (!lift) px(fx + 1, -2, shade(bc, 0.8));
+  }
+  // oversized raincoat (trapezoid), hem flaps with speed and billows up when falling
+  const hem = Math.round(s.hem);
+  for (let y = top + 5; y <= -3; y++) {
+    const t = (y - (top + 5)) / Math.max(1, -3 - (top + 5));
+    const half = Math.round(2 + t * 2);
+    for (let x = -half; x <= half; x++) {
+      let c = x * f < -1 ? COL.coatDark : COL.coat;
+      if (y === top + 5) c = COL.coatLight;
+      else if (y === -3) c = x * f < 0 ? COL.coatDark : COL.coat;
+      px(x + (y === -3 ? hem : y === -4 ? Math.trunc(hem / 2) : 0), y, c);
+    }
+  }
+  if (air && s.vy > 60) { px(-5, -4, COL.coatDark); px(5, -4, COL.coat); }
+  // rain sheen down the front, toggle clasps
+  px(2, top + 6, COL.coatShine); px(2, top + 7, COL.coatShine);
+  px(1, top + 7, COL.clasp); px(1, top + 9, COL.clasp);
+  // coin pouch on a string
+  px(-1, top + 8, COL.coatDark);
+  px(-2, top + 9, COL.pouch); px(-3, top + 9, COL.pouch); px(-2, top + 10, COL.pouch); px(-3, top + 10, COL.pouch);
+  px(-2, top + 9, COL.coin);
+
+  // arm (sleeve past the hand); on a wall the hand presses the wall; holds an item if Kit carries one
+  if (!s.slash) {
+    if (onWall) {
+      const ws = s.wallDir * f;
+      px(2 * ws, top + 6, COL.coatDark); px(3 * ws, top + 5, COL.coat); px(4 * ws, top + 5, COL.skin);
+    } else if (s.held) {
+      px(2, top + 7, COL.coatDark); px(3, top + 7, COL.coat);
+      drawHeld(px, s.held, 4, top + 7);
+    } else {
+      const arm = run ? Math.round(Math.sin(phase + Math.PI) * 2) : 0;
+      px(1 + Math.max(0, arm), top + 7, COL.coatDark); px(2 + Math.max(0, arm), top + 8, COL.coat);
+    }
+  }
+
+  // hood: big round hood with a pointed tip, light rim
+  const hy = top + 1 + (s.fastFall ? 1 : 0);
+  for (let y = -4; y <= 3; y++) for (let x = -4; x <= 4; x++) {
+    if (x * x + y * y * 1.1 <= 17) px(x, hy + y, y < -2 ? COL.coatLight : (x * f < -2 ? COL.coatDark : COL.coat));
+  }
+  px(-1, hy - 5, COL.coat); px(-2, hy - 5, COL.coatLight); px(-3, hy - 4, COL.coat);
+  px(4, hy - 1, COL.coatLight); px(4, hy + 2, COL.coatLight);
+  // face opening toward the facing direction
+  for (let y = -1; y <= 2; y++) for (let x = 0; x <= 3; x++) if (!(x === 3 && (y === -1 || y === 2))) px(x, hy + y, COL.face);
+  px(1, hy, COL.skin); px(2, hy + 1, COL.skin);
+  const blink = (Math.floor(time * 0.7) % 5 === 0) && (time % 1.43 < 0.12);
+  if (!blink || tint) px(2, hy, COL.eye);
+
+  // slash: arm out along the aim, blade in hand following the sweep
+  if (s.slash) {
+    const sw = sweep(s.slash);
+    const ox = sx, oy = sy + top + 6;
+    let hx = ox, hy2 = oy;
+    for (let k = 1; k <= 4; k++) {
+      hx = Math.round(ox + s.slash.dx * k); hy2 = Math.round(oy + s.slash.dy * k);
+      put(hx, hy2, k === 4 ? COL.skin : k < 3 ? COL.coatDark : COL.coat);
+    }
+    const ca = Math.cos(sw.ang), sa = Math.sin(sw.ang);
+    const nx = -sa * sw.dir, ny = ca * sw.dir; // the leading side of the blade
+    for (let k = 1; k <= 9; k++) {
+      const bx = Math.round(hx + ca * k), by = Math.round(hy2 + sa * k);
+      if (k === 1) { put(bx, by, COL.grip); continue; }
+      glow(bx, by, k === 9 ? [255, 250, 255] : COL.steel, k === 9 ? 200 : 60);
+      if (k > 2) glow(Math.round(bx + nx), Math.round(by + ny), COL.edge, 150);
+    }
+  }
+}
+
+// An item in Kit's front hand (local coords, hand at hx, hy).
+function drawHeld(px, kind, hx, hy) {
+  if (kind === 'bottle') {
+    const g = [58, 140, 92], gl = [160, 228, 186];
+    px(hx, hy - 4, [150, 110, 70]); px(hx, hy - 3, [92, 176, 120]);
+    for (let y = -2; y <= 1; y++) { px(hx, hy + y, g); px(hx + 1, hy + y, g); }
+    px(hx + 1, hy - 1, gl);
+  } else if (kind === 'knife') {
+    px(hx, hy, [60, 40, 44]); px(hx + 1, hy, [60, 40, 44]);
+    px(hx + 2, hy - 1, COL.steel); px(hx + 3, hy - 1, COL.steel); px(hx + 4, hy - 2, [240, 244, 255]);
+  } else if (kind === 'brick') {
+    const b = [150, 70, 52], bd = [104, 46, 36];
+    for (let y = -1; y <= 0; y++) for (let x = 0; x <= 2; x++) px(hx + x, hy + y, y === 0 ? bd : b);
+    px(hx + 1, hy - 1, [180, 120, 100]);
+  } else {
+    px(hx, hy, [150, 150, 160]); px(hx + 1, hy, [150, 150, 160]); px(hx, hy - 1, [190, 190, 200]);
+  }
+  px(hx - 1, hy, COL.skin);
+}
+
+// Dead: a startled flinch for a moment, then knocked flat on his back with the blade dropped ahead.
+function drawDown(px, pxg, s) {
+  if ((s.caughtT || 0) < 0.08) {
     for (let y = -12; y <= -3; y++) for (let x = -3; x <= 3; x++) px(x, y, y < -9 ? COL.coatLight : COL.coat);
     px(-4, -12, COL.coat); px(4, -12, COL.coat); px(-4, -13, COL.coat); px(4, -13, COL.coat);
     for (let y = -17; y <= -12; y++) for (let x = -3; x <= 3; x++) if (Math.abs(x) + Math.max(0, -15 - y) < 5) px(x, y, COL.coat);
@@ -438,52 +565,19 @@ function drawKit(D, p, sx, sy, time) {
     px(-2, -2, COL.bootL); px(2, -2, COL.bootR); px(-2, -1, COL.bootL); px(2, -1, COL.bootR);
     return;
   }
-
-  if (p.sliding || p.lowDash) {
-    // low slide: body horizontal, hood forward
-    for (let x = -6; x <= 4; x++) for (let y = -5; y <= -1; y++) if (!(x < -4 && y < -3)) px(x, y, y === -5 ? COL.coatLight : COL.coat);
-    for (let y = -7; y <= -2; y++) for (let x = 3; x <= 7; x++) if ((x - 5) ** 2 + (y + 4) ** 2 <= 7) px(x, y, COL.coat);
-    px(6, -4, COL.face); px(7, -4, COL.face); px(7, -3, COL.eye);
-    px(-7, -1, COL.bootL); px(-8, -1, COL.bootR); px(-7, -2, COL.bootL);
-    return;
-  }
-
-  const top = -14 + crouch + land - bob;
-  // legs / boots
-  const legSwing = run ? Math.round(Math.sin(phase) * 2) : 0;
-  const airLeg = !p.grounded ? (p.vy < 0 ? -1 : 1) : 0;
-  const legs = [[-1, legSwing, COL.bootL], [1, -legSwing, COL.bootR]];
-  for (const [lx, sw, bc] of legs) {
-    const fx = lx + sw;
-    const lift = run && sw * f < 0 ? 1 : 0;
-    px(fx, -3 - lift + airLeg, COL.legs);
-    px(fx, -2 - lift + airLeg, bc); px(fx, -1 - lift + airLeg, bc); px(fx + 1, -1 - lift + airLeg, bc);
-  }
-  // coat body (trapezoid), hem flaps with speed
-  const hem = Math.round(p.hem);
-  for (let y = top + 5; y <= -3; y++) {
-    const t = (y - (top + 5)) / Math.max(1, -3 - (top + 5));
-    const half = Math.round(2 + t * 2);
-    for (let x = -half; x <= half; x++) {
-      let c = x * f < -1 ? COL.coatDark : COL.coat;
-      if (y === top + 5) c = COL.coatLight;
-      px(x + (y === -3 ? hem : 0), y, c);
-    }
-  }
-  // pouch on string
-  px(-2, top + 9, COL.pouch); px(-2, top + 10, COL.pouch); px(-1, top + 8, COL.coatDark);
-  // arm (sleeve past the hand)
-  const arm = run ? Math.round(Math.sin(phase + Math.PI) * 2) : (p.stealT > 0 ? 3 : 0);
-  px(1 + Math.max(0, arm), top + 7, COL.coatDark); px(2 + Math.max(0, arm), top + 8, COL.coat);
-  // hood / head: big round hood, pointed tip
-  const hy = top + 1;
-  for (let y = -4; y <= 3; y++) for (let x = -4; x <= 4; x++) {
-    if (x * x + y * y * 1.1 <= 17) px(x, hy + y, y < -2 ? COL.coatLight : (x * f < -2 ? COL.coatDark : COL.coat));
-  }
-  px(-1, hy - 5, COL.coat); px(-2, hy - 5, COL.coatLight); px(-3, hy - 4, COL.coat);
-  // face opening toward facing direction
-  for (let y = -1; y <= 2; y++) for (let x = 0; x <= 3; x++) if (!(x === 3 && (y === -1 || y === 2))) px(x, hy + y, COL.face);
-  px(1, hy, COL.skin); px(2, hy + 1, COL.skin);
-  const blink = (Math.floor(time * 0.7) % 5 === 0) && (time % 1.43 < 0.12);
-  if (!blink) { px(2, hy, COL.eye); }
+  // coat spread flat
+  for (let x = -3; x <= 4; x++) for (let y = -3; y <= -1; y++) px(x, y, y === -3 ? COL.coatLight : x < -1 ? COL.coatDark : COL.coat);
+  px(5, -1, COL.coatDark); px(-3, -4, COL.coat); px(-2, -4, COL.coatLight); px(-1, -4, COL.coat);
+  px(1, -2, COL.clasp); px(-1, -2, COL.pouch); px(-1, -1, COL.coin);
+  // hood at the back end, face up, eyes shut
+  for (let y = -5; y <= -1; y++) for (let x = -8; x <= -4; x++) if ((x + 6) ** 2 + (y + 3) ** 2 <= 5) px(x, y, y < -3 ? COL.coatLight : COL.coat);
+  px(-9, -2, COL.coat);
+  px(-7, -4, COL.face); px(-6, -4, COL.face); px(-5, -4, COL.face); px(-6, -5, COL.face); px(-6, -4, COL.skin);
+  // legs and boots, one knee up
+  px(5, -2, COL.legs); px(6, -3, COL.legs);
+  px(7, -3, COL.bootR); px(7, -4, COL.bootRHi); px(8, -3, COL.bootR);
+  px(6, -1, COL.legs); px(7, -1, COL.bootL); px(8, -1, COL.bootL); px(7, -2, COL.bootLHi);
+  // the blade, dropped ahead, its edge still faintly lit
+  for (let x = 11; x <= 18; x++) px(x, -1, x === 11 ? COL.grip : x === 12 ? COL.pommel : COL.steel);
+  for (let x = 13; x <= 18; x++) pxg(x, -2, COL.edge, 80);
 }
