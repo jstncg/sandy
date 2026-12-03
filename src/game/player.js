@@ -34,7 +34,7 @@ const GR = {
   MIN_LEN: 30,
   MIN_REEL: 12,    // a sign at head height still lifts Kit to hang under it
   LIFT: 20,        // every hook reels in at least this much, so a hook from the ground always lifts
-  PUMP: 240,       // px/s^2 along the swing when holding a direction below the anchor
+  PUMP: 400,       // px/s^2 along the swing when holding a direction below the anchor
   MAX_FALL: 420,
   RELEASE_VX: 1.1, RELEASE_VY: 55, JUMP_VY: 140, // let-go boost (jump to let go gives more lift)
   FLING_DRAG: 70,  // after letting go, air speed above a run fades this slowly (px/s^2)

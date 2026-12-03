@@ -538,9 +538,9 @@ function buildM1(room) {
     play.rect(px0 - 28, gy - 30, 1, 30, C.pole); play.rect(px0 - 33, gy - 38, 11, 8, D.hazard); play.rect(px0 - 32, gy - 37, 9, 6, hex('#2a2a26'));
     for (let k = 0; k < 3; k++) play.line(px0 - 30 + k * 2, gy - 32, px0 - 29 + k * 2, gy - 36, D.hazard);
   }
-  // the collapsed street over the canal (x 624-768): too wide to jump, one hook ring on a gantry arm off the arcade
+  // the collapsed street over the canal (x 664-768): a running jump + dash clears it, the hook makes it easy, one hook ring on a gantry arm off the arcade
   {
-    const px0 = 78 * 8, px1 = 96 * 8;
+    const px0 = 83 * 8, px1 = 96 * 8;
     brokenPit(play, px0, px1, gy, 24, 2);
     for (const [sx, sy, sw] of [[px0 + 20, gy + 8, 14], [px0 + 70, gy + 12, 18], [px1 - 30, gy + 7, 12]]) { play.rect(sx, sy, sw, 3, shade(C.asphalt, 0.7)); play.rect(sx, sy, sw, 1, shade(C.curb, 0.9)); } // fallen slabs
     for (let x = px0 + 4; x < px1 - 4; x += 3) if (hash2(x, 9) > 0.4) play.px(x, gy + 19, hex('#3a4a58'), 120); // canal water glints

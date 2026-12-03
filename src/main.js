@@ -5,7 +5,7 @@ import { createLayer, drawText, textWidth, hex } from './engine/painter.js';
 import { ROOMS } from './game/rooms/index.js';
 import { createPlayer, updatePlayer, drawPlayer, reachable } from './game/player.js';
 import { createEnemy, resetEnemy, updateEnemy, drawEnemy, enemyLights, hearNoise } from './game/enemies.js';
-import { lightLevel, overlapsSolid } from './game/world.js';
+import { lightLevel, overlapsSolid, lineOfSight } from './game/world.js';
 import { createAudio } from './game/audio.js';
 import { T } from './game/tuning.js';
 import { updateDoors } from './game/blockout.js';
@@ -89,7 +89,7 @@ function respawn() {
   const keep = p.abilities;
   Object.assign(p, createPlayer(cp.x, cp.y));
   p.abilities = keep;
-  if (!game.diedOnly) game.coins = game.coinsAtCheckpoint; // a fall or a zap keeps your loot; a guard takes it back
+  // loot is never taken back: a fall, a zap or a catch only costs position (stealth is a light layer)
   game.diedOnly = false;
   for (const e of game.enemies) { resetEnemy(e); e.loot = e.lootAtCheckpoint ?? e.loot0; }
   snapCamera();
@@ -115,7 +115,7 @@ function allLights() {
   }
   for (const e of game.enemies) out.push(...enemyLights(e, game.time));
   // a faint warm rim light that follows Kit so the player never loses them in shadow (not counted by guards' eyes)
-  if (game.player && game.state !== 'title') out.push({ x: game.player.x, y: game.player.y - 9, radius: 20, r: 0.5, g: 0.42, b: 0.5, haze: 0.2, shadow: false, flash: true });
+  if (game.player && game.state !== 'title') out.push({ x: game.player.x, y: game.player.y - 9, radius: 20, r: 0.45, g: 0.42, b: 0.38, haze: 0.2, shadow: false, flash: true });
   if (game.room.hooks && game.room.hooks.lights) out.push(...game.room.hooks.lights(api));
   return out;
 }
@@ -260,7 +260,7 @@ function computePrompts(p, room) {
   const out = [];
   if (game.state !== 'play' || p.caught) return out;
   const teach = (id) => (game.used[id] || 0) < 3;
-  if (p.abilities.dash && teach('steal') && game.enemies.some((e) => e.loot > 0 && !(e.dazed > 0) && e.state !== 'chase' && Math.abs(e.x - p.x) < 60 && Math.abs(e.y - p.y) < 14))
+  if (p.abilities.dash && teach('steal') && game.enemies.some((e) => e.loot > 0 && !(e.dazed > 0) && e.state !== 'chase' && Math.abs(e.x - p.x) < 60 && Math.abs(e.y - p.y) < 14 && lineOfSight(room, p.x, p.y - 7, e.x, e.y - 7)))
     out.push({ id: 'steal', x: p.x, y: p.y - 24, keys: ['SHIFT'], text: 'DASH THROUGH TO SWIPE' });
   if (p.abilities.walljump && !p.grounded && (p.wallDir || p.wallCoyote > 0) && teach('walljump'))
     out.push({ id: 'walljump', x: p.x, y: p.y - 24, keys: ['SPACE'], text: 'WALL JUMP' });
@@ -347,8 +347,8 @@ function drawHud() {
     const s = 'A RAINY NIGHT. A TINY THIEF. THE TRIAD\'S POCKETS.';
     drawText(hud, s, Math.floor((W - textWidth(s)) / 2), 40, DIM);
     drawControls('CONTROLS', 56);
-    const c = 'CLICK TO START';
-    if (Math.floor(game.time * 1.6) % 2 === 0) drawText(hud, c, Math.floor((W - textWidth(c)) / 2), 240, WHITE);
+    const c = 'CLICK OR PRESS SPACE TO START', k = 0.65 + 0.35 * Math.sin(game.time * 3);
+    drawText(hud, c, Math.floor((W - textWidth(c)) / 2), 240, WHITE.map((v) => Math.round(v * k)));
     drawCrosshair(null);
     return;
   }
