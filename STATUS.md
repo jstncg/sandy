@@ -164,3 +164,9 @@ only) passes.
   SLOW TIME key boxes are floor 1-2 only now (they sat on Kit in later fights).
   Open: 4-6 can be walked past (exit before the fight); a white diagonal line in 4-8 and a noise column in 4-7 read
   as hazards.
+- Loop 9 (~09:55-10:30Z): fun check of the opening, 1-1 to 2-2 (7 min, ~147k tokens, 0 deaths; "beautiful, moody
+  neon rain alley"). Worst find: in 1-3 the two thugs are on a roof the camera never shows and the gate felt like a
+  wall. Now pressing on a shut gate says "N LEFT. FIND THEM" and puts an edge arrow on every enemy off screen for
+  2.5 s. The meter is labelled SLOW (it read as a TIME countdown). Open: 1-6's last thug on the roof slab was not
+  reachable for the tester (route via the awnings needs a check); the GOM MARKET title is dark on dark; floor 1
+  gunmen rarely shoot.

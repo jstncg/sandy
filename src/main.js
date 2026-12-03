@@ -412,12 +412,26 @@ function drawLastEnemy(cam) {
   const zs = game.zone;
   if (game.state !== 'play' || !zs || zs.cleared) return;
   const list = counted(game.enemies, zs.id), live = list.filter((e) => !e.dead);
-  if (list.length < 2 || live.length !== 1) return;
-  const e = live[0], red = [255, 80, 90], a = Math.round(170 + 85 * Math.sin(game.time * 6));
+  // Kit pressing on a shut gate: "N LEFT" and an arrow to every enemy he can't see (fun check: two gunmen on a roof the
+  // camera never showed, and the gate just felt like a wall)
+  const g = zs.def.gate;
+  if (g && live.length) {
+    const r = gateRect(g), p = game.player;
+    if (p.x + 8 >= r.x0 && p.x - 8 <= r.x1 && p.y >= r.y0 - 4 && p.y - 14 <= r.y1 + 4) {
+      if (!(game.gateHintT > 0) && msgIdle()) say(live.length + (live.length === 1 ? ' LEFT' : ' LEFT. FIND THEM'), 1.6);
+      game.gateHintT = 2.5;
+    }
+  }
+  const arrows = game.gateHintT > 0 || (list.length >= 2 && live.length === 1);
+  if (!arrows) return;
+  for (const e of live) drawEnemyMarker(e, cam, live.length === 1);
+}
+function drawEnemyMarker(e, cam, chevron) {
+  const red = [255, 80, 90], a = Math.round(170 + 85 * Math.sin(game.time * 6));
   let x = Math.round(e.x - cam.x), y = Math.round(e.y - e.h - 8 - cam.y) + Math.round(Math.sin(game.time * 5) * 2);
   const off = x < 6 || x > W - 6 || y < 30 || y > H - 6;
   x = clamp(x, 8, W - 8); y = clamp(y, 30, H - 10);
-  if (!off) { for (let r = 0; r < 4; r++) for (let i = -(3 - r); i <= 3 - r; i++) hud.px(x + i, y + r, red, a); return; } // a down chevron over his head
+  if (!off) { if (chevron) for (let r = 0; r < 4; r++) for (let i = -(3 - r); i <= 3 - r; i++) hud.px(x + i, y + r, red, a); return; } // a down chevron over his head
   const ang = Math.atan2(e.y - e.h / 2 - cam.y - y, e.x - cam.x - x), ux = Math.cos(ang), uy = Math.sin(ang);
   for (let k = 0; k < 7; k++) for (let w = -(6 - k) >> 1; w <= (6 - k) >> 1; w++) hud.px(Math.round(x + ux * k - uy * w), Math.round(y + uy * k + ux * w), red, a); // an arrow at the screen edge pointing at him
 }
@@ -1001,6 +1015,7 @@ function updateParticles(rdt) {
   game.shake = Math.max(0, game.shake - rdt * 18);
   game.hitFlash = Math.max(0, game.hitFlash - rdt * 20);
   if (game.deathMark && game.state !== 'rewind') game.deathMark.t -= rdt;
+  if (game.gateHintT > 0) game.gateHintT -= rdt;
   if (game.spawnPulse > 0) game.spawnPulse -= rdt;
   if (game.hitRay && (game.hitRay.t -= rdt) <= 0) game.hitRay = null;
   for (const r of game.rings) r.t -= rdt; game.rings = game.rings.filter((r) => r.t > 0);
@@ -1093,7 +1108,7 @@ function drawPrompt(q) {
 // Time-slow meter, top left: a row of cells that drain while time is slow and refill after.
 function drawMeter() {
   const sl = game.slow, n = 12, x0 = 8, y0 = game.floor ? 16 : 28;
-  drawText(hud, sl.on ? 'SLOW' : 'TIME', x0, y0 - 8, sl.on ? [120, 255, 140] : DIM);
+  drawText(hud, 'SLOW', x0, y0 - 8, sl.on ? [120, 255, 140] : DIM); // the slow-time meter (was labelled TIME, read as a countdown)
   const lit = sl.meter * n;
   for (let i = 0; i < n; i++) {
     const full = i + 1 <= lit, part = !full && i < lit;
