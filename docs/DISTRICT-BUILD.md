@@ -7,7 +7,7 @@ district. Integrator: the "Build a rainy neon stealth Metroidvania" thread, whic
 A movement-first parkour Metroidvania with really fun movement and a VERY VAST, GRAND world with rich landscapes.
 Gold standard: xikhar's browser Metroidvania (tall rooms, layered fog, stacked walkways, crane rigs, swings, area
 title cards). He loved the current moody low-key look and the dense pixel detail of the market detail pass: keep
-that look, at least that detail, everywhere. Nothing copies any existing game's characters, levels or art.
+that look, at least that detail, everywhere.
 
 ## Read first (in order)
 1. `docs/WORLD.md` (your district's section and the builder notes), `docs/MOVEMENT.md`, `docs/look-research.md`.

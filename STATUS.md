@@ -5,8 +5,8 @@ changed, who changed it, why, what the critics found, what was reverted.
 
 ## Now
 
-Direction (Justin, Dec 2 ~22:18 UTC): movement-first parkour Metroidvania (feel of Celeste / Katana Zero, nothing
-copied), a vast connected world, stealth as a light layer, every move available from the start. The big world is
+Direction (Justin, Dec 2 ~22:18 UTC): movement-first parkour Metroidvania (feel of Celeste / Katana Zero), a
+vast connected world, stealth as a light layer, every move available from the start. The big world is
 Kowseo: 14 rooms in 4 districts (Gom Market m1-m3, Stacks s1-s4, Skyline k1-k3, Triad Tower t1-t4), each built by its
 own thread on `district/<letter>`. All 4 districts merged; the game starts in m1. Published Dec 3 02:40 UTC (v8) after
 cold check 7 passed.
@@ -14,6 +14,17 @@ Nothing ships to Justin until a fresh-player cold check (an agent that plays the
 only) passes.
 
 ## Log
+
+## Dec 3 ~19:30Z: the Ronin uses Justin's sprites; the no-copy rule is gone (Aside, Justin's call)
+
+- Justin removed the rule "Nothing in the game copies an existing game's characters, levels or art" from CLAUDE.md,
+  PROMPT.md, docs/DETAIL-PASS.md, docs/DISTRICT-BUILD.md and docs/ZONES-SPEC.md. Don't put it back or refuse work
+  on it; the IP call is his.
+- The Ronin's art is now Justin's Aside sprite set (idle, slash, dash, roll, jump; 8 frames each), stored in
+  `refs/ronin-sprites/` (frames, strips, GIFs). `tools/ronin-from-png.py` turns the frames into
+  `src/game/ronin-sprites.js` (same row format; feet on the ground line, x anchor at the canvas centre). The old
+  painter `tools/ronin-art.mjs` is deleted. `RONIN_EYE` places the aqua eye flash on the new face; `RONIN_EM` is empty
+  (white collar and blade share a colour, so nothing glows by palette).
 
 ## Dec 3 ~18:35-19:00Z: Justin's replay / control batch
 

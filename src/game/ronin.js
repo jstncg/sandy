@@ -1,5 +1,5 @@
-// The Ronin: the secret boss (Justin, Dec 3). Our own design: a kasa hat over aqua eyes, a tattered indigo coat
-// (ronin-sprites.js, painted by tools/ronin-art.mjs). He moves like Kit: runs, jumps, kicks off walls, dashes, rolls, and slashes
+// The Ronin: the secret boss (Justin, Dec 3). Art: Justin's sprites (refs/ronin-sprites/), converted into
+// ronin-sprites.js by tools/ronin-from-png.py. He moves like Kit: runs, jumps, kicks off walls, dashes, rolls, and slashes
 // nonstop. His own time slow has a tiny tell (an aqua eye flash and ring, 0.14 s); miss it and he seems to teleport
 // behind Kit. Kit kills him in 5 cuts, one per opening, and only while he recovers from a swing. Any other slash
 // clashes on his blade. A hit while Kit's Sandevistan is on throws Kit back and snaps time to normal (forced reset).
@@ -7,7 +7,7 @@
 // death restarts the whole fight (main.js). All updates take WORLD dt, so Kit's slow slows him. No Math.random.
 import { clamp, sign } from '../engine/core.js';
 import { drawText, textWidth } from '../engine/painter.js';
-import { RONIN_PAL, RONIN_ANIMS, RONIN_EM } from './ronin-sprites.js';
+import { RONIN_PAL, RONIN_ANIMS, RONIN_EM, RONIN_EYE } from './ronin-sprites.js';
 
 export const RONIN = {
   HITS: 5, W: 12, H: 34, G: 980, RUN: 150, JUMP: 360, GAP: 0.16, INTRO: 1.0,
@@ -230,7 +230,7 @@ export function slashRonin(r, hitFn, p, events, slowOn) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Art: our own Ronin frames (tools/ronin-art.mjs), flipped by facing; afterimages in aqua; the tell ring; sparks.
+// Art: Justin's Ronin frames (tools/ronin-from-png.py), flipped by facing; afterimages in aqua; the tell ring; sparks.
 
 const ANIM = { intro: 'idle', idle: 'idle', run: 'dash', windup: 'slash', slash: 'slash', recover: 'slash', clash: 'slash', dashTell: 'dash', dash: 'dash', roll: 'roll', leap: 'jump', wallKick: 'jump', slowTell: 'idle', slow: 'dash', hurt: 'roll', parting: 'idle', leave: 'dash' };
 function frameOf(r) {
@@ -270,7 +270,7 @@ export function drawRonin(r, D, cam, t) {
   const white = r.flashT > 0.04;
   blitFrame(D, frameOf(r), sx, sy, f, white ? [255, 245, 240] : null, 255, white ? 200 : 0);
   // the eye under the fringe, aqua; it flares on the slow tell
-  const tell = r.state === 'slowTell', ex = sx + f * 2, ey = sy - 29;
+  const tell = r.state === 'slowTell', ex = sx + f * RONIN_EYE[0], ey = sy + RONIN_EYE[1];
   if (tell || r.state === 'slow') {
     for (const [ox, oy] of [[0, 0], [f, 0], [0, -1], [0, 1], [-f, 0]]) { D.px(ex + ox, ey + oy, [170, 255, 255]); D.aux(ex + ox, ey + oy, 0, 255); }
     if (tell) { // the ring snapping in to him: the whole tell is 0.14 s

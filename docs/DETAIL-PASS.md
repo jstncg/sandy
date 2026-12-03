@@ -6,7 +6,7 @@ terms of the pixel art", especially backgrounds and props, using the original po
 ## Keep
 - The lighting, palette, mood, value range, the 480x270 internal resolution, every gameplay tile, every light
   position and enemy/pickup/exit position. Gameplay tests must still pass unchanged (see below).
-- Art is drawn by code into painter layers. No image files in the game. Nothing copies an existing game.
+- Art is drawn by code into painter layers. No image files in the game.
 
 ## The detail bar
 - `/mnt/project-files/another-game/refs/detail/eddietree-frames.jpg` (if it isn't in your container, the repo's

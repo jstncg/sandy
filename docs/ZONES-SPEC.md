@@ -125,7 +125,7 @@ drawBoss(b, dyn, cam, t); bossLights(b) -> lights[]; drawBossBar(b, hud)
 ## 6. Rules for every builder
 
 - Work only in the files you own. If you need a change elsewhere, write it in your hand-back, don't make it.
-- No runtime libraries. Plain ES modules. Nothing copies Katana Zero's characters, art or levels.
+- No runtime libraries. Plain ES modules.
 - Commit on your worktree branch with clear messages, ending with:
   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` and
   `Claude-Session: https://claude.ai/code/session_01TpgywK5snuYEcE946MHFT4`. Don't push.
