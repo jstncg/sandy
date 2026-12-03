@@ -863,6 +863,11 @@ function update(dt) {
     if (ev.type === 'bossDead' && game.floor) { game.hitstop = 0.2; game.shake = 7; game.flash = 0.5; game.flashCol = [1, 0.9, 0.8]; say('THE COLLECTOR IS DOWN', 3); game.bossEndT = 2.6; }
     if (ev.type === 'spawn' && game.zone) for (const d of ev.defs || []) { const e = createEnemy({ ...d }); e.zone = game.zone.id; e.spawned = true; game.enemies.push(e); }
     if (ev.type === 'spark') sparks(ev.x, ev.y, 5, [255, 200, 120]);
+    if (ev.type === 'spark' && ev.item) { // a thrown item that hit a wall shatters where you can see it (fresh player: "it just vanished")
+      sparks(ev.x, ev.y, 10, ev.item === 'knife' ? [220, 230, 240] : [150, 230, 190]);
+      game.rings.push({ x: ev.x, y: ev.y, t: 0.18 });
+      game.popups.push({ x: ev.x, y: ev.y - 8, s: 'SMASH', t: 0.5, c: [190, 200, 210] });
+    }
     if (ev.type === 'enemyDown' && game.floor && game.combo) scoreKill(ev, p);
     if (ev.type === 'enemyDown') {
       game.kills++; game.used.kill = (game.used.kill || 0) + 1;
@@ -923,7 +928,7 @@ function computePrompts(p, room) {
   const teach = (id) => (game.used[id] || 0) < 3;
   const near = game.enemies.some((e) => !e.dead && Math.abs(e.x - p.x) < 120 && Math.abs(e.y - p.y) < 40);
   if (near && teach('kill')) out.push({ id: 'slash', x: p.x, y: p.y - 24, keys: ['CLICK'], text: 'SLASH' });
-  else if (near && (game.used.kill || 0) >= 1 && teach('slow') && game.slow.meter > 0.5) out.push({ id: 'slow', x: p.x, y: p.y - 24, keys: ['SHIFT'], text: 'HOLD: SLOW TIME' });
+  else if (near && (game.used.kill || 0) >= 1 && teach('slow') && !game.slow.on && game.slow.meter > 0.5) out.push({ id: 'slow', x: p.x, y: p.y - 24, keys: ['SHIFT'], text: 'HOLD: SLOW TIME' });
   if (p.held && teach('throw')) out.push({ id: 'throw', x: p.x, y: p.y - 24, keys: ['R-CLICK'], text: 'THROW' });
   else if (!p.held && teach('throw') && game.items.some((it) => Math.hypot(it.x - p.x, it.y - p.y + 4) < 22)) out.push({ id: 'pickup', x: p.x, y: p.y - 24, keys: ['R-CLICK'], text: 'PICK UP' });
   if (p.abilities.walljump && !p.grounded && p.wallDir && teach('walljump'))

@@ -138,3 +138,9 @@ only) passes.
      guard, and the door never opened (4-3's lesson). Props now resolve first; a door that bursts spends the slash.
   zone-smoke now also fails a zone if idle Kit dies within 2 s of spawning (all 32 pass). The old free-roam hint no
   longer covers zone prompts on floors.
+- Loop 5 (~07:40-08:10Z): fun check of floor 3 in step mode (8 min, ~138k tokens, reached 3-5, 4 deaths). Worst find:
+  the 3-5 live cable was a 1 px grey line that read as rain and vanished in slow time (3 deaths). Live cables are
+  now a 3 px yellow-orange core that hums, throws sparks and a warm light, and keeps its colour in slow time. The
+  3-4 breaker glows brighter and has a bobbing red chevron. A thrown item that hits a wall shatters visibly
+  ("SMASH", shards, ring). The SHIFT prompt no longer shows while time is already slowed. All suites pass.
+  Not done: the 3-4 camera doesn't follow Kit up off the pillar; 3-2 brute felt like a non-event to the tester.
