@@ -151,7 +151,7 @@ export const FLOOR = {
       enemies: [
         { kind: 'thug', x: 696, y: 256, face: 1, patrol: [672, 744], turnEvery: 0 },
         { kind: 'gunman', x: 760, y: 160, face: 1, patrol: null, turnEvery: 3 },
-        { kind: 'gunman', x: 904, y: 160, face: -1, patrol: null, turnEvery: 0 },
+        { kind: 'gunman', x: 904, y: 160, face: 1, patrol: null, turnEvery: 0 },
         { kind: 'brute', x: 840, y: 256, face: -1, patrol: null, turnEvery: 0 },
         { kind: 'parry', x: 992, y: 256, face: -1, patrol: null, turnEvery: 0, wave: 2 },
         { kind: 'thug', x: 1016, y: 256, face: -1, patrol: null, turnEvery: 0, wave: 2 },

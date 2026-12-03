@@ -169,7 +169,9 @@ function resetZone(mode) {
   const zs = game.zone, z = zs.def, room = game.room, p = game.player;
   // this zone's enemies (and anything the boss spawned) are re-created from the defs; earlier zones' bodies stay
   game.enemies = game.enemies.filter((e) => e.zone !== z.id);
-  for (const d of z.enemies || []) { const e = createEnemy({ ...d }); e.zone = z.id; game.enemies.push(e); }
+  // wave > 1 enemies wait until the earlier wave is down (the alarm set piece); they burst in then
+  zs.pending = (z.enemies || []).filter((d) => (d.wave || 1) > 1);
+  for (const d of z.enemies || []) { if ((d.wave || 1) > 1) continue; const e = createEnemy({ ...d }); e.zone = z.id; game.enemies.push(e); }
   game.items = (z.items || []).map((it) => ({ ...it }));
   game.bullets = [];
   if (mode === 'restart') bloodDrop(blood); else bloodKeep(blood); // a failed try's blood goes; a new zone keeps the old
@@ -195,6 +197,11 @@ function checkClear(silent) {
   const zs = game.zone;
   if (!zs || zs.cleared) return;
   if (aliveCount(game.enemies, zs.id) > 0 || (game.boss && !game.boss.dead)) return;
+  if (zs.pending && zs.pending.length) { // next wave: alarm flash, they come in already hunting
+    for (const d of zs.pending) { const e = createEnemy({ ...d }); e.zone = zs.id; e.state = 'notice'; e.timer = 0.6; game.enemies.push(e); }
+    zs.pending = []; game.flash = Math.max(game.flash, 0.35); game.flashCol = [1, 0.15, 0.2]; say('ALARM', 1.2); game.shake = Math.max(game.shake, 3);
+    return;
+  }
   zs.cleared = true; bloodKeep(blood);
   if (zs.gateSaved) { openGate(game.room, zs.gateSaved); zs.gateSaved = null; zs.openT = 0.4; }
   if (silent) return;
@@ -346,8 +353,9 @@ function drawGuides(cam) {
 
 function allLights() {
   const out = [];
+  const dark = game.zone && game.zone.def.dark && !(game.zone.cleared); // power-cut set piece: only neon and enemies light the zone
   for (const l of game.room.lights) {
-    let k = 1;
+    let k = dark ? (l.neon || (l.r > 0.9 && l.b > 0.7) ? 0.6 : 0.06) : 1;
     if (l.flicker) { const n = Math.sin(game.time * 31 + l.x) * Math.sin(game.time * 7.3 + l.y); if (n > 1 - l.flicker * 6) k = 0.25; }
     out.push({ ...l, r: l.r * k, g: l.g * k, b: l.b * k });
   }
@@ -359,7 +367,7 @@ function allLights() {
     if (game.props) out.push(...propLights(game.props, game.cam));
     if (game.boss) out.push(...bossLights(game.boss));
   }
-  out.push(...guideLights(MAX_LIGHTS - 1 - out.length));
+  if (!dark) out.push(...guideLights(MAX_LIGHTS - 1 - out.length));
   // a faint warm rim light that follows Kit so the player never loses them in shadow (not counted by guards' eyes)
   if (game.player && game.state !== 'title') out.push({ x: game.player.x, y: game.player.y - 12, radius: 30, r: 0.7, g: 0.66, b: 0.6, haze: 0.25, shadow: false, flash: true });
   if (game.room.hooks && game.room.hooks.lights) out.push(...game.room.hooks.lights(api));

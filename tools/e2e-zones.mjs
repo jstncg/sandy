@@ -35,7 +35,7 @@ const HELPERS = () => {
 async function open(q) {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(base + '?play&test' + (q ? '&' + q : ''));
+  await page.goto(base + '?play&test&testfloors' + (q ? '&' + q : ''));
   await page.waitForFunction(() => window.__step && window.__game && window.__game.room && window.__game.zone);
   await page.evaluate(HELPERS);
   return { page, errors, ev: (fn, a) => page.evaluate(fn, a) };
