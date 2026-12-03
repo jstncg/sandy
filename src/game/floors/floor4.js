@@ -59,7 +59,7 @@ export const FLOOR = {
         { kind: 'gunman', x: 708, y: 448, face: -1, patrol: null, turnEvery: 0 },
       ],
       items: [],
-      props: [
+      props: [{ kind: 'sign', x: 460, y: 432, w: 26, h: 12 }, 
         { kind: 'door', tx: 40, ty: 57, th: 4, face: 1 },
         { kind: 'door', tx: 70, ty: 57, th: 4, face: 1 },
       ],
@@ -83,7 +83,7 @@ export const FLOOR = {
         { kind: 'turret', id: 'tu44', x: 360, y: 216, face: -1 },
       ],
       items: [],
-      props: [
+      props: [{ kind: 'sign', x: 508, y: 292, w: 26, h: 12 },
         { kind: 'breaker', x: 600, y: 344, links: ['tu44'] },
       ],
     },

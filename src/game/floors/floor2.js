@@ -77,7 +77,8 @@ export const FLOOR = {
       gate: { tx: 1, ty: 71, tw: 50, th: 1 },
       next: { x0: 8, y0: 528, x1: 408, y1: 560 },
       enemies: [T(400, 1056, 1), T(560, 1056, -1), T(330, 920, -1), G(200, 880, 1), G(470, 976, 1)],
-      items: [], props: [],
+      items: [], props: [{ kind: 'sign', x: 388, y: 1000, w: 28, h: 12 }],
+      prompt: 'SLASH A SIGN DOWN ONTO THEM',
     },
     // 2-7 set piece (template D at full height): the open canyon climb. Three gunmen on the wall steps and a ledge
     // fire across while Kit wall-climbs; one thug waits at the top step. Slow time on each exposed jump; the lantern

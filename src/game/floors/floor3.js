@@ -52,7 +52,7 @@ export const FLOOR = {
         { kind: 'gunman', x: 864, y: 240, face: 1, patrol: null, turnEvery: 0 },
       ],
       items: [{ kind: 'bottle', x: 1036, y: 328 }],
-      props: [],
+      props: [{ kind: 'sign', x: 850, y: 178, w: 30, h: 12 }],
     },
     // 3-4 breaker box (template C, hazard with a switch): a live wire runs along the near edge of the block where Kit
     // lands from the pillar; three thugs beyond it. Solution: show yourself on the pillar so they charge into the
@@ -109,7 +109,7 @@ export const FLOOR = {
         { kind: 'shotgunner', x: 768, y: 160, face: -1, patrol: null, turnEvery: 0 },
       ],
       items: [],
-      props: [],
+      props: [{ kind: 'sign', x: 756, y: 100, w: 26, h: 12 }],
       prompt: 'PELLETS DONT DEFLECT. ROLL',
     },
     // 3-7 set piece, power cut (dark: the engine dims room lights, only neon reads): Kit restarts on the end of the
