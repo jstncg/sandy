@@ -65,7 +65,7 @@ export const FLOOR = {
       id: '2-5', room: 's1',
       box: { x0: 296, y0: 0, x1: 696, y1: 544 },
       entry: { x: 650, y: 64 },
-      next: { x0: 320, y0: -32, x1: 384, y1: 6 },
+      next: { x0: 320, y0: -32, x1: 384, y1: 26 }, // reach into the gap from the clothesline (y1 6 needed a full 42 px jump)
       enemies: [], items: [], props: [],
       prompt: 'CROSS THE ROOFS, THEN JUMP UP AND OUT', // breather: say where to go (fun check got lost)
     },

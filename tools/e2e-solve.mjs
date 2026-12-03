@@ -9,7 +9,7 @@ const out = path.resolve(process.argv[2] || 'test-results/solve'); fs.mkdirSync(
 const server = http.createServer((req, res) => { const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(p)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(p).pipe(res); }).listen(0);
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-let fails = 0, checks = 0; const MIN_CHECKS = 22;
+let fails = 0, checks = 0; const MIN_CHECKS = 23;
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 const HELPERS = () => {
   window.__key = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code }));
@@ -195,6 +195,16 @@ async function open(zone) {
     return { n: wave.length, xs: wave.map((e) => Math.round(e.x)), states: wave.map((e) => e.state), open: g.props.list.some((q) => q.kind === 'door' && q.open) };
   });
   check('4-8: the alarm pair burst through the vault door within 5.5 s and keep hunting', r.n === 2 && r.open && r.xs.every((x) => x < 960) && r.states.every((s) => s === 'fight'), r);
+  await page.close();
+}
+{ // 2-5: from the clothesline a plain jump up into the roof gap hands over to 2-6 (fun check: never left the zone)
+  const { page, ev } = await open('2-5');
+  const r = await ev(() => {
+    const g = __game, p = g.player; __step(5); p.x = 352; p.y = 48; p.vy = 0; __step(30);
+    const stood = Math.round(p.y), still = g.zone.id; __key('KeyW', true); let f = 0; while (f++ < 50 && g.zone.id === '2-5') __step(1); __key('KeyW', false);
+    return { stood, still, zone: g.zone.id, frames: f };
+  });
+  check('2-5: one jump from the clothesline leaves through the roof gap', r.still === '2-5' && r.zone === '2-6' && r.stood === 48, r);
   await page.close();
 }
 { // 3-7: falling into the electric pit below the walkway ends the try (restart on the jib) instead of bouncing forever

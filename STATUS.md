@@ -234,3 +234,16 @@ only) passes.
   tops would catch this whole class (art and physics out of step).
 - 4-8 balcony left as is: it is a one-way ledge 96 px up, meant to be handled by deflects or the lantern; the tester
   read it as reachable. Needs a design call (add a step, or make it read as out of reach).
+
+## Loop 19 (Dec 3, floor 2 re-check)
+- Fresh player: 0 deaths through 2-1..2-6; best moment a jump-slash through two stacked enemies (3X, AIR +50).
+- Bug found: the 2-5 exit was unreachable. The exit rect ended at y 6 but the roof tiles above the gap are solid, so
+  Kit's head stopped at y 8. Rect now ends at y 26; new e2e-solve bot jumps from the clothesline and leaves (23 checks).
+- A breather (no gate) has no fail state, so a long fall lost whole zones silently. Now landing 48 px below a
+  breather's box puts Kit back at its entry with BACK UP. TRY THAT AGAIN.
+- Slow time: Kit gets a full 1 px ink outline while the green grade is up (he was "nearly invisible").
+- Left open: 2-6 after clear and the right half of 2-7 are too dark to find the climb (needs rim light on climbable
+  edges); 2-2 background shutters read as platforms.
+- One-level-up check worth building: for every zone, a BFS from the entry that must reach the next rect with Kit's
+  real jump height and body box (check-floors seals gates but never proved the exit is reachable; this bug would
+  have failed it).

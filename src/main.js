@@ -968,6 +968,12 @@ function update(dt) {
   if (game.floor && game.zone && game.state === 'play' && !p.caught && !game.ended) {
     checkClear(false);
     if (game.zone.cleared && game.zone.def.next && inRect(p, game.zone.def.next)) nextZone();
+    // a breather (no gate) has no fail state, so a long fall out of its box silently cost the player whole zones
+    // (fun check 2-5: "fell all the way back to the 2-1 street"). Land well below the box: back to its entry.
+    const zd = game.zone.def;
+    if (zd && !zd.gate && zd.box && zd.entry && p.grounded && p.y > zd.box.y1 + 48) {
+      p.x = zd.entry.x; p.y = zd.entry.y; p.vx = 0; p.vy = 0; snapCamera(); game.spawnPulse = 1.4; say('BACK UP. TRY THAT AGAIN', 1.6);
+    }
   }
   game.prompts = computePrompts(p, room);
   updateParticles(dt);
@@ -1283,12 +1289,12 @@ function drawKit(cam) {
   const rec = { px: (x, y, c, a = 255) => { x |= 0; y |= 0; if (a >= 160 && Math.abs(x - rx) <= 14 && y >= ry - 32 && y <= ry + 3) kitMask.add(y * 4096 + x); },
     aux() {}, set() {}, getA: (x, y) => (kitMask.has((y | 0) * 4096 + (x | 0)) ? 255 : 0), rect() {}, line() {} };
   drawPlayer(rec, p, sx, sy, game.time);
-  const ink = [8, 6, 14];
+  const ink = [8, 6, 14], slowInk = game.slow.vis > 0.3; // in the green of slow time he gets a full outline (fun check: 'nearly invisible')
   for (const k of kitMask) {
     const x = k % 4096, y = (k - x) / 4096;
     for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const nx = x + ox, ny = y + oy;
-      if (!kitMask.has(ny * 4096 + nx) && dyn.getA(nx, ny) > 0) { dyn.set(nx, ny, ink, 255); for (let ch = 0; ch < 4; ch++) dyn.aux(nx, ny, ch, 0); }
+      if (!kitMask.has(ny * 4096 + nx) && (slowInk || dyn.getA(nx, ny) > 0)) { dyn.set(nx, ny, ink, 255); for (let ch = 0; ch < 4; ch++) dyn.aux(nx, ny, ch, 0); }
     }
     for (let ch = 0; ch < 4; ch++) dyn.aux(x, y, ch, 0); // an enemy's glow or keep-hue under Kit must not tint him
   }
