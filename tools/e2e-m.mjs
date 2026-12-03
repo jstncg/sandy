@@ -76,13 +76,14 @@ async function swipePast(S, ex, dir = 1) {
   await S.tap('ShiftLeft', 3); await S.step(10);
 }
 // Wall-jump up a shaft like a player: drift into the wall, a beat of slide, jump (kicks off), switch direction.
-async function wallClimb(S, dir, done, hops = 24, exitDir = 0) {
+async function wallClimb(S, dir, done, hops = 24, exitDir = 0, watch = null) {
   await S.down(dir > 0 ? 'ArrowRight' : 'ArrowLeft'); await S.down('Space'); await S.step(12); await S.up('Space');
   await S.up(dir > 0 ? 'ArrowRight' : 'ArrowLeft');
   for (let k = 0; k < hops; k++) {
     const key = dir > 0 ? 'ArrowRight' : 'ArrowLeft';
     await S.down(key);
     await S.until((p) => p.wall === dir || done(p) || p.gr, 60);
+    if (watch) await watch();
     await S.step(3);
     await S.down('Space'); await S.step(10); await S.up('Space');
     await S.up(key);
@@ -99,26 +100,62 @@ async function wallClimb(S, dir, done, hops = 24, exitDir = 0) {
   }
   return false;
 }
+// Hook a ring like a player: walk to the lip, press F (aims at the ring Kit faces), hold the way across to pump the
+// swing, and let go with Space once past the far edge; keep running until Kit lands.
+async function hookAcross(S, lipX, landX) {
+  await S.down('ArrowRight'); await S.until((p) => p.x >= lipX - 4); await S.up('ArrowRight');
+  await S.react();
+  await S.tap('KeyF', 2);
+  await S.down('ArrowRight');
+  await S.until((p) => p.x >= landX - 40 && p.vx > 0, 240);
+  await S.tap('Space', 3);
+  await S.until((p) => p.gr, 200);
+  await S.up('ArrowRight');
+  await S.react();
+}
 const inRoom = (id) => (p) => p.room === id && p.state === 'play';
 
 // ---------- m1 Gom Market Gate ----------
-await scenario('m1: start -> east street -> m2 (crates, swipe a guard, live-wire gap, swipe, gate)', 'room=m1', async (S) => {
+await scenario('m1: start -> chimney wall jump -> swipe -> pit (plain jump) -> hook gap -> swipe -> m2', 'room=m1', async (S) => {
   await S.react();
+  // the first wall jump: a 3-wide chimney between the tenement pier and the tall crate stack
+  const prompt = { seen: false };
+  const watch = async () => { if (!prompt.seen) prompt.seen = await S.page.evaluate(() => __game.prompts.some((q) => q.id === 'walljump')); };
+  await S.down('ArrowRight'); await S.until((p) => p.x >= 186);
+  await S.jump(); // into the crate face
+  await S.until((p) => p.wall === 1, 40); await watch(); await S.step(3);
+  await S.up('ArrowRight'); await S.down('Space'); await S.step(10); await S.up('Space'); // kick 1, off the crates
+  await S.down('ArrowLeft'); await S.until((p) => p.wall === -1, 40); await watch(); await S.step(3);
+  await S.up('ArrowLeft'); await S.down('Space'); await S.step(10); await S.up('Space'); // kick 2, off the pier
+  await S.down('ArrowRight'); await S.until((p) => p.x > 240 && p.gr, 120); // over the stack and down the far side
+  const onCrate = await S.p(); // past the stack
+  await swipePast(S, 336);
+  // the broken paving: a plain running jump (no dash)
   await S.down('ArrowRight');
-  await S.until((p) => p.x >= 172);
-  await S.jump(); // over the crate stack
-  await swipePast(S, 360);
-  await S.down('ArrowRight');
-  await S.until((p) => p.x >= 512 && p.gr);
-  await S.jump(); // the broken paving with live wires (8 wide)
-  await S.until((p) => p.gr && p.x > 600);
+  await S.until((p) => p.x >= 494 && p.gr);
+  await S.jump();
+  await S.until((p) => p.gr && p.x > 560);
+  const afterPit = await S.p();
+  // the collapsed street: hook the ring and swing over
+  await hookAcross(S, 600, 780);
+  const afterHook = await S.p();
   await swipePast(S, 1040);
   await S.down('ArrowRight');
-  const p = await S.until((q) => q.room !== 'm1', 900);
+  await S.until((q) => q.room !== 'm1', 900);
   await S.up('ArrowRight');
   await S.react();
   const q = await S.p();
-  return { pass: q.room === 'm2' && q.state === 'play' && q.deaths === 0, detail: { room: q.room, deaths: q.deaths, coins: q.coins } };
+  return { pass: q.room === 'm2' && q.state === 'play' && q.deaths === 0 && onCrate.x > 240 && prompt.seen && afterHook.x > 768,
+    detail: { room: q.room, deaths: q.deaths, coins: q.coins, overX: onCrate.x, wallPrompt: prompt.seen, pitDeaths: afterPit.deaths, hookX: afterHook.x } };
+});
+
+await scenario('m1: hook lesson from its checkpoint (ring in reach, swing, land past the gap)', 'room=m1&x=596', async (S) => {
+  await S.react();
+  await S.down('ArrowRight'); await S.until((p) => p.x >= 600); await S.up('ArrowRight');
+  const ring = await S.page.evaluate(() => ({ n: __game.room.grapplePoints.length, prompt: __game.prompts.some((q) => q.id === 'grapple') }));
+  await hookAcross(S, 600, 780);
+  const q = await S.p();
+  return { pass: ring.n >= 1 && ring.prompt && q.x > 768 && q.gr && q.deaths === 0, detail: { ...ring, x: q.x } };
 });
 
 await scenario('m1: light well wall-jump chain up to the arcade roofs', 'room=m1&x=820', async (S) => {
@@ -145,7 +182,7 @@ await scenario('m1: smash the drain grate (jump, dash down) -> m3', 'room=m1&x=1
 });
 
 // ---------- m2 Night Stalls ----------
-await scenario('m2: entry 1 -> over the stall awnings, swipe guards, ground-dash under the shutter -> s1', 'room=m2&entry=1', async (S) => {
+await scenario('m2: entry 1 -> over the stall awnings, swipe, hook over the sunken street, swipe, ground-dash under the shutter -> s1', 'room=m2&entry=1', async (S) => {
   await S.react();
   // up onto the first awning and run the awning tops over the lookout
   await S.down('ArrowRight'); await S.until((p) => p.x >= 52); await S.jump(20);
@@ -157,7 +194,10 @@ await scenario('m2: entry 1 -> over the stall awnings, swipe guards, ground-dash
   await S.until((p) => p.x >= 470 || (p.gr && p.y >= 380));
   await S.until((p) => p.gr && p.y >= 380, 300);
   await swipePast(S, 680);
-  await swipePast(S, 1400);
+  await S.up('ArrowRight');
+  await hookAcross(S, 1256, 1380); // the sunken street (1264-1360): swing from the ring
+  const hooked = await S.p();
+  await swipePast(S, 1476);
   await S.down('ArrowRight');
   await S.until((p) => p.x >= 1512);
   await S.tap('ShiftLeft', 3); // ground dash: duck under the half-closed shutter
@@ -165,7 +205,7 @@ await scenario('m2: entry 1 -> over the stall awnings, swipe guards, ground-dash
   await S.up('ArrowRight');
   await S.react();
   const q = await S.p();
-  return { pass: q.room === 's1' && q.state === 'play', detail: { room: q.room, deaths: q.deaths } };
+  return { pass: q.room === 's1' && q.state === 'play' && q.deaths === 0 && hooked.x > 1360, detail: { room: q.room, deaths: q.deaths, hookX: hooked.x } };
 });
 
 await scenario('m2: fish-shop shaft wall-jumps to the treasure on the roof', 'room=m2&x=1030', async (S) => {
@@ -181,7 +221,7 @@ await scenario('m2: fish-shop shaft wall-jumps to the treasure on the roof', 'ro
 });
 
 // ---------- m3 Gutter Run ----------
-await scenario('m3: entry 1 -> under 3 culverts, over 2 trenches, past the lookout -> exit shaft -> s1', 'room=m3&entry=1', async (S) => {
+await scenario('m3: entry 1 -> under 3 culverts, trench 1 (jump+dash), lookout, trench 2 (hook) -> exit shaft -> s1', 'room=m3&entry=1', async (S) => {
   await S.react();
   await S.until((p) => p.gr, 200);
   await S.down('ArrowRight');
@@ -193,8 +233,9 @@ await scenario('m3: entry 1 -> under 3 culverts, over 2 trenches, past the looko
   await S.down('ArrowRight');
   await S.until((p) => p.x >= 934); await S.tap('ShiftLeft', 3); // culvert 2 (960-1008)
   await S.until((p) => p.x >= 1020);
-  await S.until((p) => p.x >= 1092); await S.tap('ShiftLeft', 3); await S.step(3); await S.jump(16); // long jump out of a ground dash // trench 2 (1120-1224)
-  await S.until((p) => p.gr && p.x > 1224);
+  await S.up('ArrowRight');
+  await hookAcross(S, 1112, 1240); // trench 2 (1120-1224): swing from the ring
+  await S.down('ArrowRight');
   await S.until((p) => p.x >= 1350); await S.tap('ShiftLeft', 3); // culvert 3 (1376-1416)
   await S.until((p) => p.x >= 1430);
   await S.until((p) => p.x >= 1880, 600); await S.up('ArrowRight');

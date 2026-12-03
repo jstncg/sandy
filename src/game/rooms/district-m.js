@@ -245,6 +245,32 @@ function kickWall(L, x, y0, y1, side) { // side: +1 the face looks right (wall i
   }
 }
 
+// A hole torn in the street down to live wires (hazard tiles animate on top): ragged lip, dark throat, rebar, conduit.
+function brokenPit(L, x0, x1, gy, depth = 24, seed = 0) {
+  for (let y = gy; y < gy + depth; y++) for (let x = x0; x < x1; x++) L.px(x, y, shade(hex('#141218'), 1.1 - (y - gy) / depth * 0.6 + hash2(x, y) * 0.1));
+  for (let x = x0; x < x1; x += 2) L.rect(x, gy, 2, Math.floor(hash2(x, 7 + seed) * 5), shade(C.asphalt, 0.8));
+  for (let k = 0; k < Math.max(2, (x1 - x0) / 20); k++) { const rx = x0 + 3 + Math.floor(hash2(k, seed) * (x1 - x0 - 8)); L.line(rx, gy + 2 + (k % 4), rx + 2, gy + 9 + (k % 3), D.rebar); }
+  L.rect(x0, gy + depth - 3, x1 - x0, 2, shade(D.metalDark, 0.8));
+  // the lips are walkable: a lit wet edge on each side so the takeoff point reads
+  for (const ex of [x0 - 6, x1]) { L.rect(ex, gy, 6, 1, shade(C.curb, 1.7)); L.wet(ex, gy, 6, 1, 140); }
+}
+
+// The mount for a hook ring (the engine draws the cyan ring itself): a steel arm or a chain down to a small cast
+// hook block with a warm work lamp above it, so the ring sits in its own pool of light.
+function ringMount(L, x, y, topY, arm = null) {
+  if (arm) { // arm: [fromX, armY] a cantilever off a wall
+    const [ax, ay] = arm, a0 = Math.min(ax, x - 4), a1 = Math.max(ax, x + 4);
+    L.rect(a0, ay, a1 - a0, 2, shade(D.metal, 1.1)); L.rect(a0, ay + 2, a1 - a0, 1, shade(D.metalDark, 0.8));
+    for (let k = a0 + 4; k < a1 - 2; k += 8) L.line(k, ay + 2, k + 4, ay, shade(D.metalDark, 1.2));
+    L.line(ax, ay - 8, ax + (x < ax ? -10 : 10), ay, shade(D.metal, 0.9)); // brace
+    topY = ay + 2;
+  }
+  for (let yy = topY; yy < y - 14; yy++) if (yy % 3 !== 2) L.px(x, yy, shade(D.metal, 1.2)); // chain
+  L.rect(x - 3, y - 15, 7, 3, hex('#2a2c30')); L.rect(x - 3, y - 15, 7, 1, shade(D.metal, 1.4)); // hook block
+  L.rect(x - 1, y - 18, 3, 2, hex('#ffe2b0')); L.emit(x - 1, y - 18, 3, 2, 255); // lamp bulb on the block
+}
+const ringLight = (id, x, y) => ({ id, x, y: y - 16, radius: 120, r: 1.3, g: 1.15, b: 0.85, haze: 0.85 });
+
 // Neon light record (one place for the three district colours).
 const NEON = {
   magenta: { tube: C.magentaTube, glow: shade(C.magenta, 0.55), l: [1.5, 0.3, 1.05] },
@@ -414,7 +440,15 @@ function finish(room, layers, lights, A, extra = {}) {
 // m1 Gom Market Gate (180x45): the start. Street with a fire-escape zig-zag, broken paving with live wires, the
 // twin arcade blocks with a light well between them, the cracked drain grate, the way east to the stalls.
 
+// Keep a street guard's patrol inside [x0, x1] so he never stands at a pit lip where Kit has to take off.
+function trimPatrol(room, nearX, x0, x1) {
+  const e = room.enemies.reduce((a, q) => (Math.abs(q.x - nearX) < Math.abs((a ? a.x : 1e9) - nearX) ? q : a), null);
+  if (e && e.patrol) e.patrol = [Math.max(e.patrol[0], x0), Math.min(e.patrol[1], x1)];
+}
+
 function buildM1(room) {
+  trimPatrol(room, 340, 0, 420); // the first guard turns 90 px short of the broken paving
+  trimPatrol(room, 1044, 880, room.w); // the second guard stays clear of where the hook swing lands
   const { w, h } = room;
   const gy = 41 * TILE; // 328
   const play = createLayer(w, h), front = createLayer(w, h);
@@ -444,10 +478,10 @@ function buildM1(room) {
 
   // ---- screen 1: start. Brick tenement on the left with the fire-escape zig-zag, the magenta sign shop ----
   // west wall: building side (column 0 is solid)
-  // fire escapes on the tenement: one-way rows 21 (x14-22), 26 (x3-12), 31 (x14-22), 36 (x3-12)
-  fireEscape(play, 112, 184, 21 * TILE, { pots: [118, 170], laundry: true });
+  // fire escapes on the tenement: one-way rows 21 (x14-21), 26 (x3-12), 31 (x14-21), 36 (x3-12)
+  fireEscape(play, 112, 176, 21 * TILE, { pots: [118, 166], laundry: true });
   fireEscape(play, 24, 104, 26 * TILE, { ladder: 92, pots: [34] });
-  fireEscape(play, 112, 184, 31 * TILE, { ladder: 120 });
+  fireEscape(play, 112, 176, 31 * TILE, { ladder: 120 });
   fireEscape(play, 24, 104, 36 * TILE, { ladder: 92, laundry: true });
   // diagonal stair flights between landings (background), the classic zig-zag read
   for (const [ax, ay, bx, by] of [[104, 36 * 8, 112, 31 * 8], [104, 26 * 8, 112, 21 * 8], [104, 26 * 8 + 0, 112, 31 * 8]]) {
@@ -487,7 +521,7 @@ function buildM1(room) {
   shutterFront(S2, 772, 70, 176, 8);
   shutterFront(S2, 900, 64, 176, 9);
   stall(S2, 848, 900, {});
-  binBag(S2, 760, 10, 8, 31); bottleCrate(S2, 742, GY0 - 7);
+  binBag(S2, 776, 10, 8, 31); bottleCrate(S2, 790, GY0 - 7);
   plant(S2, 980, GY0, 14, 1.1); wheelieBin(S2, 1000, hex('#3a2e2a'));
   blit(play, S2, gy - GY0);
   // the streetlight over the broken paving (drawn on its own strip so its pole meets this street)
@@ -496,22 +530,23 @@ function buildM1(room) {
     play.cable(p.topX - 8, p.topY - 3 + gy - GY0, 470, 120, 14, C.cable);
     play.cable(p.topX + 9, p.topY - 3 + gy - GY0, 770, 140, 16, C.cable);
   }
-  // broken paving pit (x 528-592, rows 41-43): torn asphalt edges, rebar, a sawhorse and cones at the lip
+  // broken paving pit (x 512-560, rows 41-43): a plain running jump. Cones and a warning plate at the lip.
   {
-    const px0 = 66 * 8, px1 = 74 * 8;
-    for (let y = gy; y < gy + 24; y++) for (let x = px0; x < px1; x++) {
-      const d = (y - gy) / 24;
-      play.px(x, y, shade(hex('#141218'), 1.1 - d * 0.6 + hash2(x, y) * 0.1));
-    }
-    for (let x = px0; x < px1; x += 2) { const dd = Math.floor(hash2(x, 7) * 5); play.rect(x, gy, 2, dd, shade(C.asphalt, 0.8)); } // ragged lip
-    for (const [rx, ry, l] of [[px0 + 3, gy + 4, 9], [px0 + 18, gy + 2, 7], [px1 - 10, gy + 5, 8], [px0 + 38, gy + 3, 6]]) play.line(rx, ry, rx + 2, ry + l, D.rebar);
-    // exposed conduit at the bottom (the wires themselves animate on the hazard tiles)
-    play.rect(px0, gy + 21, px1 - px0, 2, shade(D.metalDark, 0.8));
-    // cones on the street either side
+    const px0 = 64 * 8, px1 = 70 * 8;
+    brokenPit(play, px0, px1, gy, 24, 1);
     for (const cx of [px0 - 14, px1 + 6]) { const Q = play; for (let j = 0; j < 7; j++) Q.rect(cx + 3 - (j >> 1), gy - 7 + j, 1 + (j >> 1) * 2, 1, j === 2 || j === 3 ? hex('#c8c8c0') : hex('#b0501a')); Q.rect(cx, gy - 1, 8, 1, hex('#5a2a10')); play.wet(cx, gy - 7, 8, 7, 4); }
-    // warning plate on a post
     play.rect(px0 - 28, gy - 30, 1, 30, C.pole); play.rect(px0 - 33, gy - 38, 11, 8, D.hazard); play.rect(px0 - 32, gy - 37, 9, 6, hex('#2a2a26'));
     for (let k = 0; k < 3; k++) play.line(px0 - 30 + k * 2, gy - 32, px0 - 29 + k * 2, gy - 36, D.hazard);
+  }
+  // the collapsed street over the canal (x 624-768): too wide to jump, one hook ring on a gantry arm off the arcade
+  {
+    const px0 = 78 * 8, px1 = 96 * 8;
+    brokenPit(play, px0, px1, gy, 24, 2);
+    for (const [sx, sy, sw] of [[px0 + 20, gy + 8, 14], [px0 + 70, gy + 12, 18], [px1 - 30, gy + 7, 12]]) { play.rect(sx, sy, sw, 3, shade(C.asphalt, 0.7)); play.rect(sx, sy, sw, 1, shade(C.curb, 0.9)); } // fallen slabs
+    for (let x = px0 + 4; x < px1 - 4; x += 3) if (hash2(x, 9) > 0.4) play.px(x, gy + 19, hex('#3a4a58'), 120); // canal water glints
+    play.rect(px0 - 2, gy - 22, 1, 22, C.pole); play.rect(px0 - 8, gy - 30, 13, 9, D.hazard); play.rect(px0 - 7, gy - 29, 11, 7, hex('#2a2a26'));
+    for (let k = 0; k < 4; k++) play.line(px0 - 5 + k * 2, gy - 23, px0 - 4 + k * 2, gy - 28, D.hazard);
+    for (const g of room.grapplePoints.filter((q) => q.x > px0 && q.x < px1)) ringMount(play, g.x, g.y, 0, [px1, g.y - 34]);
   }
   // arcade blocks (solid, x 768-848 and 888-968, y 96-272): tall tiled and plaster faces with windows, AC, signs
   // light well between them (848-888): wet back wall, pipes, a cage lamp on the step, a teal blade sign up the well
@@ -577,15 +612,15 @@ function buildM1(room) {
   for (let y = gy; y < gy + 24; y++) for (let x = 1200; x < 1232; x++) play.px(x, y, shade(hex('#0c0b10'), 1 + hash2(x, y) * 0.3));
   for (let y = gy + 4; y < gy + 24; y += 5) { play.rect(1204, y, 1, 3, D.metalDark); play.rect(1227, y, 1, 3, D.metalDark); play.rect(1204, y + 1, 24, 1, shade(D.metalDark, 0.8)); }
   // puddles
-  room.puddles.push([300, 340], [700, 760], [1100, 1180]);
-  for (const [a, b] of [[300, 340], [700, 760], [1100, 1180]]) for (let x = a; x <= b; x++) { const e = Math.min(x - a, b - x) < 3; for (let y = gy; y < gy + (e ? 2 : 4); y++) { play.px(x, y, C.puddle); play.aux(x, y, 1, 255); play.aux(x, y, 2, y - gy); } }
+  room.puddles.push([300, 340], [800, 840], [1100, 1180]);
+  for (const [a, b] of [[300, 340], [800, 840], [1100, 1180]]) for (let x = a; x <= b; x++) { const e = Math.min(x - a, b - x) < 3; for (let y = gy; y < gy + (e ? 2 : 4); y++) { play.px(x, y, C.puddle); play.aux(x, y, 1, 255); play.aux(x, y, 2, y - gy); } }
 
   // solids: the street floor, the left wall building, the arcade blocks, the crate stack (drawn above), boundary
   paintSolids(room, play, (tx, ty) => {
     if (ty >= 41) return 'street';
     if (ty <= 0) return 'void';
     if (tx === 0 || tx === 179) return 'void';
-    if (tx >= 24 && tx <= 26 && ty >= 38) return 'crate';
+    if (tx >= 27 && tx <= 29 && ty >= 33) return 'crate';
     if (tx >= 96 && tx <= 105) return 'tile';
     if (tx >= 111 && tx <= 120) return 'plaster';
     return 'brick';
@@ -596,9 +631,14 @@ function buildM1(room) {
   hanziBoard(play, 774, 238, 66, 14, 81, D.boardRed, hex('#e0c890'), true);
   hanziBoard(play, 894, 240, 66, 12, 82, D.boardBlue, D.ink);
   kickWall(play, 848, 96, 272, 1); kickWall(play, 888, 96, 272, -1);
-  slatCrate(play, 192, 38 * 8, 24, 8, 3, true); slatCrate(play, 192, 39 * 8, 24, 8, 5); slatCrate(play, 192, 40 * 8, 24, 8, 7);
+  // the first wall jump: a 3-wide chimney between the tenement pier (x 176-192, y 224-304) and the crate stack
+  // (x 216-240, y 264-328). Both faces are lit kick walls, a bulkhead on the pier lights the gap.
+  for (let k = 0; k < 8; k++) slatCrate(play, 216, 264 + k * 8, 24, 8, 3 + k * 2, k === 0);
+  kickWall(play, 192, 224, 304, 1); kickWall(play, 216, 264, 328, -1);
+  play.rect(176, 303, 16, 1, shade(C.curb, 1.5)); play.wet(176, 302, 16, 2, 120); // the pier's dripping underside
+  bulkhead(play, 186, 232, hex('#ffe2b0'));
   for (const [a, b] of [[768, 848], [888, 968]]) { play.rect(a, 96, b - a, 1, hex('#8a8690')); play.rect(a, 97, b - a, 1, hex('#5a5662')); play.wet(a, 96, b - a, 2, 110); }
-  play.rect(192, 304, 24, 1, shade(C.crate, 1.8)); play.wet(192, 304, 24, 1, 110);
+  play.rect(216, 264, 24, 1, shade(C.crate, 2.0)); play.rect(216, 265, 24, 1, shade(C.crate, 1.4)); play.wet(216, 264, 24, 2, 140);
 
   // front layer: dark foreground cables and a lamp post silhouette near the camera
   front.cable(300, 4, 560, 10, 14, hex('#0c0c10')); front.cable(300, 5, 560, 11, 14, hex('#0c0c10'));
@@ -606,6 +646,8 @@ function buildM1(room) {
   { const F = strip(w); tarp(F, 426, 452, 178); blit(front, F, gy - GY0); }
   const lights = [
     { id: 'sign1', x: 232, y: 200, radius: 120, r: 1.5, g: 0.3, b: 1.05, haze: 0.9, flicker: 0.04 },
+    { id: 'chimney', x: 204, y: 270, radius: 95, r: 1.45, g: 1.05, b: 0.7, haze: 0.6 },
+    ...room.grapplePoints.map((g, i) => ringLight('ring' + i, g.x, g.y)),
     { id: 'street1', x: 600, y: gy - 124, radius: 210, r: 1.7, g: 0.95, b: 0.42, haze: 0.5, cone: 0.62, dirX: 0.05, dirY: 1 },
     { id: 'well', x: 860, y: 160, radius: 130, r: 0.22, g: 1.15, b: 1.02, haze: 0.9, flicker: 0.03 },
     { id: 'step', x: 868, y: 312, radius: 60, r: 1.4, g: 0.95, b: 0.5, haze: 0.5 },
@@ -630,6 +672,8 @@ function buildM1(room) {
 // into the Hwa tower and the tower face you can't climb yet.
 
 function buildM2(room) {
+  trimPatrol(room, 1476, 1400, room.w); // the shutter guard stays clear of the sunken street's east lip
+  trimPatrol(room, 684, 0, 1150); trimPatrol(room, 260, 0, 1150); // the hall guard and the lookout never reach its west lip
   const { w, h } = room;
   const gy = 48 * TILE; // 384
   const play = createLayer(w, h), front = createLayer(w, h);
@@ -737,16 +781,20 @@ function buildM2(room) {
   const S4 = strip(w);
   awning(S4, 1420, 1528, GY0 - 70, C.awnRed, C.awnCream);
   stall(S4, 1420, 1528, { steamer: true });
-  stool(S4, 1300, C.stoolRed); stool(S4, 1316, C.stoolBlue); scooter(S4, 1340); binBag(S4, 1380, 12, 9, 7);
+  stool(S4, 1236, C.stoolRed); stool(S4, 1250, C.stoolBlue); scooter(S4, 1380); binBag(S4, 1404, 12, 9, 7);
   blit(play, S4, gy - GY0);
   A.steam.push({ x: 1434, y: gy - 28, w: 20, h: 40 });
 
   // ground
   streetGround(play, 8, 1544, gy, h);
   streetGround(play, 1544, 1760, gy, h);
-  room.puddles.push([140, 190], [600, 660], [1250, 1300]);
-  for (const [a, b] of [[140, 190], [600, 660], [1250, 1300]]) for (let x = a; x <= b; x++) { const e = Math.min(x - a, b - x) < 3; for (let y = gy; y < gy + (e ? 2 : 4); y++) { play.px(x, y, C.puddle); play.aux(x, y, 1, 255); play.aux(x, y, 2, y - gy); } }
+  room.puddles.push([140, 190], [600, 660], [1190, 1230]);
+  for (const [a, b] of [[140, 190], [600, 660], [1190, 1230]]) for (let x = a; x <= b; x++) { const e = Math.min(x - a, b - x) < 3; for (let y = gy; y < gy + (e ? 2 : 4); y++) { play.px(x, y, C.puddle); play.aux(x, y, 1, 255); play.aux(x, y, 2, y - gy); } }
 
+  // the sunken street (x 1264-1360, live wires): a ring hangs from a cable strung between the fish shop and the tower
+  brokenPit(play, 158 * 8, 170 * 8, gy, 24, 3);
+  play.cable(1208, 276, 1544, 268, 16, C.cable); play.cable(1208, 278, 1544, 270, 16, shade(C.cable, 0.7));
+  for (const g of room.grapplePoints) ringMount(play, g.x, g.y, 286);
   paintSolids(room, play, (tx, ty) => {
     if (ty >= 48) return 'street';
     if (ty <= 0 || tx === 0 || tx === 219) return 'void';
@@ -806,6 +854,7 @@ function buildM2(room) {
     { id: 'hwa', x: 1648, y: 130, radius: 150, r: 1.5, g: 0.35, b: 0.25, haze: 0.9, flicker: 0.06 },
     { id: 'shutter', x: 1577, y: 296, radius: 80, r: 0.9, g: 1.1, b: 1.2, haze: 0.5, cone: 0.8, dirX: 0, dirY: 1, flicker: 0.08 },
     { id: 'corridor', x: 1680, y: 346, radius: 70, r: 0.8, g: 1.1, b: 1.0, haze: 0.5 },
+    ...room.grapplePoints.map((g, i) => ringLight('ring' + i, g.x, g.y)),
     { id: 'window', x: 1700, y: 140, radius: 46, r: 0.6, g: 0.4, b: 0.2, haze: 0.2 },
   ];
   return finish(room, { ...layers, play, front }, lights, A, {
@@ -820,6 +869,7 @@ function buildM2(room) {
 // a teal work lamp, an amber hazard beacon, wall-jump shafts at both ends (the grate in m1, the Stacks).
 
 function buildM3(room) {
+  trimPatrol(room, 804, 0, 1040); // the lookout turns before the trench 2 lip
   const { w, h } = room;
   const gy = 37 * TILE; // 296
   const play = createLayer(w, h), front = createLayer(w, h);
@@ -961,11 +1011,12 @@ function buildM3(room) {
   }
 
   kickWall(play, 16, 8, 140, 1); kickWall(play, 64, 8, 140, -1); kickWall(play, 1856, 8, 140, 1); kickWall(play, 1904, 8, 140, -1);
-  // painted dash-jump chevrons before each trench (the dash colour), so "this one needs more than a jump" reads
-  for (const tx of [356, 1070]) for (let k = 0; k < 3; k++) for (let j = 0; j < 7; j++) {
+  // painted dash-jump chevrons before trench 1 (the dash colour): "this one needs more than a jump". Trench 2 has a ring.
+  for (const tx of [356]) for (let k = 0; k < 3; k++) for (let j = 0; j < 7; j++) {
     const xx = tx + k * 8 + (j < 4 ? j : 6 - j), yy = 236 + j;
     for (const dx of [0, 1]) { play.px(xx + dx, yy, hex('#ff5ac8')); play.emit(xx + dx, yy, 1, 1, 150); }
   }
+  for (const g of room.grapplePoints) ringMount(play, g.x, g.y, 144); // chained from the vault over trench 2
   front.cable(300, 150, 560, 154, 10, hex('#0a0a0c')); front.cable(1250, 150, 1500, 152, 12, hex('#0a0a0c'));
   const lights = [
     { id: 'grate', x: 40, y: 4, radius: 220, r: 1.5, g: 0.95, b: 0.5, haze: 0.8, cone: 0.35, dirX: 0.05, dirY: 1 },
@@ -977,6 +1028,7 @@ function buildM3(room) {
     { id: 'bay3', x: 1580, y: 178, radius: 120, r: 0.35, g: 1.1, b: 1.0, haze: 0.6 },
     { id: 'beacon', x: 1239, y: gy - 12, radius: 130, r: 1.6, g: 0.8, b: 0.2, haze: 0.8 },
     { id: 'shaftR', x: 1884, y: 174, radius: 90, r: 0.5, g: 1.1, b: 1.0, haze: 0.6 },
+    ...room.grapplePoints.map((g, i) => ringLight('ring' + i, g.x, g.y)),
     { id: 'exit', x: 1880, y: 4, radius: 220, r: 0.3, g: 0.9, b: 0.9, haze: 0.7, cone: 0.35, dirX: -0.05, dirY: 1 },
   ];
   A.extra = (put, t) => {
