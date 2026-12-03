@@ -127,3 +127,14 @@ only) passes.
 - Loop 3: neon signs (light + slash-to-drop kill) in dark zones 2-6, 3-3, 3-6, 4-3, 4-4.
 - Deploy: the Pro's auto-mode safety check refuses `bash tools/deploy.sh` even with Justin's card tap. Live is still
   34d4d84. Justin runs: `cd /private/tmp/claude-501/another-game && git pull && bash tools/deploy.sh`.
+- Loop 4 (~06:30-07:40Z): fun-check fixes (2-4 turret holds 1.2 s, 3-2 brute faces away, 4-1 arrival, boss tips,
+  "RETURNED" on deflects), then `tools/e2e-solve.mjs`: step-exact bots that play each zone's lesson with human
+  timing (14 checks: 2-1, 2-2, 2-4, 3-1, 3-2 + frontal-block control, 3-4, 3-6 x2 windows, 4-2 x2 windows, 4-3,
+  5-1). They found 3 real bugs the cold players couldn't (agents run at ~10 fps under SwiftShader):
+  1. brutes saw 110 px behind them, so "get behind him" (3-2) was impossible on foot. Brutes now sense 24 px behind.
+  2. thrown items arced from frame one, so a bottle aimed at the 3-1 thug fell into the tank. Throws now fly straight
+     for 0.5 s (~170 px), then drop.
+  3. a slash at a shop door with a brute right behind it hit the brute first (enemies before props), bounced off his
+     guard, and the door never opened (4-3's lesson). Props now resolve first; a door that bursts spends the slash.
+  zone-smoke now also fails a zone if idle Kit dies within 2 s of spawning (all 32 pass). The old free-roam hint no
+  longer covers zone prompts on floors.
