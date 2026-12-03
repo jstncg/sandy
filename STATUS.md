@@ -113,3 +113,17 @@ only) passes.
 - Tests: combat 15, zones 21, props 22, boss 20, zone-smoke 32/32 zones.
 - Open: Kit's stagger hangs him midair (p.freeze); zap kills Kit while old hazards bounce; gates in open-sky rooms are
   tall columns; 2-7 "lines snap" set piece not built; replay shows props in their final state.
+
+## Dec 3 ~05:45-06:30Z: overnight polish loops (Justin asleep; stop at 40% usage)
+- Cold check 1 FAILED on readability (38 min, ~180k tokens). Fixed: death-cause marker (red X, killer ring, label,
+  1.8 s), per-zone teaching prompts, 1-3 thugs face away from the shaft, gate drawn as an energy wall, no stale CLEAR,
+  enemies keep hue in slow time, live floors kill on a floor. Focused recheck (6 min, ~127k tokens): PASS on death
+  cause, gate, CLEAR, slow-time readability.
+- Loop 1: score/combo/rank (100 x combo, +50 air, +150 environment; resets to zone start on death; S-C on the card),
+  slow-motion last kill of a zone, loot HUD hidden on floors.
+- The single-file build had been broken since 1f018a6 (zones.js `import * as` / `export { }`); fixed in build.mjs and
+  zone-smoke now builds and boots dist/ every run.
+- Loop 2: parry/block knockback is a bounce with gravity (no midair freeze).
+- Loop 3: neon signs (light + slash-to-drop kill) in dark zones 2-6, 3-3, 3-6, 4-3, 4-4.
+- Deploy: the Pro's auto-mode safety check refuses `bash tools/deploy.sh` even with Justin's card tap. Live is still
+  34d4d84. Justin runs: `cd /private/tmp/claude-501/another-game && git pull && bash tools/deploy.sh`.
