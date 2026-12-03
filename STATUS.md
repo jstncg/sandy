@@ -210,3 +210,11 @@ only) passes.
 - Phase 2 mines: the first mine to land gets a popup "MINE: SLASH IT BACK AT HIM" with a ring (the tester never knew
   what a mine looked like). The floor coin sacks in the cash cage lost their gold glint and got a tied neck, so they
   read as sacks, not mines.
+
+## Loop 15 (Dec 3, boss re-check)
+- Fresh player reached phase 2: the charge loop now works end to end ("rolling through his charge, chasing him down
+  while BACK OPEN flashed... felt great"), and the deflect read at once. 2 deaths, 2 hits, not beaten in 38 shots.
+- Fixed: the red-lit coin sacks on the floor read as the charge chevrons, so they are gone.
+- Left for Justin (design calls): a death restarts the current phase from its first hit, and the door wave at hit 2
+  makes losing 2 hits likely ("made me want to stop"). Options: keep hits within a phase, or checkpoint at the door
+  wave. Also the pink hit particles briefly cover the boss after a back hit.
