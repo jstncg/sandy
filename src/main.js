@@ -263,7 +263,7 @@ function drawZoneHud() {
   drawText(hud, zs.id, W - textWidth(zs.id) - 8, 8, DIM);
   const list = counted(game.enemies, zs.id);
   list.forEach((e, i) => hud.rect(W - 8 - (list.length - i) * 5 + 1, 17, 3, 3, e.dead ? [50, 46, 56] : [235, 90, 90]));
-  if (game.boss) drawBossBar(game.boss, hud);
+  if (game.boss && game.floor) drawBossBar(game.boss, hud);
   if (game.clearPop > 0) {
     const a = clamp(game.clearPop * 2, 0, 1), c = TEAL.map((v) => Math.round(v * a));
     bigText(hud, 'CLEAR', Math.floor((W - textWidth('CLEAR') * 3) / 2), 70, 3, c);
@@ -365,7 +365,7 @@ function allLights() {
   if (game.floor) {
     out.push(...zoneLights());
     if (game.props) out.push(...propLights(game.props, game.cam));
-    if (game.boss) out.push(...bossLights(game.boss));
+    if (game.boss && game.floor) out.push(...bossLights(game.boss));
   }
   if (!dark) out.push(...guideLights(MAX_LIGHTS - 1 - out.length));
   // a faint warm rim light that follows Kit so the player never loses them in shadow (not counted by guards' eyes)
@@ -537,7 +537,7 @@ function update(dt) {
       deflectBullets(game.bullets, hitFn, p.slash.dx, p.slash.dy, events);
       for (const l of game.lanterns) if (l.cool <= 0 && hitFn(l.x, l.y, 6)) useLantern(l, p);
       if (game.props) slashProps(game.props, hitFn, p.slash.dx, p.slash.dy, events);
-      if (game.boss) slashBoss(game.boss, hitFn, p.slash.dx, p.slash.dy, p, events);
+      if (game.boss && game.floor) slashBoss(game.boss, hitFn, p.slash.dx, p.slash.dy, p, events);
     }
   }
   for (const l of game.lanterns) { l.cool = Math.max(0, l.cool - dt); if (l.cool <= 0 && !p.caught && Math.hypot(l.x - p.x, l.y - (p.y - 7)) < 13) useLantern(l, p); }
@@ -559,7 +559,7 @@ function update(dt) {
   }
   updateBullets(game.bullets, game.enemies, room, p, wdt, events);
   if (game.props) updateProps(game.props, { room, player: p, enemies: game.enemies, bullets: game.bullets, wtime: game.wtime }, wdt, events);
-  if (game.boss) updateBoss(game.boss, { room, player: p, bullets: game.bullets, enemies: game.enemies, wtime: game.wtime, meter: game.slow.meter, items: game.items }, wdt, events);
+  if (game.boss && game.floor) updateBoss(game.boss, { room, player: p, bullets: game.bullets, enemies: game.enemies, wtime: game.wtime, meter: game.slow.meter, items: game.items }, wdt, events);
   if (audio.setChase) audio.setChase(game.enemies.some((e) => !e.dead && (e.state === 'fight' || e.state === 'chase')));
 
   // pickups (coins only now; every move is there from the start)
@@ -588,13 +588,18 @@ function update(dt) {
     if (ev.type === 'slash') { audio.slash ? audio.slash() : audio.slide(); game.used.slash = (game.used.slash || 0) + 1; }
     if (ev.type === 'alert') { audio.alert(); if (ev.e) alertNearby(game.enemies, ev.e, room, events); }
     if (ev.type === 'shoot') { if (audio.gunshot) audio.gunshot(); game.shake = Math.max(game.shake, 1.5); for (const e of game.enemies) hearNoise(e, ev.x, ev.y, 160); }
-    if (ev.type === 'deflect') { if (audio.deflect) audio.deflect(); if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.05); game.shake = Math.max(game.shake, 2); sparks(ev.x, ev.y, 8, [255, 240, 160]); }
-    if (ev.type === 'parry' || ev.type === 'block') { if (audio.deflect) audio.deflect(); game.shake = Math.max(game.shake, 2.5); sparks(ev.x ?? p.x, ev.y ?? p.y - 10, 10, ev.type === 'parry' ? [255, 220, 120] : [200, 220, 255]); game.staggerT = Math.max(game.staggerT || 0, 0.35); }
+    if (ev.type === 'deflect') { game.hitFlash = 1; /* impact frame */ if (audio.deflect) audio.deflect(); if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.05); game.shake = Math.max(game.shake, 2); sparks(ev.x, ev.y, 8, [255, 240, 160]); }
+    if (ev.type === 'parry' || ev.type === 'block') { game.hitFlash = 0.8; if (audio.deflect) audio.deflect(); game.shake = Math.max(game.shake, 2.5); sparks(ev.x ?? p.x, ev.y ?? p.y - 10, 10, ev.type === 'parry' ? [255, 220, 120] : [200, 220, 255]); game.staggerT = Math.max(game.staggerT || 0, 0.35); }
     if (ev.type === 'propKill' && ev.e) killEnemy(ev.e, ev.dx || 0, ev.dy || 0, events);
     if (ev.type === 'noise') for (const e of game.enemies) if (!e.dead && (!game.floor || e.zone === game.zone.id)) hearNoise(e, ev.x, ev.y, ev.r || 140);
     if (ev.type === 'shake') game.shake = Math.max(game.shake, ev.amount || 3);
-    if (ev.type === 'bossHit') { if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.08); game.shake = Math.max(game.shake, 4); sparks(ev.x ?? p.x, ev.y ?? p.y - 10, 14, [255, 230, 200]); if (audio.kill) audio.kill(); }
-    if (ev.type === 'bossPhase') say(ev.msg || 'PHASE ' + (ev.n || ''), 1.5);
+    if (ev.type === 'bossHit') { game.hitFlash = 1; game.hitRay = { x: ev.x ?? p.x, y: ev.y ?? p.y - 10, dx: p.slash ? p.slash.dx : p.facing, dy: p.slash ? p.slash.dy : 0, t: 0.18 }; if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.08); game.shake = Math.max(game.shake, 4); sparks(ev.x ?? p.x, ev.y ?? p.y - 10, 14, [255, 230, 200]); if (audio.kill) audio.kill(); }
+    if (ev.type === 'bossPhase') { say(ev.phase === 2 ? 'HE EMPTIES THE BOX' : ev.phase === 3 ? 'HE BOLTS ON HIS ARMOUR' : (ev.msg || 'NEXT PHASE'), 2); game.slow.meter = 1; }
+    if (ev.type === 'bossBlock') { game.shake = Math.max(game.shake, 1.5); game.hitFlash = Math.max(game.hitFlash, 0.5); }
+    if (ev.type === 'bossDown') say('HE DROPPED HIS GUN. THROW IT BACK (R-CLICK)', 4);
+    if (ev.type === 'drop' && ev.item) game.items.push(ev.item);
+    if (ev.type === 'shake') game.shake = Math.max(game.shake, ev.k || 3);
+    if (ev.type === 'bossDead' && game.floor) { game.hitstop = 0.2; game.shake = 7; game.flash = 0.5; game.flashCol = [1, 0.9, 0.8]; say('THE COLLECTOR IS DOWN', 3); game.bossEndT = 2.6; }
     if (ev.type === 'spawn' && game.zone) for (const d of ev.defs || []) { const e = createEnemy({ ...d }); e.zone = game.zone.id; e.spawned = true; game.enemies.push(e); }
     if (ev.type === 'spark') sparks(ev.x, ev.y, 5, [255, 200, 120]);
     if (ev.type === 'enemyDown') {
@@ -631,6 +636,7 @@ function update(dt) {
     if (ev.type === 'bleed') bloodSpray(blood, ev.x, ev.y, ev.dx || 0, ev.dy || -1, 5, 0.5); // a cut body piece spurting
   }
   updateBlood(blood, room, wdt, game.enemies);
+  if (game.bossEndT > 0 && (game.bossEndT -= dt) <= 0 && game.floor && game.zone) nextZone(); // boss down: floor results, then the ending
   // clear-all opens the gate; walking into the next rect hands over to the next zone (or ends the floor)
   if (game.floor && game.zone && game.state === 'play' && !p.caught && !game.ended) {
     checkClear(false);
@@ -933,7 +939,7 @@ function render() {
   for (const it of game.items) drawItem(dyn, it, it.x - cam.x, it.y - cam.y, game.time);
   for (const e of game.enemies) drawEnemy(dyn, e, e.x - cam.x, e.y - cam.y, game.wtime);
   if (game.props) drawProps(game.props, dyn, cam, game.wtime);
-  if (game.boss) drawBoss(game.boss, dyn, cam, game.wtime);
+  if (game.boss && game.floor) drawBoss(game.boss, dyn, cam, game.wtime);
   if (game.floor) drawGate(cam);
   if (game.state !== 'title') { drawGuides(cam); drawLanterns(cam); }
   drawBlood(blood, dyn, cam);

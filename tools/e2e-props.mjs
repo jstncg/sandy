@@ -13,7 +13,9 @@ const server = http.createServer((req, res) => { const p = path.join(root, decod
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 let fails = 0;
-const check = (name, pass, detail) => { if (!pass) fails++; console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
+let checks = 0; // vacuous-truth guard: a run that checks less than MIN_CHECKS things is a failure, not a green
+const MIN_CHECKS = 21;
+const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 
 const HELPERS = async () => {
   window.E = await import('/src/game/enemies.js');
@@ -306,5 +308,6 @@ const shot = (page, name) => page.screenshot({ path: path.join(out, name) });
   await page.close();
 }
 await browser.close(); server.close();
-console.log(fails ? `${fails} FAILED` : 'ALL PASS');
+if (checks < MIN_CHECKS) { fails++; console.log(`FAIL  vacuous run: only ${checks} of ${MIN_CHECKS} checks ran`); }
+console.log(fails ? `${fails} FAILED` : `ALL PASS (${checks} checks)`);
 process.exit(fails ? 1 : 0);
