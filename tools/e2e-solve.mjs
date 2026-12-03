@@ -9,7 +9,7 @@ const out = path.resolve(process.argv[2] || 'test-results/solve'); fs.mkdirSync(
 const server = http.createServer((req, res) => { const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(p)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(p).pipe(res); }).listen(0);
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-let fails = 0, checks = 0; const MIN_CHECKS = 21;
+let fails = 0, checks = 0; const MIN_CHECKS = 22;
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 const HELPERS = () => {
   window.__key = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code }));
@@ -225,6 +225,16 @@ async function open(zone) {
     return { dbg, waited: f, stateAtReach: st, gap: Math.round(Math.abs(B.x - p.x)), hit: B.hits !== hits0, alive: !p.caught };
   });
   check('5-1: roll his charge, run him down and cut his back during the stun', r.hit && r.alive && r.stateAtReach === 'stun', r);
+  await page.close();
+}
+{ // 5-1: a death costs the Collector back one hit, not the whole phase
+  const { page, ev } = await open('5-1');
+  const r = await ev(() => {
+    const g = __game, p = g.player, B = g.boss; __step(30); B.hits = 2; B.waveSent = true; p.graceT = 0; p.invuln = 0;
+    let f = 0; while (f++ < 900 && g.floor.deaths === 0) __step(1);
+    __step(60); return { deaths: g.floor.deaths, hits: B.hits, phase: B.phase };
+  });
+  check('5-1: after a death he regains one hit (2 -> 1), not the phase', r.deaths === 1 && r.hits === 1, r);
   await page.close();
 }
 { // 5-1: a roll into the Collector passes through him and leaves Kit at his back

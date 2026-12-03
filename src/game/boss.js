@@ -55,12 +55,13 @@ export function createBoss(room) {
   return b;
 }
 
-// Restart the current phase (Kit died): his spot, hits back to the phase start, the attack list from the top.
+// Restart the current phase (Kit died): his spot, the attack list from the top, and he gets back ONE hit, never past
+// the phase start (fun check: losing the whole phase to a shot in the back 'made me want to stop').
 export function resetBossPhase(b) {
-  const ar = b.ar;
+  const ar = b.ar, kept = Math.max(b.phase * K.PER_PHASE, b.hits - 1);
   Object.assign(b, {
-    x: ar.bossStart.x, y: ar.floorY, facing: ar.bossStart.face, hits: b.phase * K.PER_PHASE, state: 'idle', t: 0,
-    ai: 0, gapT: K.INTRO, mines: [], waves: [], laser: null, aim: null, waveSent: false, hurtT: 0, flashT: 0,
+    x: ar.bossStart.x, y: ar.floorY, facing: ar.bossStart.face, hits: kept, state: 'idle', t: 0,
+    ai: 0, gapT: K.INTRO, mines: [], waves: [], laser: null, aim: null, waveSent: b.phase === 0 && kept >= 2, hurtT: 0, flashT: 0,
     gunOut: false, gunT: 0, dead: false, shot: 0, aimT: 0, minesLeft: 0, sparks: [], lastSlash: null,
   });
   if (b.bulletsRef) for (let i = b.bulletsRef.length - 1; i >= 0; i--) if (b.bulletsRef[i].boss) b.bulletsRef.splice(i, 1);
