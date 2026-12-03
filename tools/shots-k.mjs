@@ -47,6 +47,12 @@ for (const [name, room, x, y] of SPOTS) {
   await page.waitForFunction(() => window.__step && window.__game && window.__game.room);
   await page.evaluate(() => { window.__step(2); __game.titleCard = null; __game.msg = null; __game.msgT = 0; window.__step(1); });
   await page.screenshot({ path: path.join(out, name + '.png') });
-  console.log('shot', name);
+  // light budget at this spot: room lights the hook returns (static + wire arcs), and lit lanterns on screen
+  const n = await page.evaluate(() => {
+    const g = __game, cam = g.cam, W = 480, H = 270, on = (x, y) => x > cam.x - 40 && x < cam.x + W + 40 && y > cam.y - 40 && y < cam.y + H + 40;
+    const hl = g.room.hooks && g.room.hooks.lights ? g.room.hooks.lights({ game: g }) : [];
+    return { room: hl.length + g.room.lights.length, lanterns: (g.lanterns || []).filter((l) => on(l.x, l.y)).length };
+  });
+  console.log('shot', name, 'roomLights', n.room, 'lanterns', n.lanterns);
 }
 await browser.close(); server.close();
