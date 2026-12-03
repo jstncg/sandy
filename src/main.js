@@ -794,7 +794,7 @@ function update(dt) {
 
   for (const e of game.enemies) {
     if (game.floor && !e.dead && e.zone !== game.zone.id) continue; // only the current zone's enemies act
-    e.offscreen = e.x < game.cam.x + 6 || e.x > game.cam.x + W - 6 || e.y - e.h < game.cam.y - 4 || e.y > game.cam.y + H + 4;
+    e.offscreen = e.x < game.cam.x + 24 || e.x > game.cam.x + W - 24 || e.y - e.h < game.cam.y + 8 || e.y > game.cam.y + H - 8; // shooters fire only once clearly in frame
     updateEnemy(e, p, room, wdt, events, game.wtime, game.bullets);
   }
   updateBullets(game.bullets, game.enemies, room, p, wdt, events);

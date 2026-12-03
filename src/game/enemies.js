@@ -60,7 +60,7 @@ export function resetEnemy(e, force) {
     anim: 0, clock: (e.seed % 1000) / 100, alertT: 0, dead: false, rest: false, rot: 0, spin: 0, koT: 0, drop: null,
     staggerT: 0, disabled: false, cut: false, upper: null, bleedT: 0, restT: 0, pump: 0, parryT: 0,
   });
-  if (e.kind === 'turret') placeTurret(e);
+  if (e.kind === 'turret') { placeTurret(e); e.cool = 1.2; } // its first shot waits: Kit gets to see the gun before it fires
 }
 
 export const isAlive = (e) => !e.dead;

@@ -57,6 +57,7 @@ export const FLOOR = {
         T(840, 160, -1), T(890, 160, 1), T(930, 160, -1),
       ],
       items: [], props: [],
+      prompt: 'SLASH THE TURRET SHOT BACK, THEN CLIMB',
     },
     // 2-5 breather (template G): no enemies. Walk the tower tops in the rain toward the roofline gap and the canyon
     // above; jump up through it.
