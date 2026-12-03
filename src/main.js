@@ -782,13 +782,17 @@ function update(dt) {
     // one hitFn object per slash, so props and the boss can tell slashes apart
     const hitFn = p.slash.hitFn || (p.slash.hitFn = (x, y, r) => slashHit(p, x, y, r || 0));
     const zid = game.zone && game.zone.id;
+    // props first: a closed door between Kit and an enemy takes the slash (it bursts open and its panel does the
+    // killing), so a brute behind a door can't block a cut that never reached him
+    const ev0 = events.length;
+    if (game.props) slashProps(game.props, hitFn, p.slash.dx, p.slash.dy, events);
+    if (events.slice(ev0).some((ev) => ev.type === 'door')) p.slash.t = 99;
     // kill, or bounce off a parry thug / brute shield (enemies.js slashEnemies: Kit is knocked back, the slash is spent)
-    slashEnemies(game.floor ? game.enemies.filter((e) => e.zone === zid) : game.enemies, p, hitFn, room, events);
+    if (slashActive(p)) slashEnemies(game.floor ? game.enemies.filter((e) => e.zone === zid) : game.enemies, p, hitFn, room, events);
     if (p.slash.t >= 99 || events.some((ev) => ev.type === 'parry' || ev.type === 'block')) p.slash.t = 99;
     if (slashActive(p)) {
       deflectBullets(game.bullets, hitFn, p.slash.dx, p.slash.dy, events);
       for (const l of game.lanterns) if (l.cool <= 0 && hitFn(l.x, l.y, 6)) useLantern(l, p);
-      if (game.props) slashProps(game.props, hitFn, p.slash.dx, p.slash.dy, events);
       if (game.boss && game.floor) slashBoss(game.boss, hitFn, p.slash.dx, p.slash.dy, p, events);
     }
   }

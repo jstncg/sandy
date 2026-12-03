@@ -9,7 +9,7 @@ const out = path.resolve(process.argv[2] || 'test-results/solve'); fs.mkdirSync(
 const server = http.createServer((req, res) => { const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(p)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(p).pipe(res); }).listen(0);
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-let fails = 0, checks = 0; const MIN_CHECKS = 8;
+let fails = 0, checks = 0; const MIN_CHECKS = 11;
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 const HELPERS = () => {
   window.__key = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code }));
@@ -78,6 +78,27 @@ async function open(zone) {
   check('3-1: one bottle thrown from the roof (aimed at him, no arc to judge) knocks out the thug on the tank', r.held === 'bottle' && r.dead && r.alive, r);
   await page.close();
 }
+{ // 3-6: (thugs already down) walk at the shotgunner, roll through the spread late or early in his pump, cut him
+  for (const lead of [0.05, 0.3]) {
+    const { page, ev } = await open('3-6');
+    const r = await ev((lead) => {
+      const g = __game, p = g.player, e = g.enemies.find((q) => q.kind === 'shotgunner'); let f = 0, rolled = -1, slashed = -1;
+      for (const q of g.enemies) if (q.kind === 'thug') { q.dead = true; q.x = -999; }
+      p.x = e.x - 130; __step(2); __key('KeyD', true);
+      for (; f < 600 && !p.caught && !e.dead; f++) {
+        if (rolled < 0 && Math.abs(e.x - p.x) < 90) __key('KeyD', false);
+        if (rolled < 0 && e.act === 'aim' && e.actT < lead) { __key('KeyD', true); __key('KeyS', true); __step(1); __key('KeyS', false); __key('KeyD', false); rolled = f; continue; }
+        if (rolled >= 0 && slashed < 0 && !(p.roll > 0)) { slashed = f; __click(e.x, e.y - 12); }
+        if (slashed >= 0 && f > slashed + 20) break;
+        __step(1);
+      }
+      __key('KeyD', false);
+      return { lead, dead: e.dead, alive: !p.caught };
+    }, lead);
+    check(`3-6: roll through the shotgun spread (${lead} s before the blast) and cut the shotgunner`, r.dead && r.alive, r);
+    await page.close();
+  }
+}
 { // 4-2: stop short of the parry thug, roll through his swing (early or late in the wind-up), cut him in recovery
   for (const lead of [0.05, 0.2]) {
     const { page, ev } = await open('4-2');
@@ -97,6 +118,18 @@ async function open(zone) {
     check(`4-2: roll through the parry thug's swing (${lead} s before it) and cut him in recovery`, r.dead && r.alive && r.deaths === 0, r);
     await page.close();
   }
+}
+{ // 4-3: walk up to the first shop door and slash it open into the brute standing behind it
+  const { page, ev } = await open('4-3');
+  const r = await ev(() => {
+    const g = __game, p = g.player, b = g.enemies.find((q) => q.kind === 'brute'); let f = 0;
+    const door = g.room.props ? null : null;
+    __key('KeyD', true); while (f++ < 300 && p.x < 306 && !p.caught) __step(1); __key('KeyD', false);
+    __click(p.x + 30, p.y - 12); __step(40);
+    return { frames: f, px: Math.round(p.x), dead: b.dead, alive: !p.caught, deaths: g.floor.deaths };
+  });
+  check('4-3: slashing the shop door open knocks out the brute behind it', r.dead && r.alive, r);
+  await page.close();
 }
 { // 5-1: the boss's first volley: slow time near the first shot and slash it back = a hit
   const { page, ev } = await open('5-1');
