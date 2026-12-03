@@ -1,5 +1,5 @@
-// The Ronin: the last fight, in the sewers under the tower (Justin, Dec 3). Our own design: a kasa hat over aqua eyes,
-// a long black coat (ronin-sprites.js, painted by tools/ronin-art.mjs). He is Kit's mirror and faster than him: he
+// The Ronin: the last fight, in the sewers under the tower (Justin, Dec 3). Art: Justin's sprites
+// (refs/ronin-sprites/, converted into ronin-sprites.js by tools/ronin-from-png.py). He is Kit's mirror and faster than him: he
 // never stands still, runs Kit down, jumps to the catwalks, kicks off walls, rolls through Kit's swings, blocks
 // everything else, and attacks with the slash lunge (a cut that dashes along its aim), which Kit no longer has.
 // He cannot be hurt in normal time. His Sandevistan (a short tell: eyes flare, a ring snaps in) slows the whole world
@@ -11,10 +11,10 @@
 import { clamp, sign } from '../engine/core.js';
 import { drawText, textWidth } from '../engine/painter.js';
 import { moveX, moveY, onGround } from './world.js';
-import { RONIN_PAL, RONIN_ANIMS, RONIN_EM } from './ronin-sprites.js';
+import { RONIN_PAL, RONIN_ANIMS, RONIN_EM, RONIN_EYE } from './ronin-sprites.js';
 
 export const RONIN = {
-  HITS: 5, W: 8, H: 26, G: 900, MAX_FALL: 420, RUN: 178, ACC: 1500, JUMP: 300, WJ_VX: 210, WJ_VY: 290, INTRO: 1.1,
+  HITS: 5, W: 8, H: 28, G: 900, MAX_FALL: 420, RUN: 178, ACC: 1500, JUMP: 300, WJ_VX: 210, WJ_VY: 290, INTRO: 1.1,
   SPACE: [44, 70, 56, 84], // the gaps he likes to keep while he circles
   LUNGE_TELL: 0.14, LUNGE: 440, LUNGE_T: 0.16, LUNGE_END: 0.14, BLADE_R: 13, CLASH: 0.2, CLASH_PUSH: 180,
   ROLL: 270, ROLL_T: 0.3, BLOCK: 0.18,
@@ -201,7 +201,7 @@ export function updateRonin(r, ctx, dt, events) {
     case 'hurt': { r.vx = approach(r.vx, 0, K.ACC * 0.4 * dt); if (r.t >= K.HURT) { set(r, 'hunt'); r.actT = 0.1; r.sandeT = nextGap(r); } break; }
     case 'parting': { // the 5th cut: both bounce apart; he lands, straightens, and speaks
       r.vx = approach(r.vx, 0, K.ACC * 0.3 * dt);
-      if (r.t > 0.5 && r.grounded && !r.line) { r.line = { s: K.LINE, t: 0 }; events.push({ type: 'roninLine', x: r.x, y: r.y - 40 }); }
+      if (r.t > 0.5 && r.grounded && !r.line) { r.line = { s: K.LINE, t: 0 }; events.push({ type: 'roninLine', x: r.x, y: r.y - 34 }); }
       if (r.line) { r.line.t += dt; face(); }
       if (r.line && r.line.t >= K.LINE_T) { set(r, 'leave'); events.push({ type: 'roninSlow', x: r.x, y: r.y - 20, leave: true }); }
       break;
@@ -368,7 +368,7 @@ export function slashRonin(r, hitFn, p, events, slowOn) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Art: our own Ronin frames (tools/ronin-art.mjs), flipped by facing; afterimages in aqua; the tell ring; sparks.
+// Art: Justin's Ronin frames (tools/ronin-from-png.py), flipped by facing; afterimages in aqua; the tell ring; sparks.
 
 const ANIM = { intro: 'idle', hunt: 'dash', vault: 'jump', airDash: 'dash', blink: 'slash', slide: 'roll', counter: 'slash', lungeTell: 'slash', lunge: 'slash', lungeEnd: 'slash', clash: 'slash', block: 'slash', roll: 'roll', kick: 'jump', sandeTell: 'idle', sandeRun: 'dash', sandeWind: 'slash', sandeStrike: 'slash', open: 'slash', hurt: 'roll', parting: 'idle', leave: 'dash' };
 function frameOf(r) {
@@ -409,7 +409,7 @@ export function drawRonin(r, D, cam, t) {
   const white = r.flashT > 0.04;
   blitFrame(D, frameOf(r), sx, sy, f, white ? [255, 245, 240] : null, 255, white ? 200 : 0);
   // the eye under the fringe, aqua; it flares on the slow tell
-  const tell = r.state === 'sandeTell', ex = sx + f * 2, ey = sy - 29;
+  const tell = r.state === 'sandeTell', ex = sx + f * RONIN_EYE[0], ey = sy + RONIN_EYE[1];
   if (tell || roninSandeOn(r)) {
     for (const [ox, oy] of [[0, 0], [f, 0], [0, -1], [0, 1], [-f, 0]]) { D.px(ex + ox, ey + oy, [170, 255, 255]); D.aux(ex + ox, ey + oy, 0, 255); }
     if (tell) { // the ring snapping in to him: the whole tell is 0.14 s
@@ -437,8 +437,8 @@ export function drawRonin(r, D, cam, t) {
 
 export function roninLights(r) {
   if (!r || r.gone) return [];
-  const out = [{ x: r.x, y: r.y - 26, radius: 34, r: 0.35, g: 0.7, b: 0.95, haze: 0.3, shadow: false, flash: true }];
-  if (r.state === 'sandeTell' || roninSandeOn(r)) out.push({ x: r.x, y: r.y - 28, radius: 80, r: 0.4, g: 2.4, b: 2.8, haze: 1.0, shadow: false, flash: true });
+  const out = [{ x: r.x, y: r.y - 21, radius: 34, r: 0.35, g: 0.7, b: 0.95, haze: 0.3, shadow: false, flash: true }];
+  if (r.state === 'sandeTell' || roninSandeOn(r)) out.push({ x: r.x, y: r.y - 22, radius: 80, r: 0.4, g: 2.4, b: 2.8, haze: 1.0, shadow: false, flash: true });
   if (r.state === 'lungeTell' || r.state === 'sandeWind') out.push({ x: r.x + r.facing * 10, y: r.y - 16, radius: 26, r: 1.6, g: 2.2, b: 2.6, haze: 0.6, shadow: false, flash: true });
   if (r.state === 'lunge' || r.state === 'sandeStrike') out.push({ x: r.x + r.facing * 16, y: r.y - 16, radius: 60, r: 1.4, g: 2.4, b: 2.8, haze: 0.9, shadow: false, flash: true });
   return out;
