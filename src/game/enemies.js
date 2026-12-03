@@ -1033,6 +1033,7 @@ const ITEM_ART = {
   bottle: { rows: ['.ggggg...', 'gGWGLLgnk', '.ggggg...'], map: { g: hex('#1f5a36'), G: hex('#3c9a5c'), W: hex('#c8f0d0'), L: hex('#c0303a'), n: hex('#2c7a48'), k: hex('#a87a48') } },
   knife: { rows: ['....SSSS.', 'hhrhgSSSE'], map: { h: hex('#4c2c1c'), r: hex('#c8c8d0'), g: hex('#8a8e9c'), S: hex('#b0b6c6'), E: hex('#eef2fa') } },
   brick: { rows: ['rRRrRRr', 'RRmRRmR', 'rrrrrrr'], map: { r: hex('#7a3424'), R: hex('#a04a32'), m: hex('#8a7a6c') } },
+  gun: { rows: ['.LLLLLLLE', 'gggggggg.', 'hhg.t....', 'hh.......'], map: { L: hex('#646878'), E: hex('#c8ccd8'), g: hex('#2a2c34'), h: hex('#5a3a2a'), t: hex('#1a1a20') } }, // the Collector's revolver (boss finisher)
 };
 
 function drawItemArt(D, kind, cx, cy, rot, glintX) {
