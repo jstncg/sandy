@@ -369,9 +369,9 @@ export function slashBlockedBy(e, p) {
 export function knockBack(p, e, room) {
   const d = sign(p.x - e.x) || -e.facing;
   if (p.slash) p.slash.t = p.slash.dur; // spent (kept as an object so main's code after the kill loop still reads it)
-  p.dashT = 0; p.vx = 0; p.vy = Math.min(p.vy, 0);
+  p.dashT = 0; p.vx = d * 110; p.vy = Math.min(p.vy, -70); // a bounce back and up; gravity still works (no midair hang)
   if (room) moveX(room, p, d * ET.PARRY_PUSH); else p.x += d * ET.PARRY_PUSH;
-  p.freeze = Math.max(p.freeze || 0, ET.PARRY_STAGGER); p.staggerT = ET.PARRY_STAGGER;
+  p.staggerT = ET.PARRY_STAGGER; // main runs Kit with no input for this long
   p.slashCD = Math.max(p.slashCD || 0, ET.PARRY_STAGGER);
 }
 // The whole slash-vs-enemies step for main (replaces its kill loop): kills with a cut, or bounces off a guard.

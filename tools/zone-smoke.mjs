@@ -10,6 +10,16 @@ const base = `http://localhost:${server.address().port}/`;
 const { FLOORS } = await import(path.join(root, 'src/game/floors/index.js'));
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 let bad = 0, n = 0;
+{ // the shipped single-file bundle must build and boot too (a bundler break once hid for 4 commits)
+  const { execSync } = await import('node:child_process');
+  try { execSync('node tools/build.mjs', { cwd: root, stdio: 'pipe' }); } catch (e) { console.log('BAD  bundle build: ' + String(e.stderr || e.message).split('\n').find((l) => /Error/.test(l))); bad++; }
+  const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
+  const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`${base}dist/index.html?play&test&zone=1-1`);
+  const ok = await page.waitForFunction(() => window.__game && window.__game.zone, null, { timeout: 8000 }).then(() => true, () => false);
+  if (!ok || errors.length) { bad++; console.log('BAD  bundle boot: ' + errors.slice(0, 2).join(' | ')); } else console.log('ok   bundle (dist/index.html) builds and boots');
+  await page.close();
+}
 for (const f of FLOORS) for (const z of f.zones) {
   n++;
   const page = await browser.newPage({ viewport: { width: 480, height: 270 } });

@@ -109,7 +109,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(out, name) });
     const p = __arena(), g = __game;
     const [e] = __spawn([{ kind: 'parry', x: p.x + 16, y: p.y, face: -1, turnEvery: 0 }]);
     const x0 = p.x, evs = __slashAt(1, 0);
-    const pushed = Math.round(x0 - p.x), freeze = +p.freeze.toFixed(2);
+    const pushed = Math.round(x0 - p.x), freeze = +Math.max(g.staggerT || 0, p.staggerT || 0).toFixed(2); // stagger (no input), not a midair freeze
     __step(2);
     return { evs, alive: !e.dead, pushed, freeze, state: g.state, act: e.act };
   });
