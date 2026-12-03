@@ -4,7 +4,7 @@ import { createRenderer } from './engine/renderer.js';
 import { createLayer, drawText, textWidth, hex } from './engine/painter.js';
 import { ROOMS } from './game/rooms/index.js';
 import { createPlayer, updatePlayer, drawPlayer, refillDash, slashHit, slashActive } from './game/player.js';
-import { createEnemy, resetEnemy, updateEnemy, drawEnemy, enemyLights, killEnemy, updateBullets, alertNearby, hearNoise, deflectBullets, enemyHitBy, populate, populateItems, drawBullets, drawItem } from './game/enemies.js';
+import { createEnemy, resetEnemy, updateEnemy, drawEnemy, enemyLights, killEnemy, updateBullets, alertNearby, setEnemyGlow, hearNoise, deflectBullets, enemyHitBy, populate, populateItems, drawBullets, drawItem } from './game/enemies.js';
 import { lightLevel, overlapsSolid, lineOfSight } from './game/world.js';
 import { createAudio } from './game/audio.js';
 import { T } from './game/tuning.js';
@@ -41,7 +41,7 @@ const START_ROOM = 'm1'; // the big world starts in Gom Market
 // Every move is available from the start (Justin's call, Dec 2): the world is one big parkour playground.
 const START_ABILITIES = { dash: true, walljump: true };
 // Time slow tuning (real seconds)
-const SLOW = { K: 0.2, DRAIN: 3.2, REFILL: 6, DELAY: 0.6, MIN: 0.12, KILL: 0.12 };
+const SLOW = { K: 0.2, DRAIN: 5, REFILL: 6, DELAY: 0.6, MIN: 0.12, KILL: 0.12 };
 function roomSeed(room) { let h = 7; for (const c of String(room.name || '') + room.w + 'x' + room.h) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }
 const PICKUPS = {
   boots: { ability: 'dash', name: 'DASH BOOTS', msg: 'DASH BOOTS: SHIFT (OR X) + A DIRECTION TO DASH. DASH UNDER LOW GAPS' },
@@ -66,7 +66,7 @@ function loadRoom(room, entry) {
   game.arrivedVia = entry || null; game.arrivedAt = game.time; game.missQuietT = 0.4; game.exitLock = !!entry; game.arrivalAt = { x: at.x, y: at.y };
   game.ended = false; game.particles = [];
   if (room.district && room.district !== game.district) { game.district = room.district; game.titleCard = { s: room.district, sub: room.name, t: 3.2 }; }
-  else if (room.district) game.titleCard = { s: room.name, sub: '', t: 1.8, small: true };
+  else if (room.district) game.titleCard = { s: room.name, sub: room.district, t: 2.6 };
   audio.setRoom(game.door ? game.door.to : params.get('room') || START_ROOM, room);
   if (room.hooks && room.hooks.init) room.hooks.init(api);
   const seed = roomSeed(room);
@@ -157,6 +157,12 @@ function aimDir(p) {
   return { x: dx / n, y: dy / n };
 }
 // Neon lanterns (where the old hook rings hung): touch or slash one to get the air lunge back.
+// Zap water no longer kills: it throws Kit up and back (and gives the lunge back) so a missed jump is a do-over.
+function zapBounce(p) {
+  if (p.zapT > 0) return;
+  p.zapT = 0.35; p.vy = -330; p.vx = -(Math.sign(p.vx) || p.facing) * 90; p.grounded = false; refillDash(p);
+  say('ZAP!', 0.5); audio.land(); sparks(p.x, p.y - 2, 12, [150, 230, 255]); game.shake = Math.max(game.shake, 2.5); game.flash = 0.12; game.flashCol = [0.5, 0.8, 1];
+}
 function useLantern(l, p) {
   l.cool = 1.2; refillDash(p); audio.pickup(); sparks(l.x, l.y, 10, [255, 150, 230]);
   game.used.lantern = (game.used.lantern || 0) + 1;
@@ -225,11 +231,13 @@ function update(dt) {
 
   p.slowmo = sl.on;
   if (p.graceT > 0) p.graceT -= dt;
+  if (p.zapT > 0) p.zapT -= dt;
+  setEnemyGlow(sl.vis > 0.3 ? 90 : 0);
   // just respawned: stand still a moment so a held key doesn't walk Kit straight back into what killed him
   if (game.respawnFreeze > 0) { game.respawnFreeze -= dt; p.vx = 0; } else updatePlayer(p, input, room, dt, events, game.cam);
   // parkour deaths are quick: a zap or a fall puts Kit back at the checkpoint
   if (!p.caught && room.hazards && room.hazards.some((z) => p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - p.h < z.y + z.h))
-    events.push({ type: 'die', why: 'ZAP!' });
+    zapBounce(p);
   if (!p.caught && room.hazards && p.y > room.h + 24) events.push({ type: 'die', why: '' });
   // cracked grates and shutters break under a slash or a roll
   if (room.doors) {
@@ -271,7 +279,7 @@ function update(dt) {
     }
   }
 
-  for (const e of game.enemies) updateEnemy(e, p, room, wdt, events, game.wtime, game.bullets);
+  for (const e of game.enemies) { e.offscreen = e.x < game.cam.x + 6 || e.x > game.cam.x + W - 6 || e.y - e.h < game.cam.y - 4 || e.y > game.cam.y + H + 4; updateEnemy(e, p, room, wdt, events, game.wtime, game.bullets); }
   updateBullets(game.bullets, game.enemies, room, p, wdt, events);
   if (audio.setChase) audio.setChase(game.enemies.some((e) => !e.dead && (e.state === 'fight' || e.state === 'chase')));
 

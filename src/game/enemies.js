@@ -245,7 +245,7 @@ function fightGunman(e, p, room, dt, events, bullets, K, dx, dy, dist) {
     tryHop(room, e, K);
     if (ground ? safeAhead(room, e, e.facing, dy > 12) : e.hopping) tv = e.facing * K.run;
   }
-  if (e.cool <= 0 && los && dist < 260 && ground) {
+  if (e.cool <= 0 && los && dist < 260 && ground && !e.offscreen) { // never fires from off screen
     e.act = 'aim'; e.actT = K.aim;
     const ax = tx - s.x, ay = ty - s.y, n = Math.hypot(ax, ay) || 1;
     e.aimDir = { x: ax / n, y: ay / n };
@@ -928,12 +928,15 @@ function outline(e, pose) {
   for (const [x, y, c, em] of add) if (!has(x, y)) put(x, y, c, em);
 }
 
+// in time slow enemies glow a little so the green grade keeps them readable (main sets it)
+let ENEMY_GLOW = 0;
+export function setEnemyGlow(v) { ENEMY_GLOW = v; }
 function blit(D, sx, sy, f, rot, lift, pivotY) {
   if (!rot) {
     for (const i of touched) {
       const lx = (i % BW) - OX, ly = ((i / BW) | 0) - OY, x = sx + lx * f, y = sy + ly;
       D.px(x, y, bufC[i], bufA[i]);
-      if (bufE[i]) D.aux(x, y, 0, bufE[i]);
+      if (bufE[i] || ENEMY_GLOW) D.aux(x, y, 0, Math.max(bufE[i] || 0, ENEMY_GLOW));
     }
   } else {
     let R = 0;

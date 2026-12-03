@@ -509,7 +509,7 @@ export function createRenderer(canvas) {
   const BL = [];
   for (let i = 0, w = W >> 1, h = H >> 1; i < 5; i++, w = Math.max(1, w >> 1), h = Math.max(1, h >> 1)) BL.push([target(w, h, true), target(w, h, true)]);
   // tuning: exposure, bloom threshold/knee, background blur (sigma in internal px), ghost and pulse
-  const LOOK = { exposure: 1.55, ambient: 0.8, thr: 0.62, knee: 0.4, emit: 0.7, bloom: 1, farBlur: 2.6, midBlur: 1.1, ghost: 0.5, pulseLen: 0.45 };
+  const LOOK = { exposure: 1.55, ambient: 0.8, thr: 0.62, knee: 0.4, emit: 0.7, bloom: 1, farBlur: 2.6, midBlur: 1.1, ghost: 0.22, pulseLen: 0.45 };
   const dynT = texture(W, H, null), dynXT = texture(W, H, null), hudT = texture(W, H, null);
 
   let room = null;
