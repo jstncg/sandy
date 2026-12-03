@@ -272,7 +272,7 @@ function computePrompts(p, room) {
   if (p.grounded && !p.sliding) {
     const ahead = p.x + p.facing * 5;
     const blockedTall = overlapsSolid(room, ahead, p.y, p.w, T.HIT_H);
-    const lowGap = blockedTall && !overlapsSolid(room, ahead, p.y, p.w, T.SLIDE_H) && overlapsSolid(room, ahead, p.y + 3, p.w, 2);
+    const lowGap = blockedTall && !overlapsSolid(room, ahead, p.y, p.w, T.SLIDE_H) && !overlapsSolid(room, ahead + p.facing * 10, p.y, p.w, T.SLIDE_H) && overlapsSolid(room, ahead, p.y + 3, p.w, 2);
     if (lowGap && p.abilities.dash) out.push({ id: 'slide', x: p.x, y: p.y - 24, keys: ['SHIFT'], text: 'DASH UNDER' });
     if (lowGap && !p.abilities.dash) out.push({ id: 'slide-locked', x: p.x, y: p.y - 24, keys: [], text: 'TOO LOW TO CRAWL' });
   }
@@ -566,12 +566,15 @@ function drawGuide(cam) {
     const k = Math.min((W / 2 - 14) / Math.abs(dx || 1e-6), (H / 2 - 14) / Math.abs(dy || 1e-6));
     ax = Math.round(cx + dx * k); ay = Math.round(cy + dy * k); ang = Math.atan2(dy, dx);
   }
-  const a = 0.55 + 0.45 * Math.sin(game.time * 3), col = [Math.round(235 * a), Math.round(230 * a), Math.round(225 * a)];
-  for (let i = 0; i < 6; i++) for (const s of [-1, 1]) {
-    const bx = -i, by = s * i; // a ">" pointing along +x, rotated
-    const x = ax + Math.round(bx * Math.cos(ang) - by * Math.sin(ang)), y = ay + Math.round(bx * Math.sin(ang) + by * Math.cos(ang));
-    hud.px(x, y, col);
+  const a = 0.7 + 0.3 * Math.sin(game.time * 3), col = [Math.round(255 * a), Math.round(240 * a), Math.round(170 * a)];
+  // a bold ">" (two strokes, dark outline) pointing along ang: big enough to spot at a glance on any wall
+  const pts = [];
+  for (let i = 0; i < 9; i++) for (const s of [-1, 1]) for (const t of [0, 1]) {
+    const bx = -i - t, by = s * i; // a ">" pointing along +x, rotated
+    pts.push([ax + Math.round(bx * Math.cos(ang) - by * Math.sin(ang)), ay + Math.round(bx * Math.sin(ang) + by * Math.cos(ang))]);
   }
+  for (const [x, y] of pts) for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) hud.px(x + ox, y + oy, [10, 8, 14]);
+  for (const [x, y] of pts) hud.px(x, y, col);
 }
 function render() {
   if (!game.room) return;

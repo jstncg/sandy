@@ -78,7 +78,7 @@ export function keyTarget(p, room) {
 function attachGrapple(p, g, src, events) {
   const len = Math.hypot(p.x - g.x, p.y - GR.HAND - g.y);
   p.grapple = { x: g.x, y: g.y, point: g, len, reelTo: Math.max(GR.MIN_REEL, Math.min(len * GR.REEL_TO, len - GR.LIFT)), t: 0, src };
-  p.sliding = 0; p.h = T.HIT_H; p.jumping = false; p.fling = 0; p.dashT = 0; p.dashes = 1;
+  p.sliding = 0; p.h = T.HIT_H; p.jumping = false; p.fling = 0; p.dashT = 0; p.dashes = 1; p.stamina = T.STAMINA; // a hook refills grip like the ground does
   events.push({ type: 'grapple', x: g.x, y: g.y });
 }
 
