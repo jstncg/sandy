@@ -12,7 +12,7 @@ const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 let fails = 0;
 let checks = 0; // vacuous-truth guard: a run that checks less than MIN_CHECKS things is a failure, not a green
-const MIN_CHECKS = 18;
+const MIN_CHECKS = 19;
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 
 const HELPERS = () => {
@@ -135,6 +135,7 @@ async function open(q) {
     const res = g.state, results = g.results && { ...g.results };
     return { start, cleared, res, results };
   });
+  await page.screenshot({ path: path.join(out, '2a-results.png') });
   // replay (rec 28): R on the results card plays the clearing try back, with a held impact frame on each kill
   const rp = await ev(() => {
     const g = __game, before = { room: g.roomId, x: g.player.x, n: g.enemies.length };
@@ -158,6 +159,7 @@ async function open(q) {
   });
   r.after = r2;
   check('?floor=1&zone=1-3 starts at zone 1-3', r.start.floor === 1 && r.start.zone === '1-3', r.start);
+  check('two quick kills chain a 2X combo (100 + 200), the card shows score, best combo and a rank', r.results && r.results.score === 300 && r.results.combo === 2 && ['S', 'A', 'B', 'C'].includes(r.results.rank), r.results);
   check('last zone cleared -> floor results card with time and deaths', r.cleared && r.res === 'results' && r.results && r.results.time > 0 && r.results.deaths === 0, r.results);
   check('SPACE on the results card starts floor 2 in its own room with a title card', r.after.state === 'play' && r.after.floor === 2 && r.after.zone === '2-1' && r.after.room === 'm2' && !!r.after.card, r.after);
   await page.screenshot({ path: path.join(out, '3-floor2.png') });

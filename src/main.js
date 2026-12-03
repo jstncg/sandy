@@ -143,7 +143,7 @@ function roomFor(id) {
 function startFloor(n, zoneId) {
   const f = getFloor(n);
   if (!f) { endGame(); return; }
-  game.floor = { n, def: f, t: 0, deaths: 0, kills0: game.kills, replays: [] };
+  game.floor = { n, def: f, t: 0, deaths: 0, kills0: game.kills, replays: [], score: 0, zoneScore0: 0, bestCombo: 0 };
   game.results = null; game.ended = false; game.msgT = 0;
   enterZone(zoneId ? zoneIndex(f, zoneId) : 0, true);
   game.titleCard = { s: f.name, sub: 'FLOOR ' + n + (f.sub ? ': ' + f.sub : ''), t: 3.2 };
@@ -180,7 +180,9 @@ function resetZone(mode) {
   game.items = (z.items || []).map((it) => ({ ...it }));
   game.bullets = [];
   if (mode === 'restart') bloodDrop(blood); else bloodKeep(blood); // a failed try's blood goes; a new zone keeps the old
-  if (mode === 'restart') { resetProps(game.props); if (game.boss) resetBossPhase(game.boss); }
+  if (mode === 'restart') { resetProps(game.props); if (game.boss) resetBossPhase(game.boss); game.floor.score = game.floor.zoneScore0; }
+  else game.floor.zoneScore0 = game.floor.score;
+  game.combo = { n: 0, t: 0, pop: 0, tag: '' }; game.finisherT = 0;
   if (mode !== 'enter') {
     const keep = p.abilities;
     Object.assign(p, createPlayer(z.entry.x, z.entry.y));
@@ -213,6 +215,7 @@ function checkClear(silent) {
   if (silent) return;
   game.flash = Math.max(game.flash, 0.3); game.flashCol = TEAL.map((v) => v / 255);
   game.clearPop = 1.2; audio.pickup(); audio.coin();
+  game.finisherT = 0.75; // the last kill of a zone plays out in slow motion
 }
 function nextZone() {
   const f = game.floor.def, i = game.zone.idx + 1;
@@ -220,7 +223,8 @@ function nextZone() {
   game.rec = null;
   if (i >= f.zones.length) {
     game.state = 'results';
-    game.results = { name: f.name, n: game.floor.n, time: game.floor.t, deaths: game.floor.deaths, kills: game.kills - game.floor.kills0 };
+    const fl = game.floor, kills = game.kills - fl.kills0;
+    game.results = { name: f.name, n: fl.n, time: fl.t, deaths: fl.deaths, kills, score: fl.score, combo: fl.bestCombo, rank: floorRank(fl, kills) };
     game.slow.on = false; game.slow.vis = 0; game.titleCard = null; game.msgT = 0; game.clearPop = 0;
     return;
   }
@@ -410,6 +414,39 @@ function drawDeathMark(cam) {
   hud.rect(tx - 3, ty - 2, textWidth(m.label) + 6, 9, [10, 4, 8], Math.round(a * 0.8));
   drawText(hud, m.label, tx, ty, red.map((v) => Math.round(v * a / 255)));
 }
+// ---------- score, combo and rank (Hotline Miami-flavoured, on top of the one-hit rules) ----------
+// Kills inside 2.2 s of each other chain a combo; each kill scores 100 x the combo, +50 in the air, +150 for a kill
+// by the environment. A death puts the score back to where the zone started. The floor card grades the run S to C.
+const COMBO_T = 2.2;
+function scoreKill(ev, p) {
+  const c = game.combo, fl = game.floor;
+  c.n = c.t > 0 ? c.n + 1 : 1; c.t = COMBO_T; c.pop = 1;
+  let pts = 100 * c.n, tag = '';
+  if (ev.e && ev.e.styleTag === 'ENVIRONMENT') { pts += 150; tag = 'ENVIRONMENT +150'; }
+  else if (!p.grounded) { pts += 50; tag = 'AIR +50'; }
+  c.tag = tag; fl.score += pts; fl.bestCombo = Math.max(fl.bestCombo, c.n);
+  game.popups.push({ x: ev.x ?? ev.e.x, y: (ev.y ?? ev.e.y - 16) - 26, s: String(pts), t: 0.9, c: MAG });
+}
+function floorRank(fl, kills) {
+  const per = kills ? fl.score / (kills * 100) : 0;
+  if (fl.deaths === 0 && per >= 1.8) return 'S';
+  if (fl.deaths <= 3 && per >= 1.4) return 'A';
+  if (fl.deaths <= 8) return 'B';
+  return 'C';
+}
+function drawCombo() {
+  const c = game.combo, fl = game.floor;
+  if (!c || !fl) return;
+  const sc = String(fl.score).padStart(6, '0');
+  drawText(hud, sc, W - textWidth(sc) - 8, 26, MAG);
+  if (c.n < 2 || c.t <= 0) return;
+  const a = clamp(c.t / 0.4, 0, 1), s = c.n + 'X', sz = c.pop > 0.7 ? 4 : 3;
+  const col = MAG.map((v) => Math.round(v * a)), x = W - 8 - textWidth(s) * sz, y = 38 - (sz - 3) * 3; // under the score
+  bigText(hud, s, x + 1, y + 1, sz, [20, 6, 18].map((v) => Math.round(v * a)));
+  bigText(hud, s, x, y, sz, col);
+  const lab = c.tag || 'COMBO';
+  drawText(hud, lab, W - 8 - textWidth(lab), y + sz * 6 + 3, (c.tag ? YEL : WHITE).map((v) => Math.round(v * a)));
+}
 function killKit(ev) {
   const p = game.player;
   deathMark(ev, p);
@@ -462,15 +499,20 @@ function drawZoneHud() {
 }
 function drawResults() {
   const r = game.results;
-  hud.rect(120, 70, 240, 120, [8, 7, 12], 235);
+  hud.rect(110, 58, 260, 150, [8, 7, 12], 235);
   const title = 'FLOOR ' + r.n + ' CLEAR';
-  bigText(hud, title, Math.floor((W - textWidth(title) * 2) / 2), 84, 2, TEAL);
-  drawText(hud, r.name, Math.floor((W - textWidth(r.name)) / 2), 102, DIM);
-  const rows = [['CLEAR TIME', fmtTime(r.time)], ['DEATHS', String(r.deaths)], ['KILLS', String(r.kills)]];
-  rows.forEach(([a, b], i) => { drawText(hud, a, 150, 120 + i * 12, WHITE); drawText(hud, b, 330 - textWidth(b), 120 + i * 12, YEL); });
-  if (hasReplay()) { const rp = 'R: WATCH THE REPLAY'; drawText(hud, rp, Math.floor((W - textWidth(rp)) / 2), 160, DIM); }
+  bigText(hud, title, Math.floor((W - textWidth(title) * 2) / 2), 68, 2, TEAL);
+  drawText(hud, r.name, Math.floor((W - textWidth(r.name)) / 2), 86, DIM);
+  const rows = [['CLEAR TIME', fmtTime(r.time)], ['DEATHS', String(r.deaths)], ['KILLS', String(r.kills)], ['BEST COMBO', (r.combo || 0) + 'X'], ['SCORE', String(r.score || 0)]];
+  rows.forEach(([a, b], i) => { drawText(hud, a, 126, 102 + i * 12, WHITE); drawText(hud, b, 280 - textWidth(b), 102 + i * 12, i === 4 ? MAG : YEL); });
+  if (r.rank) { // the grade, big, to the right
+    const rc = { S: [255, 120, 220], A: [255, 210, 90], B: [150, 220, 255], C: [160, 150, 170] }[r.rank];
+    drawText(hud, 'RANK', 318, 100, DIM);
+    bigText(hud, r.rank, 314, 112, 6, rc);
+  }
+  if (hasReplay()) { const rp = 'R: WATCH THE REPLAY'; drawText(hud, rp, Math.floor((W - textWidth(rp)) / 2), 172, DIM); }
   const s = 'PRESS SPACE', k = 0.65 + 0.35 * Math.sin(game.time * 3);
-  drawText(hud, s, Math.floor((W - textWidth(s)) / 2), 174, WHITE.map((v) => Math.round(v * k)));
+  drawText(hud, s, Math.floor((W - textWidth(s)) / 2), 190, WHITE.map((v) => Math.round(v * k)));
 }
 
 function snapCamera() {
@@ -686,7 +728,8 @@ function update(dt) {
   sl.k += ((sl.on ? SLOW.K : 1) - sl.k) * Math.min(1, dt * (sl.on ? 14 : 22));
   sl.vis += ((sl.on ? 1 : 0) - sl.vis) * Math.min(1, dt * (sl.on ? 10 : 16));
   if (audio.setTimeScale) audio.setTimeScale(sl.k);
-  const wdt = dt * sl.k;
+  if (game.finisherT > 0) game.finisherT -= dt;
+  const wdt = dt * sl.k * (game.finisherT > 0 ? 0.22 + 0.78 * (1 - game.finisherT / 0.75) ** 3 : 1);
   game.wtime += wdt;
 
   p.slowmo = sl.on;
@@ -787,6 +830,7 @@ function update(dt) {
     if (ev.type === 'shoot') { if (audio.gunshot) audio.gunshot(); game.shake = Math.max(game.shake, 1.5); for (const e of game.enemies) hearNoise(e, ev.x, ev.y, 160); }
     if (ev.type === 'deflect') { game.hitFlash = 1; /* impact frame */ recEvent('deflect', ev.x ?? p.x, ev.y ?? p.y - 10, ev.dx ?? p.facing, ev.dy ?? 0); if (audio.deflect) audio.deflect(); if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.05); game.shake = Math.max(game.shake, 2); sparks(ev.x, ev.y, 8, [255, 240, 160]); }
     if (ev.type === 'parry' || ev.type === 'block') { game.hitFlash = 0.8; if (audio.deflect) audio.deflect(); game.shake = Math.max(game.shake, 2.5); sparks(ev.x ?? p.x, ev.y ?? p.y - 10, 10, ev.type === 'parry' ? [255, 220, 120] : [200, 220, 255]); game.staggerT = Math.max(game.staggerT || 0, 0.35); }
+    if (ev.type === 'propKill' && ev.e) ev.e.styleTag = 'ENVIRONMENT';
     if (ev.type === 'propKill' && ev.e) killEnemy(ev.e, ev.dx || 0, ev.dy || 0, events);
     if (ev.type === 'noise') for (const e of game.enemies) if (!e.dead && (!game.floor || e.zone === game.zone.id)) hearNoise(e, ev.x, ev.y, ev.r || 140);
     if (ev.type === 'shake') game.shake = Math.max(game.shake, ev.amount || 3);
@@ -799,6 +843,7 @@ function update(dt) {
     if (ev.type === 'bossDead' && game.floor) { game.hitstop = 0.2; game.shake = 7; game.flash = 0.5; game.flashCol = [1, 0.9, 0.8]; say('THE COLLECTOR IS DOWN', 3); game.bossEndT = 2.6; }
     if (ev.type === 'spawn' && game.zone) for (const d of ev.defs || []) { const e = createEnemy({ ...d }); e.zone = game.zone.id; e.spawned = true; game.enemies.push(e); }
     if (ev.type === 'spark') sparks(ev.x, ev.y, 5, [255, 200, 120]);
+    if (ev.type === 'enemyDown' && game.floor && game.combo) scoreKill(ev, p);
     if (ev.type === 'enemyDown') {
       game.kills++; game.used.kill = (game.used.kill || 0) + 1;
       if (audio.kill) audio.kill(); else audio.coin();
@@ -807,8 +852,8 @@ function update(dt) {
       if (ev.e && FAIR_KINDS.has(ev.e.kind)) game.bullets = game.bullets.filter((b) => !(b.owner === 'enemy' && b.from === ev.e)); // fairness (rec 6)
       refillDash(p); game.slow.meter = Math.min(1, game.slow.meter + SLOW.KILL);
       const ex = ev.x ?? ev.e.x, ey = ev.y ?? ev.e.y - 16, loot = 5 + ((game.kills * 7) % 11);
-      game.coins += loot; game.popups.push({ x: ex, y: ey - 14, s: '+$' + loot, t: 1.0 });
-      sparks(ex, ey, 16, [170, 230, 255]); coinBurst(ex, ey, ev.dx || 0, 6);
+      sparks(ex, ey, 16, [170, 230, 255]);
+      if (!game.floor) { game.coins += loot; game.popups.push({ x: ex, y: ey - 14, s: '+$' + loot, t: 1.0 }); coinBurst(ex, ey, ev.dx || 0, 6); } // loot is the free-roam game; floors score instead
       bloodSpray(blood, ex, ey, ev.dx || p.facing, ev.dy || 0, ev.e && ev.e.kind === 'brute' ? 110 : 80);
       // Katana Zero-style kill: a cut line across the screen along the slash, a 1-frame bleach, an impact ring
       const kdx = ev.dx || p.facing, kdy = ev.dy || 0;
@@ -843,6 +888,7 @@ function update(dt) {
   updateParticles(dt);
   updateCamera(dt);
   if (game.msgT > 0) game.msgT -= dt;
+  if (game.combo) { if (game.combo.t > 0) game.combo.t -= dt; if (game.combo.pop > 0) game.combo.pop -= dt * 6; }
   if (game.miss) { game.miss.t -= dt; if (game.miss.t <= 0) game.miss = null; }
   if (game.titleCard) { game.titleCard.t -= dt; if (game.titleCard.t <= 0) game.titleCard = null; }
   if (game.state === 'play' && game.floor) recFrame();
@@ -944,7 +990,7 @@ function drawHud() {
     drawCrosshair(null);
     return;
   }
-  drawText(hud, '$' + game.coins, 8, 8, YEL);
+  if (!game.floor) drawText(hud, '$' + game.coins, 8, 8, YEL);
   drawMeter();
   for (const q of game.prompts) drawPrompt(q);
   for (const q of game.popups) drawText(hud, q.s, Math.round(q.x - game.cam.x - textWidth(q.s) / 2), Math.round(q.y - game.cam.y), q.c || YEL, Math.min(255, q.t * 400));
@@ -994,7 +1040,7 @@ function drawPrompt(q) {
 }
 // Time-slow meter, top left: a row of cells that drain while time is slow and refill after.
 function drawMeter() {
-  const sl = game.slow, n = 12, x0 = 8, y0 = 28;
+  const sl = game.slow, n = 12, x0 = 8, y0 = game.floor ? 16 : 28;
   drawText(hud, sl.on ? 'SLOW' : 'TIME', x0, y0 - 8, sl.on ? [120, 255, 140] : DIM);
   const lit = sl.meter * n;
   for (let i = 0; i < n; i++) {
@@ -1003,7 +1049,7 @@ function drawMeter() {
     hud.rect(x0 + i * 5, y0, 4, 5, c);
   }
   if (sl.lock && Math.floor(game.time * 6) % 2) drawText(hud, 'EMPTY', x0 + n * 5 + 4, y0, RED);
-  if (game.kills) drawText(hud, 'KO ' + game.kills, x0, y0 + 9, [200, 190, 210]);
+  if (game.kills && !game.floor) drawText(hud, 'KO ' + game.kills, x0, y0 + 9, [200, 190, 210]);
 }
 // Crosshair at the mouse: the slash, the lunge and throws all go this way.
 function drawCrosshair(p) {
@@ -1152,7 +1198,7 @@ function render() {
   if (game.room.hooks && game.room.hooks.drawDyn) game.room.hooks.drawDyn(api, dyn, cam);
   if (game.state !== 'replay') drawHud();
   if (game.state !== 'title' && game.room.hooks && game.room.hooks.drawHud) game.room.hooks.drawHud(api, hud);
-  if (game.state !== 'title' && game.state !== 'replay' && game.floor) { drawZoneHud(); drawDeathMark(cam); }
+  if (game.state !== 'title' && game.state !== 'replay' && game.floor) { drawZoneHud(); if (game.state !== 'results') drawCombo(); drawDeathMark(cam); }
   if (game.state === 'results' && game.results) drawResults();
   if (game.state === 'replay' && game.replay) drawReplay();
   if (game.paused) { drawControls(game.state === 'title' ? 'CONTROLS' : 'PAUSED: CLICK OR H TO GO ON'); drawSettings(); }

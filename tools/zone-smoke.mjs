@@ -21,6 +21,7 @@ for (const f of FLOORS) for (const z of f.zones) {
     const ok = !errors.length && r.zone === z.id && r.deaths === 0;
     if (!ok) bad++;
     console.log(`${ok ? 'ok  ' : 'BAD '} ${z.id} ${JSON.stringify(r)} ${errors.slice(0, 2).join(' | ')}`);
+    if (process.env.SHOTS) { await page.evaluate(() => { __game.titleCard = null; __game.msgT = 0; __step(2); }); await page.screenshot({ path: path.join(process.env.SHOTS, z.id + '.png') }); } // SHOTS=<dir>: one frame per zone for a contact sheet
   } catch (e) { bad++; console.log(`BAD  ${z.id} did not load: ${e.message.split('\n')[0]} ${errors.slice(0, 2).join(' | ')}`); }
   await page.close();
 }
