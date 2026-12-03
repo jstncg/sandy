@@ -329,7 +329,7 @@ function update(dt) {
       game.state = 'caught'; game.caughtT = ev.type === 'die' ? 0.5 : 0.9; game.flash = 0.45; game.flashCol = [0.6, 0.05, 0.12];
       p.caught = true; game.shake = 4; game.slow.on = false; game.deaths = (game.deaths || 0) + 1;
       if (audio.death) audio.death(); else audio.caught();
-      if (ev.why) say(ev.why, 0.6); else if (ev.type === 'killPlayer') say('DEAD', 0.8);
+      if (ev.why) say(ev.why, 0.6); else if (ev.type === 'killPlayer') say('DEAD', 1.0);
     }
   }
   game.prompts = computePrompts(p, room);
@@ -449,7 +449,7 @@ function drawHud() {
     }
   }
   if (game.msgT > 0 && game.msg) {
-    const big = game.msg === 'CAUGHT';
+    const big = game.msg === 'CAUGHT' || game.msg === 'DEAD';
     if (big) bigText(hud, game.msg, Math.floor((W - textWidth(game.msg) * 3) / 2), 110, 3, RED);
     else drawText(hud, game.msg, Math.floor((W - textWidth(game.msg)) / 2), 240, game.ended ? MAG : WHITE);
   }
