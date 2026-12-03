@@ -207,3 +207,6 @@ only) passes.
   26 px inside out of the glare, come in hunting, and the screen flashes red with GUNMEN AT BOTH DOORS.
 - New e2e-solve bot: roll his charge when he is 62 px away, run him down and cut his back in the stun (21 checks).
 - All suites green.
+- Phase 2 mines: the first mine to land gets a popup "MINE: SLASH IT BACK AT HIM" with a ring (the tester never knew
+  what a mine looked like). The floor coin sacks in the cash cage lost their gold glint and got a tied neck, so they
+  read as sacks, not mines.

@@ -905,6 +905,7 @@ function update(dt) {
       for (const d of ev.defs || []) { const e = createEnemy({ ...d, x: d.x + (d.face || 1) * 26 }); e.zone = game.zone.id; e.spawned = true; e.state = 'notice'; e.timer = 0.5; e.hunt = true; game.enemies.push(e); }
       say('GUNMEN AT BOTH DOORS', 2.2); game.flash = Math.max(game.flash, 0.25); game.flashCol = [1, 0.15, 0.2];
     }
+    if (ev.type === 'mineLand') { game.popups.push({ x: ev.x, y: ev.y - 14, s: 'MINE: SLASH IT BACK AT HIM', t: 2, c: [255, 214, 90] }); game.rings.push({ x: ev.x, y: ev.y, t: 0.22 }); }
     if (ev.type === 'bossStun') { game.popups.push({ x: ev.x ?? p.x, y: (ev.y ?? p.y) - 26, s: 'BACK OPEN', t: 1.4, c: [255, 214, 90] }); game.rings.push({ x: ev.x ?? p.x, y: ev.y ?? p.y, t: 0.22 }); }
     if (ev.type === 'spark') sparks(ev.x, ev.y, 5, [255, 200, 120]);
     if (ev.type === 'doorBang') { // pounding from behind a shut door: dust off the shutter, a thud you feel

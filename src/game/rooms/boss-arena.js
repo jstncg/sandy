@@ -199,8 +199,8 @@ function paint(room) {
   ledgerStack(play, 232, FL - 20, 4, 2);
   for (const [x, n] of [[262, 3], [280, 2]]) for (let k = 0; k < n; k++) { // coin sacks
     const cx = x + k * 7, cy = FL - 8;
-    for (let j = 0; j < 8; j++) for (let i = -4; i <= 4; i++) if (i * i + (j - 4) * (j - 4) < 18) play.px(cx + i, cy + j - 4, shade(hex('#7a5c3c'), i < 0 ? 1.1 : 0.75));
-    play.px(cx, cy - 6, P.gold); play.aux(cx, cy - 6, 0, 120);
+    for (let j = 0; j < 8; j++) for (let i = -4; i <= 4; i++) if (i * i + (j - 4) * (j - 4) < 18) play.px(cx + i, cy + j - 4, shade(hex('#6a5640'), i < 0 ? 0.85 : 0.6));
+    play.rect(cx - 1, cy - 10, 3, 3, shade(hex('#6a5640'), 0.7)); play.rect(cx - 2, cy - 8, 5, 1, P.steelD); // a tied neck: a sack, not a mine (fun check)
   }
   // pinned debt notices and posters, old ledger scribbles on the wall
   for (const [x, y] of [[92, 186], [118, 172], [360, 178], [384, 190], [182, 112], [282, 116]]) poster(play, x, y, 9, 12, x + y);

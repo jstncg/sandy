@@ -290,6 +290,7 @@ function updateMines(b, ctx, dt, events, room) {
       const tx = Math.floor(m.x / 8), ty = Math.floor((m.y + 2) / 8), tyPrev = Math.floor((py + 2) / 8);
       if (m.vy > 0 && ty !== tyPrev && tileAt(room, tx, ty) === ONEWAY) { m.y = ty * 8 - 2; m.state = 'armed'; m.t = 0; }
       if (m.y >= ar.floorY - 2) { m.y = ar.floorY - 2; m.state = 'armed'; m.t = 0; }
+      if (m.state === 'armed' && !b.mineTaught) { b.mineTaught = true; events.push({ type: 'mineLand', x: m.x, y: m.y }); } // the first one gets named
       if (solidAtPx(room, m.x, m.y - 2) && m.state === 'fly') { m.vx *= -0.3; m.x = px; }
     } else if (m.state === 'back') {
       m.x += m.vx * dt; m.y += m.vy * dt;
