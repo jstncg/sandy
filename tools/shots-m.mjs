@@ -7,9 +7,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const SPOTS = [
-  ['m1', 'start', 120, 328], ['m1', 'wires', 640, 328], ['m1', 'well', 860, 328], ['m1', 'roofs', 900, 160], ['m1', 'grate', 1240, 328],
-  ['m2', 'awnings', 260, 384], ['m2', 'hall', 700, 240], ['m2', 'fishshop', 1080, 384], ['m2', 'boots', 1110, 112], ['m2', 'shutter', 1600, 384],
-  ['m3', 'shaft', 40, 296], ['m3', 'pipe1', 300, 296], ['m3', 'cable', 760, 296], ['m3', 'pit2', 1250, 296], ['m3', 'exit', 1800, 296],
+  ['m1', 'start', 120, 328], ['m1', 'pit', 470, 328], ['m1', 'hook', 598, 328], ['m1', 'well', 860, 328], ['m1', 'roofs', 900, 160], ['m1', 'grate', 1240, 328],
+  ['m2', 'awnings', 260, 384], ['m2', 'hall', 700, 240], ['m2', 'fishshop', 1080, 384], ['m2', 'boots', 1110, 112], ['m2', 'hookgap', 1240, 384], ['m2', 'shutter', 1600, 384],
+  ['m3', 'shaft', 40, 296], ['m3', 'pipe1', 300, 296], ['m3', 'cable', 760, 296], ['m3', 'ring', 1110, 296], ['m3', 'pit2', 1250, 296], ['m3', 'exit', 1800, 296],
 ];
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const out = path.resolve(process.argv[2] || 'shots');
