@@ -9,9 +9,9 @@ import { hex, mix, shade } from '../engine/painter.js';
 // ---------------------------------------------------------------------------------------------------------------
 // Tuning
 export const ENEMY_KINDS = {
-  thug: { w: 8, h: 30, walk: 34, run: 100, windup: 0.35, swing: 0.12, recover: 0.38, reach: 20, swingReach: 23, lunge: 70, hop: 250 },
-  gunman: { w: 8, h: 30, walk: 30, run: 80, aim: 0.6, lock: 0.15, cool: 1.4, near: 90, far: 160, bullet: 240, hop: 250 },
-  brute: { w: 12, h: 38, walk: 24, run: 55, windup: 0.6, swing: 0.16, recover: 0.6, reach: 24, swingReach: 28, lunge: 40, hop: 230 },
+  thug: { w: 8, h: 30, walk: 34, run: 95, windup: 0.45, swing: 0.12, recover: 0.38, reach: 20, swingReach: 23, lunge: 70, hop: 250 },
+  gunman: { w: 8, h: 30, walk: 30, run: 80, aim: 0.8, lock: 0.15, cool: 1.4, near: 90, far: 160, bullet: 240, hop: 250 },
+  brute: { w: 12, h: 38, walk: 24, run: 50, windup: 0.8, swing: 0.16, recover: 0.7, reach: 20, swingReach: 24, lunge: 40, hop: 230 },
 };
 export const ENEMY_TUNE = {
   SEE_FRONT: 170, SEE_BACK: 60, SEE_DY: 90, NOTICE: 0.25, LOSE_DIST: 320, LOSE_TIME: 3,
@@ -111,7 +111,7 @@ export function updateEnemy(e, p, room, dt, events, time, bullets) {
 
   if (e.state === 'patrol') {
     e.aim = null;
-    if (sees(e, p, room)) notice(e, p, events);
+    if (!(p.graceT > 0) && sees(e, p, room)) notice(e, p, events); // a fresh arrival or respawn gets 2 s of peace
     else if (e.patrol) {
       const [a, b] = e.patrol;
       if (e.x < a - 3) e.facing = 1; else if (e.x > b + 3) e.facing = -1;
@@ -433,7 +433,7 @@ export function populate(room, seed) {
   // candidate spots every 6 px on qualifying floor, minus the safe zones (start, entries, checkpoints, exits, hazards)
   const cands = [];
   runs.forEach((run, ri) => {
-    for (let x = run.x0 + 10; x <= run.x1 - 10; x += 6) if (!nearKeyPoint(room, x, run.y - 15, 90)) cands.push({ x, ri, k: r() });
+    for (let x = run.x0 + 10; x <= run.x1 - 10; x += 6) if (!nearKeyPoint(room, x, run.y - 15, 140)) cands.push({ x, ri, k: r() });
   });
   const want = Math.min(12, Math.round(cands.length * 6 / 150));
   cands.sort((a, b) => a.k - b.k);

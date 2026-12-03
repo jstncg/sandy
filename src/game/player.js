@@ -645,6 +645,7 @@ function drawHeld(kind, h) {
 }
 
 // Blit the local buffer to the layer. Shaded normally, or a flat glowing silhouette for an afterimage.
+let KIT_GLOW = 0; // in time slow Kit glows a little so the green grade keeps his colours
 function blitKit(D, sx, sy, f, tint) {
   for (let y = y0b; y <= y1b; y++) for (let x = x0b; x <= x1b; x++) {
     const k = y * BW + x, m = bM[k];
@@ -660,7 +661,7 @@ function blitKit(D, sx, sy, f, tint) {
       if ((bM[k - BW] && bP[k - BW] > P) || (bM[k + 1] && bP[k + 1] > P) || (bM[k - 1] && bP[k - 1] > P) || (bM[k + BW] && bP[k + BW] > P)) l--;
       l = l < 0 ? 0 : l > 3 ? 3 : l;
     }
-    D.px(X, Y, PALS[m][l]); D.aux(X, Y, 0, bE[k]);
+    D.px(X, Y, PALS[m][l]); D.aux(X, Y, 0, Math.max(bE[k], KIT_GLOW));
   }
 }
 
@@ -685,6 +686,7 @@ function sweep(sl) {
 
 // Draw Kit into the dynamic layer at screen coords (sx, sy = feet): dust, afterimages, Kit, the slash, the lunge cue.
 export function drawPlayer(D, p, sx, sy, time) {
+  KIT_GLOW = p.slowmo ? 110 : 0;
   sx = Math.round(sx); sy = Math.round(sy);
   for (const d of p.fx || []) drawDust(D, d, sx + d.x - p.x, sy + d.y - p.y);
   // afterimages, newest first; a ghost never paints over a pixel already drawn, so newer ones sit in front

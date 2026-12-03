@@ -73,6 +73,17 @@ function loadRoom(room, entry) {
   game.enemies = [...room.enemies, ...populate(room, seed)].map(createEnemy);
   game.items = [...(room.items || []), ...populateItems(room, seed + 1)].map((it) => ({ ...it }));
   game.lanterns = (room.grapplePoints || []).map((g) => ({ x: g.x, y: g.y, cool: 0 }));
+  // wide zap pits get extra lanterns over them, so a jump plus lunges always carries Kit across
+  const runs = [];
+  for (const h of [...(room.hazards || [])].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    const last = runs[runs.length - 1];
+    if (last && last.y === h.y && h.x <= last.x + last.w + 1) last.w = Math.max(last.w, h.x + h.w - last.x); else runs.push({ x: h.x, y: h.y, w: h.w });
+  }
+  for (const z of runs) if (z.w > 90) for (let x = z.x + 60; x < z.x + z.w - 30; x += 80) {
+    const y = z.y - 40;
+    if (!overlapsSolid(room, x, y + 6, 8, 12) && !game.lanterns.some((l) => Math.hypot(l.x - x, l.y - y) < 50)) game.lanterns.push({ x, y, cool: 0 });
+  }
+  game.player.graceT = 2;
   game.bullets = [];
   game.pickups = room.pickups.map((p) => ({ ...p, taken: false }));
   game.checkpoint = (entry && room.entries && room.entries[entry]) || room.checkpoints[0];
@@ -104,6 +115,7 @@ function respawn() {
   game.diedOnly = false;
   for (const e of game.enemies) resetEnemy(e);
   game.bullets = []; game.slow.meter = 1; game.slow.on = false;
+  p.graceT = 2; p.invuln = 1; game.respawnFreeze = 0.45; game.msgT = 0;
   snapCamera();
 }
 
@@ -212,7 +224,9 @@ function update(dt) {
   game.wtime += wdt;
 
   p.slowmo = sl.on;
-  updatePlayer(p, input, room, dt, events, game.cam);
+  if (p.graceT > 0) p.graceT -= dt;
+  // just respawned: stand still a moment so a held key doesn't walk Kit straight back into what killed him
+  if (game.respawnFreeze > 0) { game.respawnFreeze -= dt; p.vx = 0; } else updatePlayer(p, input, room, dt, events, game.cam);
   // parkour deaths are quick: a zap or a fall puts Kit back at the checkpoint
   if (!p.caught && room.hazards && room.hazards.some((z) => p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - p.h < z.y + z.h))
     events.push({ type: 'die', why: 'ZAP!' });
@@ -307,7 +321,7 @@ function update(dt) {
       game.state = 'caught'; game.caughtT = ev.type === 'die' ? 0.5 : 0.9; game.flash = 0.45; game.flashCol = [0.6, 0.05, 0.12];
       p.caught = true; game.shake = 4; game.slow.on = false; game.deaths = (game.deaths || 0) + 1;
       if (audio.death) audio.death(); else audio.caught();
-      if (ev.why) say(ev.why, 0.6); else if (ev.type === 'killPlayer') say('DEAD. CLICK SLASHES, SHIFT SLOWS TIME', 1.6);
+      if (ev.why) say(ev.why, 0.6); else if (ev.type === 'killPlayer') say('DEAD', 0.8);
     }
   }
   game.prompts = computePrompts(p, room);

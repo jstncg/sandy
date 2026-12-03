@@ -150,7 +150,7 @@ async function open(q = 'room=m1') {
     const o = {}; for (const id of ids) { const r = ROOMS[id](); o[id] = [r.enemies.length, E.populate(r, 1).length, E.populateItems(r, 2).length]; } return o;
   }, ids);
   const total = Object.values(counts).reduce((a, c) => a + c[0] + c[1], 0), base = Object.values(counts).reduce((a, c) => a + c[0], 0);
-  check('far more enemies across the world (base, extra, items per room)', total >= base * 3 && Object.values(counts).every((c) => c[0] + c[1] >= 2), { base, total, counts });
+  check('far more enemies across the world (base, extra, items per room)', total >= base * 2.5 && Object.values(counts).every((c) => c[0] + c[1] >= 1), { base, total, counts });
   await page.close();
 }
 await browser.close(); server.close();
