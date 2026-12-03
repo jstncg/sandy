@@ -217,7 +217,8 @@ function update(dt) {
   // exit
   // exits: rectangles that lead to another room (room.exits), or the old single room.exit
   for (const ex of room.exits || []) {
-    const inside = p.x >= ex.x0 && p.x <= ex.x1 && p.y >= ex.y0 && p.y <= ex.y1;
+    // Kit's body (feet to head) touching the strip counts: landing leaves feet a hair below a floor top (float drift)
+    const inside = p.x >= ex.x0 && p.x <= ex.x1 && p.y >= ex.y0 - 1 && p.y - p.h <= ex.y1 + 1;
     if (ex.digit && ex.digit === game.arrivedVia) { if (!inside && game.time - game.arrivedAt > 0.6) game.arrivedVia = null; continue; } // no bouncing straight back
     if (inside) { goTo(ex.to, ex.entry); break; }
   }
