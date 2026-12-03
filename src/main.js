@@ -392,7 +392,7 @@ function zapBounce(p) {
   say('ZAP!', 0.5); audio.land(); sparks(p.x, p.y - 2, 12, [150, 230, 255]); game.shake = Math.max(game.shake, 2.5); game.flash = 0.12; game.flashCol = [0.5, 0.8, 1];
 }
 function useLantern(l, p) {
-  l.cool = 1.2; refillDash(p); audio.pickup(); sparks(l.x, l.y, 10, [255, 150, 230]);
+  l.cool = 1.2; refillDash(p); game.slow.meter = Math.min(1, game.slow.meter + 0.3); audio.pickup(); sparks(l.x, l.y, 10, [255, 150, 230]);
   game.used.lantern = (game.used.lantern || 0) + 1;
 }
 function sparks(x, y, n, c) {
@@ -568,7 +568,7 @@ function update(dt) {
   }
   updateBullets(game.bullets, game.enemies, room, p, wdt, events);
   if (game.props) updateProps(game.props, { room, player: p, enemies: game.enemies, bullets: game.bullets, wtime: game.wtime }, wdt, events);
-  if (game.boss) updateBoss(game.boss, { room, player: p, bullets: game.bullets, enemies: game.enemies, wtime: game.wtime, meter: game.slow.meter }, wdt, events);
+  if (game.boss) updateBoss(game.boss, { room, player: p, bullets: game.bullets, enemies: game.enemies, wtime: game.wtime, meter: game.slow.meter, items: game.items }, wdt, events);
   if (audio.setChase) audio.setChase(game.enemies.some((e) => !e.dead && (e.state === 'fight' || e.state === 'chase')));
 
   // pickups (coins only now; every move is there from the start)

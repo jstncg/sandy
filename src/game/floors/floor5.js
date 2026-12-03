@@ -13,7 +13,7 @@ export const FLOOR = {
       items: [],
       props: [],
     },
-    // 5-1 the boss arena; the boss builder owns the geometry. The entry is a guess: check it against boss-arena.js.
-    { id: '5-1', room: 'boss', boss: true, box: { x0: 0, y0: 0, x1: 480, y1: 272 }, entry: { x: 48, y: 248 } },
+    // 5-1 the boss arena; the boss builder owns the geometry. Entry from boss-arena.js (FLOOR_Y 240, left side).
+    { id: '5-1', room: 'boss', boss: true, box: { x0: 0, y0: 0, x1: 480, y1: 272 }, entry: { x: 76, y: 240 } },
   ],
 };
