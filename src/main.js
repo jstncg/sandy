@@ -13,6 +13,7 @@ import { updateDoors } from './game/blockout.js';
 import { getFloor, zoneIndex, FLOORS, TEAL, counted, aliveCount, closeGate, openGate, gateRect, gateCells, inRect, clampCam, fmtTime, slashBlockedBy } from './game/zones.js';
 import { createProps, resetProps, updateProps, slashProps, losBlocked, drawProps, propLights } from './game/props.js';
 import { createBoss, resetBossPhase, updateBoss, slashBoss, drawBoss, bossLights, drawBossBar } from './game/boss.js';
+import { createRonin, updateRonin, slashRonin, drawRonin, roninLights, drawRoninBar, drawRoninLine } from './game/ronin.js';
 
 const canvas = document.getElementById('game');
 function resize() {
@@ -47,8 +48,9 @@ const game = {
   settings: loadSettings(),
 };
 window.__game = game;
+if (params.has('test')) window.__menuItems = () => menuItems(); // menu test hook
 function loadSettings() {
-  const s = { shake: true, hitpause: true };
+  const s = { shake: true, hitpause: true, master: 0.8, music: 1, sfx: 1 };
   try { Object.assign(s, JSON.parse(localStorage.getItem('small-change-settings') || '{}')); } catch (e) { /* storage off */ }
   return s;
 }
@@ -167,10 +169,19 @@ function startFloor(n, zoneId) {
   game.results = null; game.ended = false; game.msgT = 0;
   enterZone(zoneId ? zoneIndex(f, zoneId) : 0, true);
   game.titleCard = { s: f.name, sub: f.sub || '', t: 3.2, fast: true };
-  if (!params.has('test')) try { localStorage.setItem('small-change-floor', String(n)); } catch (e) { /* storage off */ }
+  if (game.state !== 'title' && (!params.has('test') || params.has('saves'))) try { localStorage.setItem('small-change-floor', String(n)); } catch (e) { /* storage off */ }
 }
 // The end (Justin, Dec 3): THANKS FOR PLAYING, then two buttons: back to the menu, or the secret boss (not built yet).
-const END_BTNS = [{ id: 'menu', s: 'RETURN TO MENU' }, { id: 'secret', s: 'SECRET BOSS: SOON' }];
+const END_BTNS = [{ id: 'menu', s: 'RETURN TO MENU' }, { id: 'secret', s: 'FIGHT THE SECRET BOSS' }];
+// The secret boss (Justin, Dec 3): the Ronin, in the Collector's arena, after the end card. Not a numbered floor.
+const SECRET_FLOOR = { name: 'THE RONIN', sub: '', zones: [{ id: 'S-1', room: 'boss', ronin: true, box: { x0: 0, y0: 0, x1: 480, y1: 272 }, entry: { x: 76, y: 240 } }] };
+function startSecret() {
+  game.floor = { n: 99, secret: true, def: SECRET_FLOOR, t: 0, deaths: 0, kills0: game.kills, replays: [], score: 0, zoneScore0: 0, bestCombo: 0 };
+  game.results = null; game.ended = false; game.msgT = 0; game.roninEndT = 0; game.bossEndT = 0;
+  enterZone(0, true);
+  game.titleCard = { s: SECRET_FLOOR.name, sub: '', t: 2.4, fast: true };
+  game.state = 'play'; game.missQuietT = 0.4;
+}
 function endBtnRects() { return END_BTNS.map((b, i) => { const w = textWidth(b.s) + 16; return { ...b, x: Math.floor((W - w) / 2), y: 150 + i * 22, w, h: 15 }; }); }
 function updateEnd(dt) {
   game.endT = (game.endT || 0) + dt;
@@ -180,8 +191,8 @@ function updateEnd(dt) {
   if (input.pressed.has('KeyS') || input.pressed.has('ArrowDown')) game.endSel = 1;
   if (game.endHover >= 0) game.endSel = game.endHover;
   const go = game.endT > 0.8 && ((input.mouse.clicked && game.endHover >= 0) || input.jumpPressed() || input.pressed.has('Enter'));
-  if (go && END_BTNS[game.endSel || 0].id === 'menu') { startFloor(1); game.state = 'title'; game.endT = 0; }
-  else if (go) { game.endNope = 0.6; if (audio.emptyMeter) audio.emptyMeter(); }
+  if (go && END_BTNS[game.endSel || 0].id === 'menu') { game.state = 'title'; startFloor(1); game.endT = 0; game.menu = null; }
+  else if (go) { game.endT = 0; startSecret(); }
   if (game.endNope > 0) game.endNope -= dt;
 }
 function drawEnd() {
@@ -190,7 +201,7 @@ function drawEnd() {
   const t = 'THANKS FOR PLAYING', tw = textWidth(t) * 3;
   bigText(hud, t, Math.floor((W - tw) / 2), 70, 3, [255, 150, 225].map((v) => Math.round(v * k)));
   endBtnRects().forEach((r, i) => {
-    const sel = (game.endSel || 0) === i, off = r.id === 'secret';
+    const sel = (game.endSel || 0) === i, off = false;
     hud.rect(r.x, r.y, r.w, r.h, sel ? [40, 20, 46] : [16, 10, 20], Math.round(230 * k));
     if (sel) { hud.rect(r.x, r.y, r.w, 1, MAG); hud.rect(r.x, r.y + r.h - 1, r.w, 1, MAG); }
     const c = off ? (sel && game.endNope > 0 ? RED : DIM) : sel ? WHITE : [200, 195, 210];
@@ -217,6 +228,7 @@ function pauseAction(id) {
   game.replay = null; game.sceneReplay = null; game.tape = null; game.kitDeath = null; game.results = null;
   startFloor(n);
   game.state = id === 'quit' ? 'title' : 'play';
+  if (id === 'quit') game.menu = null; // the main menu
   if (id === 'restart') game.missQuietT = 0.4;
 }
 function drawPause() {
@@ -229,7 +241,98 @@ function drawPause() {
     drawText(hud, r.s, r.x + 8, r.y + 4, sel ? WHITE : [200, 195, 210]);
   });
 }
+// ---------- main menu (Justin, Dec 3): continue, new game, level select (beaten stages), settings, controls ----------
+const progress = loadRun();
+function loadRun() {
+  const r = { beaten: [], endSeen: false, ronin: false };
+  try { Object.assign(r, JSON.parse(localStorage.getItem('small-change-progress') || '{}')); } catch (e) { /* storage off */ }
+  return r;
+}
+function saveRun() { if (params.has('test') && !params.has('saves')) return; try { localStorage.setItem('small-change-progress', JSON.stringify(progress)); } catch (e) { /* storage off */ } }
+function markBeaten(n) { if (!progress.beaten.includes(n)) { progress.beaten.push(n); progress.beaten.sort((a, b) => a - b); saveRun(); } }
+function savedFloor() { try { return +localStorage.getItem('small-change-floor') || 0; } catch (e) { return 0; } }
+function applyMix() { const s = game.settings; if (audio.setVolume) audio.setVolume(s.master ?? 0.8); if (audio.setMix) audio.setMix({ music: s.music ?? 1, sfx: s.sfx ?? 1 }); }
+function menuItems() {
+  const m = game.menu || (game.menu = { page: 'main', sel: 0 }), S = game.settings;
+  const bar = (v) => '[' + '#'.repeat(Math.round((v ?? 1) * 10)) + '-'.repeat(10 - Math.round((v ?? 1) * 10)) + ']';
+  const onoff = (b) => (b ? 'ON' : 'OFF');
+  if (m.page === 'levels') {
+    const out = FLOORS.map((f, i) => { const n = i + 1, open = n === 1 || progress.beaten.includes(n - 1) || progress.beaten.includes(n); return { id: 'floor', n, s: open ? f.name : '???', off: !open }; });
+    if (progress.endSeen) out.push({ id: 'secret', s: 'THE RONIN' });
+    out.push({ id: 'back', s: 'BACK' });
+    return out;
+  }
+  if (m.page === 'settings') return [
+    { id: 'master', s: 'MASTER VOLUME  ' + bar(S.master), slider: true },
+    { id: 'music', s: 'MUSIC          ' + bar(S.music), slider: true },
+    { id: 'sfx', s: 'SOUND EFFECTS  ' + bar(S.sfx), slider: true },
+    { id: 'shake', s: 'SCREEN SHAKE   ' + onoff(S.shake) },
+    { id: 'hitpause', s: 'HIT-PAUSE      ' + onoff(S.hitpause) },
+    { id: 'fullscreen', s: 'FULLSCREEN     ' + onoff(!!document.fullscreenElement) },
+    { id: 'back', s: 'BACK' },
+  ];
+  if (m.page === 'controls') return [{ id: 'back', s: 'BACK' }];
+  const cont = savedFloor();
+  return [
+    { id: 'continue', s: 'CONTINUE', off: !cont },
+    { id: 'new', s: 'NEW GAME' },
+    { id: 'levels', s: 'LEVEL SELECT' },
+    { id: 'settings', s: 'SETTINGS' },
+    { id: 'controls', s: 'CONTROLS' },
+  ];
+}
+function menuRects(items) {
+  const m = game.menu, top = m.page === 'controls' ? 228 : m.page === 'settings' ? 76 : 92, w = m.page === 'settings' ? 210 : 150;
+  return items.map((it, i) => ({ ...it, x: Math.floor((W - w) / 2), y: top + i * 19, w, h: 15 }));
+}
+function menuGo(page) { game.menu.page = page; game.menu.sel = page === 'main' ? 0 : 0; if (page === 'main') { const it = menuItems(); game.menu.sel = it[0].off ? 1 : 0; } }
+function ensureMenu() { if (!game.menu) { game.menu = { page: 'main', sel: 0 }; menuGo('main'); } }
+function playFrom(fn) { audio.start(); applyMix(); game.state = 'play'; fn(); game.missQuietT = 0.4; game.menu = null; if (game.zone && game.zone.def.prompt) say(game.zone.def.prompt, 4); }
+function updateMenu() {
+  ensureMenu();
+  const m = game.menu, items = menuItems(), rs = menuRects(items), n = items.length, mx = input.mouse.x, my = input.mouse.y;
+  const hov = rs.findIndex((r) => mx >= r.x && mx < r.x + r.w && my >= r.y && my < r.y + r.h);
+  if (game.menuMx !== mx || game.menuMy !== my) { if (hov >= 0) m.sel = hov; game.menuMx = mx; game.menuMy = my; }
+  const step = (d) => { let k = m.sel; for (let i = 0; i < n; i++) { k = (k + d + n) % n; if (!items[k].off) break; } m.sel = k; };
+  if (input.pressed.has('KeyW') || input.pressed.has('ArrowUp')) step(-1);
+  if (input.pressed.has('KeyS') || input.pressed.has('ArrowDown')) step(1);
+  m.sel = clamp(m.sel, 0, n - 1);
+  const it = items[m.sel];
+  const lr = (input.pressed.has('KeyD') || input.pressed.has('ArrowRight') ? 1 : 0) - (input.pressed.has('KeyA') || input.pressed.has('ArrowLeft') ? 1 : 0);
+  if (it.slider && lr) { const S = game.settings; S[it.id] = clamp(Math.round(((S[it.id] ?? 1) + lr * 0.1) * 10) / 10, 0, 1); saveSettings(); audio.start(); applyMix(); if (audio.pickup) audio.pickup(); }
+  if (input.pressed.has('Escape') && m.page !== 'main') { menuGo('main'); return; }
+  const go = (input.mouse.clicked && hov >= 0) || input.pressed.has('Space') || input.pressed.has('Enter') || input.pressed.has('KeyZ') || input.interactPressed(); // not W/Up: those move the cursor
+  if (!go || it.off) return;
+  const S = game.settings;
+  switch (it.id) {
+    case 'continue': playFrom(() => startFloor(savedFloor() || 1)); break;
+    case 'new': try { localStorage.removeItem('small-change-floor'); } catch (e) { /* storage off */ } playFrom(() => startFloor(1)); break;
+    case 'levels': case 'settings': case 'controls': menuGo(it.id); break;
+    case 'floor': playFrom(() => startFloor(it.n)); break;
+    case 'secret': playFrom(() => startSecret()); break;
+    case 'back': menuGo('main'); break;
+    case 'shake': case 'hitpause': S[it.id] = !S[it.id]; saveSettings(); break;
+    case 'fullscreen': try { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); } catch (e) { /* not allowed here */ } break;
+    case 'master': case 'music': case 'sfx': if (input.mouse.clicked) { const r = rs[m.sel]; S[it.id] = clamp(Math.round((mx - r.x) / r.w * 10) / 10, 0, 1); saveSettings(); audio.start(); applyMix(); } break;
+    default: break;
+  }
+}
+function drawMenu() {
+  ensureMenu();
+  const m = game.menu, items = menuItems(), rs = menuRects(items);
+  const head = { main: '', levels: 'LEVEL SELECT', settings: 'SETTINGS', controls: '' }[m.page];
+  if (m.page === 'controls') drawControls('CONTROLS', 50);
+  else hud.rect(rs[0].x - 10, rs[0].y - (head ? 22 : 10), rs[0].w + 20, rs.length * 19 + (head ? 28 : 16), [8, 7, 12], 200);
+  if (head) drawText(hud, head, Math.floor((W - textWidth(head)) / 2), rs[0].y - 16, MAG);
+  rs.forEach((r, i) => {
+    const sel = m.sel === i;
+    hud.rect(r.x, r.y, r.w, r.h, sel ? [40, 20, 46] : [16, 10, 20], 230);
+    if (sel) { hud.rect(r.x, r.y, r.w, 1, MAG); hud.rect(r.x, r.y + r.h - 1, r.w, 1, MAG); }
+    drawText(hud, r.s, r.x + 8, r.y + 4, r.off ? [70, 66, 80] : sel ? WHITE : [200, 195, 210]);
+  });
+}
 function endGame() {
+  progress.endSeen = true; if (game.floor && game.floor.secret) progress.ronin = true; saveRun();
   game.state = 'end'; game.endT = 0; game.endSel = 0; game.results = null; game.msgT = 0;
   if (!params.has('test')) try { localStorage.removeItem('small-change-floor'); } catch (e) { /* storage off */ }
   return;
@@ -247,7 +350,8 @@ function enterZone(i, load) {
   game.zone = { idx: i, id: z.id, def: z, cleared: false, gateSaved: null, openT: 0 };
   game.clearPop = 0; // the last zone's CLEAR doesn't follow Kit into this one
   game.props = createProps(z.props || [], game.room);
-  game.boss = z.room === 'boss' ? createBoss(game.room) : null;
+  game.boss = z.room === 'boss' && !z.ronin ? createBoss(game.room) : null;
+  game.ronin = z.ronin ? createRonin(game.room) : null;
   resetZone(load ? 'load' : 'enter');
   if (z.prompt && !game.hints['zone:' + z.id]) { game.hints['zone:' + z.id] = true; say(z.prompt, 3.5); }
 }
@@ -262,7 +366,7 @@ function resetZone(mode) {
   game.items = (z.items || []).map((it) => ({ ...it }));
   game.bullets = [];
   if (mode === 'restart') bloodDrop(blood); else bloodKeep(blood); // a failed try's blood goes; a new zone keeps the old
-  if (mode === 'restart') { if (game.deathMark) game.deathMark.t = Math.min(game.deathMark.t, 0.9); resetProps(game.props); if (game.boss) game.boss = createBoss(game.room); /* Justin, Dec 3: a death restarts the whole fight */ game.floor.score = game.floor.zoneScore0; }
+  if (mode === 'restart') { if (game.deathMark) game.deathMark.t = Math.min(game.deathMark.t, 0.9); resetProps(game.props); if (game.boss) game.boss = createBoss(game.room); if (game.ronin) game.ronin = createRonin(game.room); /* Justin, Dec 3: a death restarts the whole fight */ game.floor.score = game.floor.zoneScore0; }
   else game.floor.zoneScore0 = game.floor.score;
   game.combo = { n: 0, t: 0, pop: 0, tag: '' }; game.finisherT = 0;
   if (mode !== 'enter') {
@@ -288,7 +392,7 @@ function resetZone(mode) {
 function checkClear(silent) {
   const zs = game.zone;
   if (!zs || zs.cleared) return;
-  if (aliveCount(game.enemies, zs.id) > 0 || (game.boss && !game.boss.dead)) return;
+  if (aliveCount(game.enemies, zs.id) > 0 || (game.boss && !game.boss.dead) || (game.ronin && !game.ronin.gone)) return;
   if (zs.pending && zs.pending.length) { // next wave: alarm flash, they come in already hunting
     for (const d of zs.pending) { const e = createEnemy({ ...d }); e.zone = zs.id; e.state = 'notice'; e.timer = 0.25; e.hunt = true; game.enemies.push(e); }
     zs.pending = []; game.flash = Math.max(game.flash, 0.35); game.flashCol = [1, 0.15, 0.2];  game.shake = Math.max(game.shake, 3);
@@ -607,6 +711,7 @@ function deathCause(ev) {
   if (k && SMASHERS[k]) return 'smash';
   if (by === 'zap' || by === 'cable' || by === 'puddle' || by === 'laser') return 'zap';
   if (by === 'charge' || by === 'shockwave' || by === 'mine') return 'smash';
+  if (by === 'ronin') return 'slice';
   return 'shot';
 }
 function startKitDeath(ev, p) {
@@ -635,7 +740,7 @@ function killKit(ev) {
   // the scene's tape runs backward to its first frame (Justin, Dec 3: a death starts the scene over, and you see it go)
   game.state = 'dead'; game.deadT = 0; game.rewindFrom = { x: p.x, y: p.y };
   p.caught = true; game.slow.on = false; game.deaths = (game.deaths || 0) + 1; game.floor.deaths++;
-  game.flash = 0.35; game.flashCol = [0.25, 1, 0.45];
+  game.flash = 0.35; game.flashCol = [0.25, 0.7, 1];
   if (game.settings.shake) game.shake = 3;
   if (audio.death) audio.death(); else audio.caught();
 }
@@ -705,6 +810,7 @@ function drawZoneHud() {
   const list = counted(game.enemies, zs.id);
   list.forEach((e, i) => hud.rect(W - 8 - (list.length - i) * 5 + 1, 17, 3, 3, e.dead ? [50, 46, 56] : [235, 90, 90]));
   if (game.boss && game.floor) drawBossBar(game.boss, hud);
+  if (game.ronin && game.floor) { drawRoninBar(game.ronin, hud); drawRoninLine(game.ronin, hud, game.cam); }
   if (game.clearPop > 0) {
     const a = clamp(game.clearPop * 2, 0, 1), c = TEAL.map((v) => Math.round(v * a));
     bigText(hud, 'CLEAR', Math.floor((W - textWidth('CLEAR') * 3) / 2), 70, 3, c);
@@ -806,6 +912,7 @@ function allLights() {
     out.push(...zoneLights());
     if (game.props) out.push(...propLights(game.props, game.cam));
     if (game.boss && game.floor) out.push(...bossLights(game.boss));
+    if (game.ronin && game.floor) out.push(...roninLights(game.ronin));
   }
   if (!dark) out.push(...guideLights(MAX_LIGHTS - 1 - out.length));
   // a faint warm rim light that follows Kit so the player never loses them in shadow (not counted by guards' eyes)
@@ -845,7 +952,7 @@ function coinBurst(x, y, dir, n) {
 
 function update(dt) {
   // H or Esc: controls screen and pause. Backquote: frame meter.
-  if (input.pressed.has('KeyH') || input.pressed.has('Escape')) game.paused = !game.paused;
+  if ((input.pressed.has('KeyH') || input.pressed.has('Escape')) && game.state !== 'title') game.paused = !game.paused; // the title menu handles Esc itself
   if (input.pressed.has('Backquote')) game.showPerf = !game.showPerf;
   if (game.paused) {
     // settings (rec 25): 1 = screen shake, 2 = hit-pause, saved for next time
@@ -858,10 +965,7 @@ function update(dt) {
   game.time += dt;
   if (game.state === 'end') { updateEnd(dt); input.endStep(); return; }
   if (game.state === 'title') {
-    if (input.mouse.clicked || input.jumpPressed() || input.interactPressed()) {
-      game.state = 'play'; game.missQuietT = 0.4; audio.start();
-      if (game.zone && game.zone.def.prompt) say(game.zone.def.prompt, 4); // the zone's lesson, after the title, not under it
-    }
+    updateMenu();
     titleCam(dt);
     input.endStep();
     return;
@@ -917,6 +1021,7 @@ function update(dt) {
     if (game.clearPop > 0) game.clearPop -= dt;
     if (input.pressed.has('KeyR') && hasReplay()) { startReplay(); input.endStep(); return; }
     if (input.jumpPressed() || input.mouse.clicked) {
+      markBeaten(game.floor.n);
       if (game.floor.n >= FLOORS.length) endGame(); else { startFloor(game.floor.n + 1); game.state = 'play'; }
     }
     input.endStep();
@@ -948,10 +1053,10 @@ function update(dt) {
   // time slow: hold Shift (or Q). The world crawls, Kit moves at full speed, the meter drains, then time snaps back.
   const sl = game.slow;
   const wantSlow = input.slowHeld() && !p.caught;
-  if (!wantSlow) sl.lock = false;
+  if (!wantSlow) { sl.lock = false; sl.forced = false; }
   if (!sl.on && wantSlow && !sl.lock && sl.meter > SLOW.MIN) { // engages the frame Shift goes down, costs a little
     sl.on = true; sl.k = SLOW.K; sl.meter = Math.max(0, sl.meter - SLOW.COST);
-    audio.slowIn && audio.slowIn(); game.flash = Math.max(game.flash, 0.12); game.flashCol = [0.3, 1, 0.45]; game.used.slow = (game.used.slow || 0) + 1;
+    audio.slowIn && audio.slowIn(); game.flash = Math.max(game.flash, 0.12); game.flashCol = [0.3, 0.75, 1]; game.used.slow = (game.used.slow || 0) + 1;
   }
   if (sl.on && (!wantSlow || sl.meter <= 0)) {
     sl.on = false; audio.slowOut && audio.slowOut();
@@ -1017,6 +1122,7 @@ function update(dt) {
       deflectBullets(game.bullets, hitFn, p.slash.dx, p.slash.dy, events);
       for (const l of game.lanterns) if (l.cool <= 0 && hitFn(l.x, l.y, 6)) useLantern(l, p);
       if (game.boss && game.floor) slashBoss(game.boss, hitFn, p.slash.dx, p.slash.dy, p, events);
+      if (game.ronin && game.floor) slashRonin(game.ronin, hitFn, p, events, game.slow.on);
     }
   }
   for (const l of game.lanterns) { l.cool = Math.max(0, l.cool - dt); if (l.cool <= 0 && !p.caught && Math.hypot(l.x - p.x, l.y - (p.y - 7)) < 13) useLantern(l, p); }
@@ -1039,6 +1145,7 @@ function update(dt) {
   updateBullets(game.bullets, game.enemies, room, p, wdt, events);
   if (game.props) updateProps(game.props, { room, player: p, enemies: game.enemies, bullets: game.bullets, wtime: game.wtime }, wdt, events);
   if (game.boss && game.floor) updateBoss(game.boss, { room, player: p, bullets: game.bullets, enemies: game.enemies, wtime: game.wtime, meter: game.slow.meter, items: game.items }, wdt, events);
+  if (game.ronin && game.floor) updateRonin(game.ronin, { room, player: p }, wdt, events);
   if (audio.setChase) audio.setChase(game.enemies.some((e) => !e.dead && (e.state === 'fight' || e.state === 'chase')));
 
   // pickups (coins only now; every move is there from the start)
@@ -1090,6 +1197,18 @@ function update(dt) {
       sparks(ev.x, ev.y, 30, [255, 120, 110]); game.rings.push({ x: ev.x, y: ev.y, t: 0.3 });
       game.hitFlash = 1; if (audio.splat) { audio.splat(1.6); audio.splat(1.2); } if (audio.gunshot) audio.gunshot();
     }
+    if (ev.type === 'roninHit') { // they bounce apart; in Kit's slow time the slow snaps off and he must let go of Shift (Justin, Dec 3)
+      game.hitFlash = 1; if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.08); sparks(ev.x, ev.y, 16, [200, 250, 255]);
+      if (audio.kill) audio.kill(); if (audio.deflect) audio.deflect();
+      if (ev.slow && game.slow.on) { game.slow.on = false; game.slow.lock = true; game.slow.forced = true; if (audio.slowOut) audio.slowOut(); game.flash = Math.max(game.flash, 0.25); game.flashCol = [0.4, 1, 1]; }
+    }
+    if (ev.type === 'roninClash') { sparks(ev.x, ev.y, 12, [255, 240, 170]); game.rings.push({ x: ev.x, y: ev.y, t: 0.2 }); if (audio.deflect) audio.deflect(); if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.05); }
+    if (ev.type === 'roninSlowTell') { if (audio.roninTell) audio.roninTell(); }
+    if (ev.type === 'roninSlow') { game.flash = Math.max(game.flash, 0.18); game.flashCol = [0.3, 0.95, 1]; if (audio.slowIn) audio.slowIn(); }
+    if (ev.type === 'roninSlash') { if (audio.slash) audio.slash(); }
+    if (ev.type === 'roninDash' || ev.type === 'roninRoll') { if (audio.dash) audio.dash(); }
+    if (ev.type === 'roninParting') { game.hitstop = 0.25; game.shake = 6; game.flash = 0.4; game.flashCol = [0.5, 1, 1]; if (audio.deflect) audio.deflect(); }
+    if (ev.type === 'roninGone') game.roninEndT = 1.4;
     if (ev.type === 'bossDead' && game.floor) { game.hitstop = 0.2; game.shake = 7; game.flash = 0.5; game.flashCol = [1, 0.9, 0.8]; game.bossEndT = 2.6; }
     if (ev.type === 'spawn' && game.zone) { // the Collector's door men step inside out of the door glare and come in hunting
       for (const d of ev.defs || []) { const e = createEnemy({ ...d, x: d.x + (d.face || 1) * 26 }); e.zone = game.zone.id; e.spawned = true; e.state = 'notice'; e.timer = 0.5; e.hunt = true; game.enemies.push(e); }
@@ -1097,6 +1216,7 @@ function update(dt) {
     }
     if (ev.type === 'bossMissile') { sparks(ev.x, ev.y, 6, [255, 180, 90]); if (audio.missile) audio.missile(); }
     if (ev.type === 'bossMissileTell') { if (audio.alert) audio.alert(); }
+    if (ev.type === 'bossMissileLock') { if (audio.lockOn) audio.lockOn(); }
     if (ev.type === 'bossMissileBoom') { sparks(ev.x, ev.y, 18, [255, 190, 110]); game.rings.push({ x: ev.x, y: ev.y, t: 0.3 }); game.shake = Math.max(game.shake, 4); if (audio.boom) audio.boom(); }
     if (ev.type === 'bossMineHit') { sparks(ev.x, ev.y, 24, [255, 200, 110]); game.rings.push({ x: ev.x, y: ev.y, t: 0.3 }); game.flash = Math.max(game.flash, 0.3); game.flashCol = [1, 0.7, 0.4]; if (audio.gunshot) audio.gunshot(); }
     if (ev.type === 'bossStun') { game.rings.push({ x: ev.x ?? p.x, y: ev.y ?? p.y, t: 0.22 }); }
@@ -1147,6 +1267,7 @@ function update(dt) {
   }
   updateBlood(blood, room, wdt, game.enemies);
   if (game.bossEndT > 0 && (game.bossEndT -= dt) <= 0 && game.floor && game.zone) nextZone(); // boss down: floor results, then the ending
+  if (game.roninEndT > 0 && (game.roninEndT -= dt) <= 0) { game.ronin = null; endGame(); } // endGame records the win // he ran off: the game ends
   // clear-all opens the gate; walking into the next rect hands over to the next zone (or ends the floor)
   if (game.floor && game.zone && game.state === 'play' && !p.caught && !game.ended) {
     checkClear(false);
@@ -1272,9 +1393,7 @@ function drawHud() {
     bigText(hud, t, Math.floor((W - tw) / 2), 14, 3, [255, 150, 225]);
     const s = 'A RAINY NIGHT. ONE SMALL BLADE. THE WHOLE TRIAD.';
     drawText(hud, s, Math.floor((W - textWidth(s)) / 2), 40, DIM);
-    drawControls('CONTROLS', 56);
-    const c = 'CLICK OR PRESS SPACE TO START', k = 0.65 + 0.35 * Math.sin(game.time * 3);
-    drawText(hud, c, Math.floor((W - textWidth(c)) / 2), 240, WHITE.map((v) => Math.round(v * k)));
+    drawMenu();
     drawCrosshair(null);
     return;
   }
@@ -1330,14 +1449,14 @@ function drawPrompt(q) {
 // The Sandevistan meter, top centre so it's always in view (Justin, Dec 3); under the boss bar in the boss fight.
 // A fixed bar: it drains while held and recharges only after release (no refills from kills, lanterns or phases).
 function drawMeter() {
-  const sl = game.slow, n = 12, cw = 7, w = n * cw - 1, x0 = Math.floor((W - w) / 2), y0 = game.boss && game.floor ? 38 : 14;
+  const sl = game.slow, n = 12, cw = 7, w = n * cw - 1, x0 = Math.floor((W - w) / 2), y0 = (game.boss || game.ronin) && game.floor ? 38 : 14;
   const label = 'SANDEVISTAN', lw = textWidth(label);
   hud.rect(x0 - 4, y0 - 10, w + 8, 18, [8, 7, 12], 150);
-  drawText(hud, label, Math.floor((W - lw) / 2), y0 - 8, sl.lock ? RED : sl.on ? [120, 255, 140] : DIM);
+  drawText(hud, label, Math.floor((W - lw) / 2), y0 - 8, sl.lock && !sl.forced ? RED : sl.on ? [130, 235, 255] : DIM);
   const lit = sl.meter * n;
   for (let i = 0; i < n; i++) {
     const full = i + 1 <= lit, part = !full && i < lit;
-    const c = sl.lock ? [120, 40, 50] : full ? (sl.on ? [150, 255, 160] : [90, 220, 120]) : part ? [50, 130, 70] : [30, 40, 36];
+    const c = sl.lock && !sl.forced ? [120, 40, 50] : full ? (sl.on ? [160, 245, 255] : [80, 200, 240]) : part ? [40, 110, 150] : [28, 36, 44];
     hud.rect(x0 + i * cw, y0, cw - 1, 4, c);
   }
 }
@@ -1529,6 +1648,7 @@ function render() {
   for (const e of game.enemies) drawEnemy(dynKeep, e, e.x - cam.x, e.y - cam.y, game.wtime); // keep-hue: enemies stay readable in the green
   if (game.props) drawProps(game.props, dyn, cam, game.wtime);
   if (game.boss && game.floor) drawBoss(game.boss, dyn, cam, game.wtime);
+  if (game.ronin && game.floor) drawRonin(game.ronin, dynKeep, cam, game.wtime);
   if (game.floor && game.state !== 'replay') drawGate(cam);
   if (game.state !== 'title') { drawGuides(cam); drawLanterns(cam); }
   drawBlood(blood, dyn, cam);
@@ -1575,6 +1695,7 @@ if (FLOOR_MODE) {
   if (!n && !params.has('test')) try { n = +localStorage.getItem('small-change-floor') || 0; } catch (e) { n = 0; }
   if (!getFloor(n)) n = 1;
   startFloor(n, zid);
+  if (params.has('secret')) startSecret(); // test hook: straight into the secret boss
 } else loadRoom(ROOMS[params.get('room') || START_ROOM](), params.get('entry'));
 if (params.has('x')) {
   game.player.x = +params.get('x'); game.player.y = +(params.get('y') || game.player.y);

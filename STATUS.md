@@ -15,6 +15,23 @@ only) passes.
 
 ## Log
 
+## Dec 3 ~18:00-18:40Z: secret Ronin fight, main menu, blue/aqua time slow
+
+- Secret boss "The Ronin" (`src/game/ronin.js`, `tools/e2e-ronin.mjs` 9/9): Kit's moves (dash, roll, wall kick), his
+  own time slow with a 0.14 s tell, nonstop attacks, one cut per opening, a cut during Kit's slow throws Kit back and
+  snaps the slow off, 5 cuts -> his line -> he runs off -> end card. Reached from the end card ("FIGHT THE SECRET
+  BOSS") or Level Select after the ending.
+- Art is our own (`tools/ronin-art.mjs`: kasa hat, long coat), in Justin's palette (black, white collar and belt,
+  maroon scabbard, gold trim). His Aside sheets were not used: they matched Zero's look and the brief was "Zero 1:1",
+  which CLAUDE.md rules out. Colors are fine; the silhouette stays ours.
+- Main menu (`tools/e2e-menu.mjs` 11/11): Continue / New Game / Level Select (beaten stages + the next) / Settings
+  (master, music, SFX, shake, hit-pause, fullscreen) / Controls. Esc backs out; Esc on the title no longer opens pause.
+  The menu's backdrop floor no longer counts as a save.
+- Time slow regraded from green to night blue -> aqua, aqua chromatic fringe, aqua/blue/violet afterimages, aqua meter.
+- Lesson: after adding a protection (idleGrace) rerun every suite that sets Kit up by hand; e2e-boss's __setup needed
+  `p.idleGrace = 0`.
+
+
 - 2026-12-02 19:40-19:46 UTC: references made in Aside (GPT Image 2.6 Flare) on Justin's Mac: 4 anchor candidates
   (about 10 s for all 4 in parallel), then 15 more from the locked anchor (3 each for Kit, enforcer, market, rooftops,
   back room; about 15 s). Picked and locked by Claude; reasons in `refs/LOCKED.md`. Flare only outputs 1024x1024, so

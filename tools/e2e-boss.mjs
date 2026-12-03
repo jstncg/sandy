@@ -33,7 +33,7 @@ const HELPERS = () => {
   // Kit standing on the floor at x, the boss parked (no attack starts) at bx facing face
   window.__setup = (x, bx, face) => {
     const g = __game, p = g.player, b = g.boss;
-    p.x = x; p.y = b.ar.floorY; p.vx = 0; p.vy = 0; p.graceT = 0; p.invuln = 0; p.slashCD = 0;
+    p.x = x; p.y = b.ar.floorY; p.vx = 0; p.vy = 0; p.graceT = 0; p.idleGrace = 0; p.invuln = 0; p.slashCD = 0;
     b.x = bx; b.facing = face; b.state = 'idle'; b.t = 0; b.gapT = 999; b.aim = null; b.laser = null; b.mines = []; b.waves = []; b.missiles = []; b.salvo = 0; b.salvoT = 0; b.onLedge = null; b.y = b.ar.floorY;
     g.bullets.length = 0; g.slow.meter = 1; g.respawnFreeze = 0;
     __step(2); return { p, b, g };

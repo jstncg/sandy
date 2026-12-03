@@ -40,7 +40,7 @@ export function createAudio() {
   let white = null, brown = null, drops = [], crackle = null, timer = 0;
   let room = { id: 'market', ...DEFAULT_AMB }, humLevel = null;
   let chase = false, chaseLive = false, nextBeat = 0, beatIdx = 0, nextDrop = 0, nextCrackle = 0;
-  let volume = 0.8, muted = false, foot = 1;
+  let volume = 0.8, muted = false, foot = 1, musicVol = 1, sfxVol = 1; // the menu's music and SFX sliders (0..1)
   // tape (time slow) state: kTarget from setTimeScale, kS smoothed in JS for the scheduler, tk = kS^0.7
   let kTarget = 1, kS = 1, kLast = 0, kSent = 1, tapeNode = null, tapeLP = null, world = null, rainSrcs = [];
   // music state
@@ -174,7 +174,7 @@ export function createAudio() {
       const cv = ctx.createConvolver(); cv.buffer = ir;
       slowSend = gain(0); chain(slowSend, filt('highpass', 180, 0.7), cv, filt('lowpass', 5200, 0.6), gain(0.9), master);
       world.connect(slowSend);
-      sfx = gain(1.35); sfx.connect(master); sfx.connect(slowSend); // more punch on every effect (Justin, Dec 3); the limiter catches peaks
+      sfx = gain(1.35 * sfxVol); sfx.connect(master); sfx.connect(slowSend); // more punch on every effect (Justin, Dec 3); the limiter catches peaks
     }
     if (ctx.createConstantSource) { tapeNode = ctx.createConstantSource(); tapeNode.offset.value = 0; tapeNode.start(); }
     crunch = ctx.createWaveShaper();
@@ -325,7 +325,7 @@ export function createAudio() {
   ];
 
   function buildMusic() {
-    musicOut = gain(musicOn ? MUSIC_VOL : 0); musicOut.connect(world);
+    musicOut = gain(musicOn ? MUSIC_VOL * musicVol : 0); musicOut.connect(world);
     musicDry = gain(1); musicDry.connect(musicOut);
     duck = gain(1); duck.connect(musicDry); // sidechain pump: dipped on every kick
     // reverb: generated stereo impulse, 1.8 s exponential tail
@@ -474,7 +474,7 @@ export function createAudio() {
     if (!ctx || !musicOut) return;
     const t = ctx.currentTime;
     musicOut.gain.cancelScheduledValues(t);
-    musicOut.gain.setTargetAtTime(on ? MUSIC_VOL : 0, t, on ? 0.05 : 0.35);
+    musicOut.gain.setTargetAtTime(on ? MUSIC_VOL * musicVol : 0, t, on ? 0.05 : 0.35);
     if (on) { mStep = 0; nextStep = t + 0.08; }
   }
 
@@ -507,6 +507,14 @@ export function createAudio() {
       setTimeout(() => { if (!chase) { chaseLive = false; chaseBus.gain.setTargetAtTime(1, ctx.currentTime, 0.01); } }, 2200);
     }
   }
+  // Music and SFX levels from the settings menu (0..1). The master level is setVolume.
+  function setMix(m) {
+    if (typeof m.music === 'number') musicVol = Math.max(0, Math.min(1, m.music));
+    if (typeof m.sfx === 'number') sfxVol = Math.max(0, Math.min(1, m.sfx));
+    if (!ctx) return;
+    if (musicOut && musicOn) musicOut.gain.setTargetAtTime(MUSIC_VOL * musicVol, ctx.currentTime, 0.05);
+    if (sfx) sfx.gain.setTargetAtTime(1.35 * sfxVol, ctx.currentTime, 0.05);
+  }
   function setVolume(v) {
     volume = Math.max(0, Math.min(1, +v || 0));
     if (master) master.gain.setTargetAtTime(volume, ctx.currentTime, 0.05);
@@ -526,7 +534,7 @@ export function createAudio() {
   addEventListener('pointerdown', () => { if (!ctx || ctx.state !== 'running') start(); });
 
   const audio = {
-    start, setRoom, setChase, setVolume, setMuted, setTimeScale,
+    start, setRoom, setChase, setVolume, setMix, setMuted, setTimeScale,
     // Music on/off (on by default: it starts with start()). Turning it back on restarts the loop from bar 1.
     music(on = true) { setMusic(on); return musicOn; },
     track(url) { loadTrack(url); },
@@ -595,6 +603,12 @@ export function createAudio() {
       const t = now();
       tone({ t, f0: 440, f1: 470, dur: 0.1, type: 'triangle', vol: 0.06 });
       tone({ t: t + 0.11, f0: 523, f1: 600, dur: 0.16, type: 'triangle', vol: 0.07 });
+    },
+    // Missile lock-on: three fast rising beeps, the last one held (the launch follows 0.5 s later)
+    lockOn() {
+      if (!ctx) return;
+      const t = now();
+      for (let i = 0; i < 3; i++) tone({ t: t + i * 0.12, f0: 1320 + i * 220, f1: 1320 + i * 220, dur: i === 2 ? 0.2 : 0.07, type: 'square', vol: 0.05, lp: 6000 });
     },
     // Alert sting (short): a thump, a noise hit, and a dissonant stab that closes down fast.
     alert() {
@@ -702,6 +716,13 @@ export function createAudio() {
       world.gain.setTargetAtTime(0.2, t, 0.05);
       world.gain.setTargetAtTime(1, t + 0.9, 0.35);
       setChase(false);
+    },
+    // The Ronin's time-slow tell: a sharp intake of air and a low pulse, 0.15 s (no bell).
+    roninTell() {
+      if (!ctx) return;
+      const t = now();
+      burst({ t, dur: 0.12, f0: 6000, f1: 1800, Q: 2, vol: 0.18, attack: 0.005 });
+      tone({ t, f0: 90, f1: 55, dur: 0.18, type: 'sine', vol: 0.35 });
     },
     // A missile leaving the tube: a hard pop, then a rising hiss of burning fuel.
     missile() {

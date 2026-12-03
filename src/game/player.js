@@ -674,7 +674,7 @@ function blitKit(D, sx, sy, f, tint) {
   }
 }
 
-const GHOST_STOPS = [[0, [150, 255, 125]], [0.3, [60, 240, 232]], [0.65, [255, 70, 220]], [1, [125, 40, 205]]];
+const GHOST_STOPS = [[0, [175, 255, 250]], [0.3, [60, 220, 255]], [0.65, [80, 110, 255]], [1, [190, 60, 230]]]; // aqua -> blue -> violet (Justin, Dec 3: blue/aqua time slow)
 function ghostColor(a) {
   for (let i = 1; i < GHOST_STOPS.length; i++) {
     const [t1, c1] = GHOST_STOPS[i], [t0, c0] = GHOST_STOPS[i - 1];

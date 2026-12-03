@@ -22,7 +22,7 @@ export const BOSS = {
   W: 24, H: 58, WALK: 52, KEEP: 130, HITS: 9, PER_PHASE: 3, INTRO: 1.2,
   GAP: [0.7, 0.55, 0.4], // shorter breathers: a fresh player saw 1.5 s of him standing still
   LEAP_TELL: 0.4, LEAP_TIME: 0.6, DROP_TIME: 0.5, SKID: 46,
-  MISSILE_TELL: 0.35, MISSILES: [0, 2, 3], MISSILE_EVERY: 0.95, MISSILE_SPEED: 520, MISSILE_LAUNCH: 180, MISSILE_TURN: 6,
+  MISSILE_TELL: 0.6, MISSILE_LOCK: 0.5, MISSILES: [0, 2, 3], MISSILE_EVERY: 0.95, MISSILE_SPEED: 520, MISSILE_LAUNCH: 180, MISSILE_TURN: 6,
   MISSILE_LIFE: 3.2, MISSILE_BACK: 560,
   AIM_FIRST: 0.4, AIM_NEXT: 0.35, AIM_LOCK: 0.2, SHOTS: 3, BULLET: 330,
   CHARGE_TELL: 0.6, CHARGE_SPEED: 340, STUN: 1.9, // stun long enough to run the arena and cut his back (fun check: he turned first)
@@ -197,7 +197,7 @@ export function updateBoss(b, ctx, dt, events) {
       if (b.minesLeft <= 0 && b.mineT <= 0) toIdle(b);
       break;
     }
-    case 'missilesTell': { // he shoulders the launcher: 0.35 s
+    case 'missilesTell': { // he shoulders the launcher: 0.6 s, the lock-on on Kit for the last 0.5 s
       if (b.t >= K.MISSILE_TELL) { setState(b, 'missiles'); b.salvo = K.MISSILES[b.phase] || 2; b.salvoT = 0; }
       break;
     }
@@ -289,6 +289,12 @@ export function updateBoss(b, ctx, dt, events) {
   }
 
   fireSalvo(b, p, dt, events);
+  // lock-on before every missile (Justin, Dec 3: "more of an indicator"): a red reticle closes on Kit, a dashed line runs
+  // from the launcher to him and a beep sounds; it turns white and blinks in the last beat before the launch
+  let lk = -1;
+  if (b.state === 'missilesTell') lk = (b.t - (K.MISSILE_TELL - K.MISSILE_LOCK)) / K.MISSILE_LOCK;
+  else if (b.salvo > 0 && b.salvoT > 0 && b.salvoT <= K.MISSILE_LOCK) lk = 1 - b.salvoT / K.MISSILE_LOCK;
+  if (lk >= 0 && alive(b) && b.state !== 'shift') { if (!b.lock) events.push({ type: 'bossMissileLock', x: p.x, y: p.y }); b.lock = { x: p.x, y: p.y - 10, k: clamp(lk, 0, 1) }; } else b.lock = null;
   updateMissiles(b, ctx, dt, events, room);
   updateMines(b, ctx, dt, events, room);
   updateWaves(b, p, dt, events);
@@ -504,6 +510,7 @@ export function bossLights(b) {
   out.push({ x: b.x + f * 8, y: b.y - 36, radius: 40, r: 0.45, g: 0.4, b: 0.75, haze: 0.3, shadow: false, flash: true });
   const boxHot = b.phase === 2 && b.state === 'hold';
   out.push({ x: bp.x, y: bp.y - 2, radius: boxHot ? 60 : 26, r: boxHot ? 2.4 : 1.0, g: boxHot ? 1.6 : 0.62, b: 0.2, haze: boxHot ? 1.2 : 0.5, shadow: false, flash: true });
+  if (b.lock) { const k = b.lock.k; out.push({ x: b.lock.x, y: b.lock.y, radius: 22 + 10 * k, r: 2.0, g: 0.12, b: 0.18, haze: 0.8, shadow: false, flash: true }); out.push({ x: b.x + b.facing * 10, y: b.y - 52, radius: 16 + 8 * k, r: 2.2, g: 0.2, b: 0.2, haze: 0.7, shadow: false, flash: true }); }
   if (b.aim) {
     out.push({ x: b.aim.x0, y: b.aim.y0, radius: 18, r: 2.0, g: 0.1, b: 0.18, haze: 0.9, shadow: false, flash: true });
     out.push({ x: b.aim.x, y: b.aim.y, radius: 16, r: 2.2, g: 0.12, b: 0.2, haze: 0.6, shadow: false, flash: true });
@@ -715,6 +722,18 @@ export function drawBoss(b, D, cam, t) {
       const x = Math.round(b.x + b.dir * d - cam.x), hot = ((Math.floor(b.t * 30) - d / 12) % 3 + 3) % 3 === 0, a = Math.round(255 * Math.min(1, 0.3 + k) * (hot ? 1 : 0.6)), c = hot ? [255, 230, 120] : [255, 120, 60];
       for (let r = 0; r < 5; r++) { const bx = x - b.dir * (4 - r); for (const yy of [fy - 2 - r, fy - 10 + r]) { D.px(bx, yy, c, a); D.aux(bx, yy, 0, a); } }
     }
+  }
+  // missile lock-on: brackets closing on Kit, a marching dashed line from the launcher, a glow at the muzzle
+  if (b.lock) {
+    const L = b.lock, k = L.k, x = Math.round(L.x - cam.x), y = Math.round(L.y - cam.y), r = Math.round(20 - 11 * k);
+    const hot = k > 0.7, show = !hot || Math.floor(b.clock * 24) % 2 === 0, c = hot ? [255, 236, 236] : [255, 46, 60];
+    const P = (px, py, a) => { D.px(px, py, c, a); D.aux(px, py, 0, a); };
+    if (show) for (const ox of [-1, 1]) for (const oy of [-1, 1]) for (let i = 0; i < 5; i++) { P(x + ox * (r - i), y + oy * r, 255); P(x + ox * r, y + oy * (r - i), 255); }
+    if (show) { P(x, y, 255); P(x - 1, y, 200); P(x + 1, y, 200); P(x, y - 1, 200); P(x, y + 1, 200); }
+    const mx = Math.round(b.x + b.facing * 10 - cam.x), my = Math.round(b.y - 52 - cam.y), n = Math.max(1, Math.max(Math.abs(x - mx), Math.abs(y - my))), sh = Math.floor(b.clock * 60);
+    for (let j = 0; j <= n; j++) if (((j - sh) % 6 + 6) % 6 < 3) P(Math.round(mx + (x - mx) * j / n), Math.round(my + (y - my) * j / n), Math.round(120 + 135 * k));
+    const gr = 2 + Math.round(k * 2);
+    for (let yy = -gr; yy <= gr; yy++) for (let xx = -gr; xx <= gr; xx++) if (xx * xx + yy * yy <= gr * gr) P(mx + xx, my + yy, Math.round(160 + 95 * k));
   }
   // aim line (volley): shimmering red while tracking, solid pale when locked
   if (b.aim) {
