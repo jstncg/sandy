@@ -1063,12 +1063,14 @@ function drawHud() {
   for (const q of game.popups) drawText(hud, q.s, Math.round(q.x - game.cam.x - textWidth(q.s) / 2), Math.round(q.y - game.cam.y), q.c || YEL, Math.min(255, q.t * 400));
   if (game.titleCard) { // area title card: fades in and out near the top
     const tc = game.titleCard, a = clamp(Math.min(tc.t, 3.2 - tc.t + (tc.small ? 1.4 : 0)) * 2, 0, 1);
-    const col = (c) => c.map((v) => Math.round(v * a));
-    if (tc.small) drawText(hud, tc.s, Math.floor((W - textWidth(tc.s)) / 2), 22, col(DIM));
-    else {
+    // fade by opacity over a dark band, not by darkening the colour (fun check: the first screen read dark-on-dark)
+    if (tc.small) drawText(hud, tc.s, Math.floor((W - textWidth(tc.s)) / 2), 22, DIM, Math.round(255 * a));
+    else if (a > 0.05) {
       const tw = textWidth(tc.s) * 2;
-      bigText(hud, tc.s, Math.floor((W - tw) / 2), 30, 2, col([255, 150, 225]));
-      if (tc.sub) drawText(hud, tc.sub, Math.floor((W - textWidth(tc.sub)) / 2), 48, col(DIM));
+      hud.rect(0, 25, W, 33, [6, 4, 12], Math.round(170 * a));
+      hud.rect(Math.floor((W - tw) / 2) - 6, 57, tw + 12, 1, [255, 150, 225], Math.round(120 * a));
+      bigText(hud, tc.s, Math.floor((W - tw) / 2), 30, 2, [255, 150, 225], Math.round(255 * a));
+      if (tc.sub) drawText(hud, tc.sub, Math.floor((W - textWidth(tc.sub)) / 2), 47, [200, 190, 215], Math.round(255 * a));
     }
   }
   if (game.msgT > 0 && game.msg) {
@@ -1169,12 +1171,12 @@ function drawPerf() {
   drawText(hud, s, W - textWidth(s) - 7, H - 12, slow ? YEL : [140, 220, 160]);
 }
 
-function bigText(L, s, x, y, k, c) {
+function bigText(L, s, x, y, k, c, alpha = 255) {
   const tmp = createLayer(textWidth(s) + 1, 6);
   drawText(tmp, s, 0, 0, c);
   for (let j = 0; j < 6; j++) for (let i = 0; i < tmp.w; i++) {
     const a = tmp.albedo[(j * tmp.w + i) * 4 + 3];
-    if (a) L.rect(x + i * k, y + j * k, k, k, c);
+    if (a) L.rect(x + i * k, y + j * k, k, k, c, alpha);
   }
 }
 
