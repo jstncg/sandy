@@ -1,0 +1,7 @@
+# Unlisted preview of the built game on Justin's Cloudflare account: https://small-change.<account>.workers.dev
+# Deploy: bash tools/deploy.sh (needs wrangler signed in; run on his Mac)
+name = "small-change"
+compatibility_date = "2026-11-01"
+
+[assets]
+directory = "./dist"
