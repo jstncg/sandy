@@ -91,7 +91,8 @@ function edges(room, S, opts = {}) {
     } else if (t === 2) {
       // steel landing: lit nosing, chequer plate, grating underside, a bracket every few tiles
       for (let i = 0; i < TILE; i++) {
-        play.px(X + i, Y, shade(lip, 1.25));
+        play.px(X + i, Y, opts.nosing ? ((X + i) % 4 < 2 ? opts.nosing : shade(opts.nosing, 0.6)) : shade(lip, 1.25));
+        if (opts.nosingGlow) play.aux(X + i, Y, 0, opts.nosingGlow);
         play.px(X + i, Y + 1, (X + i) % 3 === 0 ? shade(grate, 1.2) : grate);
         play.px(X + i, Y + 2, shade(grate, 0.55));
         if ((X + i) % 2 === 0) play.px(X + i, Y + 3, shade(grate, 0.4));
@@ -544,14 +545,22 @@ function drawHazards(room, dyn, cam, t, style) {
     } else {
       for (let i = 0; i < z.w; i++) {
         const wy = sy + 2 + Math.round(Math.sin((z.x + i) * 0.55 + t * 2) * 1);
-        dyn.px(sx + i, wy, [30, 26, 34]); dyn.px(sx + i, wy + 1, [18, 16, 22]);
-        if (hash2(z.x + i, Math.floor(t * 18)) > 0.82) {
-          dyn.px(sx + i, wy - 1, [255, 244, 150]); dyn.aux(sx + i, wy - 1, 0, 255);
-          if (hash2(z.x + i + 7, Math.floor(t * 18)) > 0.6) { dyn.px(sx + i, wy - 2, [180, 210, 255]); dyn.aux(sx + i, wy - 2, 0, 255); }
+        // a live cable glowing red-hot, with blue-white arcs jumping off it
+        const hot = 170 + Math.round(Math.sin(t * 9 + i * 0.7) * 60);
+        dyn.px(sx + i, wy, [255, 60, 50]); dyn.aux(sx + i, wy, 0, hot); dyn.px(sx + i, wy + 1, [120, 20, 24]); dyn.aux(sx + i, wy + 1, 0, 90);
+        if (hash2(z.x + i, Math.floor(t * 18)) > 0.8) {
+          const h2 = 2 + Math.floor(hash2(z.x + i + 3, Math.floor(t * 18)) * 4);
+          for (let k = 1; k <= h2; k++) { const ox = Math.round(Math.sin(k * 2.1 + i) * 1); dyn.px(sx + i + ox, wy - k, k === h2 ? [255, 255, 255] : [170, 200, 255]); dyn.aux(sx + i + ox, wy - k, 0, 255); }
         }
       }
       // warning tag on the first tile of each run
-      if (!room.hazards.some((q) => q.y === z.y && q.x === z.x - TILE)) { for (let j = 0; j < 4; j++) for (let i = 0; i < 3; i++) dyn.px(sx + i, sy - 5 + j, (i + j) % 2 ? [200, 170, 40] : [30, 28, 20]); }
+      // red-and-black warning posts at both ends of each run, with a lit bolt
+      const first = !room.hazards.some((q) => q.y === z.y && q.x === z.x - TILE), last = !room.hazards.some((q) => q.y === z.y && q.x === z.x + TILE);
+      for (const [isEnd, px0] of [[first, sx - 3], [last, sx + TILE + 1]]) if (isEnd) {
+        for (let j = 0; j < 12; j++) for (let i = 0; i < 2; i++) dyn.px(px0 + i, sy + 5 - j, (j >> 1) % 2 ? [220, 40, 40] : [24, 18, 20]);
+        const blink = Math.sin(t * 6) > 0;
+        for (const [bx, by] of [[1, -9], [0, -8], [1, -8], [0, -7]]) { dyn.px(px0 + bx, sy + by, blink ? [255, 90, 70] : [120, 30, 30]); if (blink) dyn.aux(px0 + bx, sy + by, 0, 255); }
+      }
     }
   }
 }
@@ -728,6 +737,8 @@ function dressT1(room) {
   for (let k = 0; k < 4; k++) acBox(play, 272 + k * 18, BASE - 14, 70 + k, k !== 1);
   pipeRun(play, LBLOCK, TRUSS0, BASE - 60, hex('#36383e'), 4);
   for (const g of room.checkpoints.slice(1)) lights.push(...streetLamp(play, g.x, g.y));
+  // work lamps clamped to the truss up the slot: they light the climb (and say "this side" past the live tube)
+  for (const ly of [990, 870, 750, 630, 520]) { cageLamp(play, 428, ly, true); lights.push({ x: 430, y: ly + 4, radius: 64, ...rgb(LIGHT.lamp, 0.75), haze: 0.5 }); }
 
   // front: cables and a hanging line across the top of the canyon, rain gutter drips
   front.cable(8, 40, TOWER, 60, 18, P.cable);
@@ -835,7 +846,7 @@ function dressT2(room) {
   hoseCabinet(play, 560, 420); vending(play, 680, 488); lights.push({ x: 692, y: 460, radius: 60, ...rgb(LIGHT.cool, 0.6), haze: 0.3 });
   // F1: lobby. Mailboxes, a guard desk with CCTV screens, terrazzo
   mailboxes(play, 250, 570); guardDesk(play, 520, 632); lights.push({ x: 540, y: 594, radius: 70, ...rgb(LIGHT.cool, 0.7), haze: 0.3 });
-  for (const [x, y] of [[8 + 4, 560], [8 + 4, 420], [600, 236], [8 + 4, 128]]) { const e = exitSign(play, x + 100, y); lights.push({ x: e.x, y: e.y, radius: 44, ...rgb(LIGHT.green, 0.7), haze: 0.4 }); }
+  // (no EXIT signs on the floors: the only EXIT in the stairwell is the real one in the machine room)
   // stair flights behind the landings
   stairFlight(play, 40, 632, 60, 592); stairFlight(play, 110, 592, 150, 552); stairFlight(play, 150, 552, 110, 512); stairFlight(play, 110, 512, 140, 488);
   stairFlight(play, 650, 488, 690, 448); stairFlight(play, 740, 448, 700, 408); stairFlight(play, 690, 408, 660, 376); stairFlight(play, 660, 376, 640, 344);
@@ -854,14 +865,14 @@ function dressT2(room) {
   const ex = exitSign(play, 922, 40); lights.push({ x: ex.x + 10, y: ex.y + 30, radius: 80, ...rgb(LIGHT.green, 0.9), haze: 0.5 });
 
   concreteSolids(room, S, hex('#29272c'));
-  edges(room, S, { lip: hex('#8a7a70'), wet: 70, skip: (x, y) => y < 4 && y === 0 });
+  edges(room, S, { lip: hex('#8a7a70'), wet: 70, skip: (x, y) => y < 4 && y === 0, nosing: hex('#d8b050'), nosingGlow: 150 });
   for (const g of room.checkpoints.slice(1)) { cageLamp(play, g.x, g.y - 34, true); lights.push({ x: g.x, y: g.y - 30, radius: 60, ...rgb(LIGHT.warm, 0.6), haze: 0.3 }); }
   // front: a hanging cable bundle under each slab
   for (const F of FL) front.cable(10, F.c + 2, 760, F.c + 3, 4, P.cable);
 
   Object.assign(room, {
     far: cityFar(S.fw, S.fh, 51), mid: cityMid(S.mw, S.mh, 53), play, front, farP: S.farP, midP: S.midP,
-    ambient: [0.12, 0.11, 0.135], sky: [0.01, 0.01, 0.014], indoor: true, lights: [],
+    ambient: [0.16, 0.145, 0.175], sky: [0.01, 0.01, 0.014], indoor: true, lights: [],
   });
   room.hooks = hooksFor(room, {
     lights,
@@ -980,7 +991,7 @@ function dressT3(room) {
   for (const lx of [100, 280, 440, 600, 1000, 1160]) lantern(play, lx, 60, CEIL + 3);
   // entry door at the left with its exit sign; the small shrine by it
   for (let y = 200; y < FLOOR; y++) for (let x = 8; x < 30; x++) play.px(x, y, shade(hex('#2a2224'), 0.8 + hash2(x, y) * 0.1));
-  const ex = exitSign(play, 10, 184); lights.push({ x: ex.x, y: ex.y + 8, radius: 50, ...rgb(LIGHT.green, 0.6), haze: 0.4 });
+  lights.push({ x: 24, y: 200, radius: 50, ...rgb(LIGHT.warm, 0.5), haze: 0.4 }); // door lamp, no EXIT sign behind the player
   shrineSmall(play, 100, FLOOR); lights.push({ x: 122, y: 200, radius: 80, ...rgb(LIGHT.red, 0.9), haze: 0.5 });
   // players behind the tables, then lamps over them (the three key lights of the floor)
   const tables = [[160, 224], [320, 384], [488, 544]];
@@ -1173,22 +1184,25 @@ function dressT4(room) {
   for (let k = 0; k < 3; k++) washer(play, 420 + k * 34, 336);
   linenShelf(play, 500, 1056); linenShelf(play, 40, 720); boiler(play, 640, 528);
   for (const [x, y] of [[300, 400], [100, 780], [480, 980]]) meterBox(play, x, y, 3);
-  // a hook over the first live wires (added for an easy first run): an overhead laundry conveyor rail with a red
-  // hook plate hanging off its carriage. Jump at the wires, hook, swing over, let go.
-  {
-    const g = { x: 384, y: 210, w: 18, h: 18 }; room.grapplePoints.push(g);
-    const RAIL = 150;
-    for (const rx of [232, 360, 520]) play.line(rx, 8, rx, RAIL, P.steelD); // rods up to the slab above
-    play.rect(220, RAIL, 330, 4, P.steel); play.rect(220, RAIL, 330, 1, P.steelL);
-    for (let x = 300; x < 470; x++) play.aux(x, RAIL + 3, 0, 60); // underside lit red by the plate
-    for (let x = 226; x < 548; x += 10) play.px(x, RAIL + 2, P.steel);
-    play.rect(g.x - 6, RAIL + 4, 13, 5, hex('#2a2628')); play.px(g.x - 4, RAIL + 6, P.steelL); play.px(g.x + 4, RAIL + 6, P.steelL); // carriage
-    play.line(g.x, RAIL + 9, g.x, g.y - 10, P.steel); play.line(g.x + 1, RAIL + 9, g.x + 1, g.y - 10, P.steelL);
-    play.rect(g.x - 9, g.y - 9, 19, 19, hex('#16141a')); play.rect(g.x - 9, g.y - 9, 19, 1, P.steelL);
-    for (let j = -7; j <= 7; j++) for (let i = -7; i <= 7; i++) { const edge = Math.abs(i) === 7 || Math.abs(j) === 7; play.px(g.x + i, g.y + j, edge ? shade(P.redGlow, 1.6) : shade(P.redGlow, 0.85 + 0.2 * bayer(i, j))); play.aux(g.x + i, g.y + j, 0, edge ? 150 : 70); }
-    hanzi((qx, qy) => { play.px(qx, qy, P.redTube); play.aux(qx, qy, 0, 255); }, g.x - 3, g.y - 3, g.x + 7);
-    lights.push({ x: g.x, y: g.y, radius: 110, ...rgb(LIGHT.red, 0.9), haze: 0.8 });
-  }
+  // a hook over every live wire run (added for an easy first run): an overhead laundry conveyor rail with a red
+  // hook plate hanging off its carriage. Jump at the wires, hook, swing over, let go. A checkpoint lamp past each.
+  const plate = (gx, gy, rail, r0, r1, ceil) => {
+    const g = { x: gx, y: gy, w: 18, h: 18 }; room.grapplePoints.push(g);
+    for (const rx of [r0 + 12, (r0 + r1) >> 1, r1 - 12]) play.line(rx, ceil, rx, rail, P.steelD); // rods up to the slab above
+    play.rect(r0, rail, r1 - r0, 4, P.steel); play.rect(r0, rail, r1 - r0, 1, P.steelL);
+    for (let x = r0 + 6; x < r1 - 2; x += 10) play.px(x, rail + 2, P.steel);
+    for (let x = gx - 80; x < gx + 80; x++) play.aux(x, rail + 3, 0, 60); // underside lit red by the plate
+    play.rect(gx - 6, rail + 4, 13, 5, hex('#2a2628')); play.px(gx - 4, rail + 6, P.steelL); play.px(gx + 4, rail + 6, P.steelL); // carriage
+    play.line(gx, rail + 9, gx, gy - 10, P.steel); play.line(gx + 1, rail + 9, gx + 1, gy - 10, P.steelL);
+    play.rect(gx - 9, gy - 9, 19, 19, hex('#16141a')); play.rect(gx - 9, gy - 9, 19, 1, P.steelL);
+    for (let j = -7; j <= 7; j++) for (let i = -7; i <= 7; i++) { const edge = Math.abs(i) === 7 || Math.abs(j) === 7; play.px(gx + i, gy + j, edge ? shade(P.redGlow, 1.6) : shade(P.redGlow, 0.85 + 0.2 * bayer(i, j))); play.aux(gx + i, gy + j, 0, edge ? 150 : 70); }
+    hanzi((qx, qy) => { play.px(qx, qy, P.redTube); play.aux(qx, qy, 0, 255); }, gx - 3, gy - 3, gx + 7);
+    lights.push({ x: gx, y: gy, radius: 110, ...rgb(LIGHT.red, 0.9), haze: 0.8 });
+  };
+  plate(384, 210, 150, 220, 550, 8);      // slab 1 wires x 320-448
+  plate(444, 412, 370, 330, 560, 352);    // slab 2 wires x 400-488 (heading west)
+  plate(292, 966, 940, 200, 400, 928);    // street floor wires x 240-344
+  room.checkpoints.push({ x: 600, y: 336 }, { x: 320, y: 528 }, { x: 440, y: 1056 });
   // the fallen shutter (solid): slats, rust, a bent bottom lip with warning paint; guide rails up to the ceiling
   for (const gx of [236, 330]) for (let y = 544; y < 712; y++) { play.px(gx, y, P.steelL); play.px(gx + 1, y, P.steelD); }
   // exit at the bottom: the street door is below the floor gap, cool light comes up through it
@@ -1218,7 +1232,7 @@ function dressT4(room) {
   // spark glow by each live wire run
   const runs = [];
   for (const z of room.hazards) { const last = runs[runs.length - 1]; if (last && last.y === z.y && last.x1 === z.x) last.x1 = z.x + z.w; else runs.push({ y: z.y, x0: z.x, x1: z.x + z.w }); }
-  for (const rn of runs) lights.push({ x: (rn.x0 + rn.x1) >> 1, y: rn.y, radius: 60, ...rgb(LIGHT.spark, 0.55), haze: 0.6, flicker: 0.1 });
+  for (const rn of runs) lights.push({ x: (rn.x0 + rn.x1) >> 1, y: rn.y, radius: Math.max(70, (rn.x1 - rn.x0) * 0.7), ...rgb(LIGHT.red, 0.8), haze: 0.7, flicker: 0.1 });
   // front: hanging linen on overhead rails, high up out of the jump lines
   for (const [x0, x1, y] of [[180, 300, 380], [420, 560, 760], [200, 320, 950]]) { front.rect(x0, y - 6, x1 - x0, 1, P.steelD); for (let x = x0 + 4; x < x1 - 8; x += 14) for (let j = 0; j < 16; j++) for (let i = 0; i < 9; i++) front.px(x + i, y - 5 + j, shade(i < 2 ? P.canvas : P.canvasD, 0.8 + (j > 12 ? -0.2 : 0)), 230); }
 
