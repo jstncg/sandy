@@ -46,6 +46,7 @@ export function aimVector(p, input, cam) {
 // Restore the strong lunge (main calls this on a kill or a lantern; landing and walls call it here).
 export function refillDash(p) {
   if (p.dashes < 1) { p.dashes = 1; p.refillT = 0.25; }
+  p.airSwings = 0;
 }
 
 export function slashActive(p) { return !!(p.slash && !p.caught && p.slash.t < T.SLASH_ACTIVE); }
@@ -81,6 +82,7 @@ function startSlash(p, input, room, cam, events) {
   p.slash = { t: 0, dur: T.SLASH_TIME, dx: a.x, dy: a.y, hit: new Set(), flip: p.slashFlip };
   p.slashCD = T.SLASH_COOLDOWN;
   if (Math.abs(a.x) > 0.15) p.facing = sign(a.x);
+  if (p.grounded) p.airSwings = 0;
   const launch = p.grounded ? a.y < -T.SLASH_LAUNCH_DY : true;
   let boost = false;
   if (launch && p.dashes > 0 && p.dashT <= 0) {
@@ -96,10 +98,14 @@ function startSlash(p, input, room, cam, events) {
     const hx = Math.abs(a.x) > 0.15 ? sign(a.x) : p.facing;
     p.vx = hx * T.SLASH_GROUND_LUNGE * Math.max(0.5, Math.abs(a.x)) + p.vx * 0.35;
   } else if (p.dashT <= 0) {
-    // later air slashes: a small push along the aim and a short float
-    p.vx = p.vx * 0.6 + a.x * T.SLASH_PUSH;
+    // later air slashes: a push along the aim that shrinks with each swing (Katana Zero: you can't fly forever).
+    // Aimed up, it gives a little lift, so a swing at the top of a jump can still reach a ledge.
+    const f = Math.pow(0.55, p.airSwings || 0);
+    p.airSwings = (p.airSwings || 0) + 1;
+    p.vx = p.vx * 0.6 + a.x * T.SLASH_PUSH * (0.5 + 0.5 * f);
     if (a.y > 0.5) p.vy = Math.max(p.vy, a.y * T.SLASH_PUSH * 1.4);
-    else if (p.vy > 0) p.vy *= T.SLASH_AIR_FLOAT;
+    else if (a.y < -0.3) p.vy = Math.min(p.vy, a.y * T.SLASH_BOOST * 0.55 * f);
+    else if (p.vy > 0) p.vy *= 1 - (1 - T.SLASH_AIR_FLOAT) * f;
     if (Math.abs(p.vx) > T.RUN) p.fling = 1;
   }
   events.push({ type: 'slash', x: p.x, y: p.y, cx: p.x, cy: p.y - 7, dx: a.x, dy: a.y, boost });
