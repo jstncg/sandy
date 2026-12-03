@@ -317,22 +317,25 @@ function animate(p, dt) {
 }
 
 // Afterimages: a pose snapshot every GHOST_EVERY while time is slowed or Kit is lunging.
+// In slow time (Sandevistan) every snapshot stays: none age until time speeds up again, so the whole path Kit took
+// hangs behind him as a trail (Justin, Dec 3: "i want to see all my traces behind me, literally every single one").
+const TRAIL_EVERY = 0.012, TRAIL_MAX = 260, TRAIL_GAP = 11;
 function trackGhosts(p, dt) {
-  if (p.ghosts.length) p.ghosts = p.ghosts.filter((g) => (g.life -= dt) > 0);
+  if (p.ghosts.length) p.ghosts = p.slowmo && !p.caught ? p.ghosts : p.ghosts.filter((g) => (g.life -= dt) > 0);
   if (p.caught || !(p.slowmo || p.dashT > 0 || p.freeze > 0)) { p.ghostT = 0; return; }
   p.ghostT -= dt;
   if (p.ghostT > 0) return;
-  p.ghostT = T.GHOST_EVERY;
+  p.ghostT = p.slowmo ? TRAIL_EVERY : T.GHOST_EVERY;
   const last = p.ghosts[p.ghosts.length - 1];
-  if (last && !p.slash && last.facing === p.facing && Math.abs(last.x - p.x) + Math.abs(last.y - p.y) < 1) return;
+  if (last && !p.slash && last.facing === p.facing && Math.abs(last.x - p.x) + Math.abs(last.y - p.y) < (p.slowmo ? TRAIL_GAP : 1)) return; // distinct copies, not a smear
   p.ghosts.push({
     x: p.x, y: p.y, facing: p.facing, anim: p.anim, vx: p.vx, vy: p.vy, grounded: p.grounded, landT: p.landT,
     hem: p.hem, roll: p.roll, rollDir: p.rollDir, h: p.h, wallDir: p.wallDir, walking: p.walking, held: p.held,
     fastFall: p.fastFall, caught: false, dashT: p.dashT, dashDir: p.dashDir, freeze: p.freeze, rollA0: p.rollA0,
     slash: p.slash ? { t: p.slash.t, dur: p.slash.dur, dx: p.slash.dx, dy: p.slash.dy, flip: p.slash.flip } : null,
-    life: T.GHOST_LIFE, max: T.GHOST_LIFE,
+    life: T.GHOST_LIFE, max: T.GHOST_LIFE, trail: !!p.slowmo,
   });
-  if (p.ghosts.length > T.GHOST_MAX) p.ghosts.shift();
+  if (p.ghosts.length > (p.slowmo ? TRAIL_MAX : T.GHOST_MAX)) p.ghosts.shift();
 }
 
 // ---------------------------------------------------------------- drawing
@@ -696,9 +699,13 @@ export function drawPlayer(D, p, sx, sy, time) {
   sx = Math.round(sx); sy = Math.round(sy);
   for (const d of p.fx || []) drawDust(D, d, sx + d.x - p.x, sy + d.y - p.y);
   // afterimages, newest first; a ghost never paints over a pixel already drawn, so newer ones sit in front
-  for (let i = p.ghosts.length - 1; i >= 0; i--) {
-    const g = p.ghosts[i], age = clamp(1 - g.life / g.max, 0, 1);
-    const lvl = age < 0.45 ? 0 : age < 0.75 ? 1 : 2;
+  const nG = D.noGhosts ? 0 : p.ghosts.length;
+  for (let i = nG - 1; i >= 0; i--) {
+    // a slow-time trail is coloured by its place in the line (newest green, oldest violet) while time is slowed,
+    // then fades out by age once it speeds up
+    const g = p.ghosts[i], lifeAge = clamp(1 - g.life / g.max, 0, 1);
+    const age = g.trail ? Math.max(lifeAge, 0.85 * (1 - (i + 1) / nG)) : lifeAge;
+    const lvl = g.trail && p.slowmo ? (age < 0.6 ? 0 : 1) : age < 0.45 ? 0 : age < 0.75 ? 1 : 2;
     const skip = (x, y) => (D.getA && D.getA(x, y) > 0)
       || (lvl === 1 && ((x + y + i) & 1) === 1) || (lvl === 2 && (((x + i) & 1) === 1 || (y & 1) === 1));
     const tint = { col: ghostColor(age), emit: Math.round(120 * (1 - age) ** 1.3), skip };

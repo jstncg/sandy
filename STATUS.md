@@ -257,3 +257,13 @@ only) passes.
 - The SHIFT slow-time prompt retires after 8 kills and never shows with an enemy within 40 px.
 - Left open: 1-1..1-5 may be too easy for a first floor (design call); a "white glowing enemy" next to Kit that ignored
   slashes in 1-6/1-7 is unexplained (likely a dying body's flash); the tester climbed the 1-3 gate beam (possible exploit).
+
+## Dec 3: Sandevistan audio and trails (Justin's ask)
+- Slow time keeps EVERY afterimage: snapshots stop ageing while time is slow (one per 11 px moved, up to 260), coloured
+  by place in the line, and the whole trail fades 0.5 s after time speeds up. Screenshot:
+  /mnt/project-files/another-game/world-dec3/sandevistan-trail.png
+- Audio: every one-shot now goes through an sfx bus and slows with time (pitch and length scale by k^0.7 when it
+  fires); a 3.4 s reverb swells in (wet 0 -> 0.85) on music, ambience and sfx while time is slow, then rings out.
+- Real music: drop a file at `music/track.mp3` and it replaces the synth loop (looped, through the same tape pitch
+  drop, lowpass and reverb). The build copies it to dist/music/. Missing file: the synth loop plays. Tested in
+  Chromium with a test tone (state 'playing', reverb wet 0.85 in slow time) and without (state 'missing').

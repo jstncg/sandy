@@ -7,8 +7,9 @@
 //
 // Time slow (setTimeScale k): everything on the world bus behaves like a tape slowing down. Tempo and pitch both
 // follow tk = k^0.7 (one ConstantSource drives the detune of every music and ambience oscillator, the rain loops'
-// playbackRate follows tk, the scheduler's step length divides by tk), and tapeLP closes as k drops. One-shots stay
-// at full speed except the gunshot, which is a world sound and pitches down with it.
+// playbackRate follows tk, the scheduler's step length divides by tk), and tapeLP closes as k drops. One-shots
+// slow too (sfx bus: pitch and length scale by tk at the moment they fire), and a 3.4 s reverb swells in on world and
+// sfx while time is slow (Justin, Dec 3: "the music slows down and reverbs").
 //
 // Music: an original dark synthwave loop in D minor at 112 BPM, 16 bars per cycle (i-VI-iv-V with a VI-III-VII-V
 // turn in bars 9-12), four-on-the-floor kick with sidechain pump, snare on 2 and 4 with fills, 16th hats, a galloping
@@ -43,9 +44,12 @@ export function createAudio() {
   // tape (time slow) state: kTarget from setTimeScale, kS smoothed in JS for the scheduler, tk = kS^0.7
   let kTarget = 1, kS = 1, kLast = 0, kSent = 1, tapeNode = null, tapeLP = null, world = null, rainSrcs = [];
   // music state
+  // Sandevistan: a long reverb that swells in as time slows (world bus and every one-shot), and an optional real
+  // music track (music/track.mp3 next to the page) that replaces the procedural loop and rides the same tape.
+  let sfx = null, slowSend = null, trackSrc = null, trackGain = null, trackState = 'none';
   let musicOn = true, musicOut = null, musicDry = null, duck = null, padBus = null, arpBus = null, bassBus = null, drumBus = null;
   let snareBus = null, verbSend = null, delayIn = null, delay = null, crunch = null, mStep = 0, nextStep = 0;
-  const MUSIC_VOL = 0.4;
+  const MUSIC_VOL = 0.4, TRACK_VOL = 1.1; // a mastered track is far louder than the synth loop; 1.1 x 0.4 overall
 
   // Per-viewer preference only: mute and volume survive a reload when storage works.
   try {
@@ -97,9 +101,11 @@ export function createAudio() {
   function chain(...nodes) { for (let i = 0; i < nodes.length - 1; i++) nodes[i].connect(nodes[i + 1]); return nodes[nodes.length - 1]; }
 
   // A filtered slice of white noise with a fast attack and exponential decay.
-  function burst({ t = now(), dur, type = 'bandpass', f0, f1 = f0, Q = 1, vol, pan = 0, out = master, attack = 0.002 }) {
+  function burst({ t = now(), dur, type = 'bandpass', f0, f1 = f0, Q = 1, vol, pan = 0, out = sfx || master, attack = 0.002 }) {
     if (!ctx) return;
-    const s = ctx.createBufferSource(); s.buffer = white; s.playbackRate.value = rnd(0.9, 1.1);
+    const q = out === sfx ? tk() : 1; // every sound effect slows with time (pitch down, longer)
+    if (q < 0.999) { f0 *= q; f1 *= q; dur /= q; attack /= q; }
+    const s = ctx.createBufferSource(); s.buffer = white; s.playbackRate.value = rnd(0.9, 1.1) * q;
     const f = filt(type, f0, Q);
     if (f1 !== f0) f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
     const g = gain(0);
@@ -110,9 +116,10 @@ export function createAudio() {
   }
   // A pitched tone with an envelope and optional glide.
   // tape: true follows the time-slow pitch (detune driven by tapeNode, or a one-off multiply as a fallback).
-  function tone({ t = now(), dur, type = 'sine', f0, f1 = f0, vol, pan = 0, out = master, attack = 0.003, lp = 0, tape = false }) {
+  function tone({ t = now(), dur, type = 'sine', f0, f1 = f0, vol, pan = 0, out = sfx || master, attack = 0.003, lp = 0, tape = false }) {
     if (!ctx) return;
     if (tape && !tapeNode) { const q = tk(); f0 *= q; f1 *= q; }
+    if (!tape && out === sfx) { const q = tk(); if (q < 0.999) { f0 *= q; f1 *= q; dur /= q; attack /= q; if (lp) lp *= q; } }
     const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t);
     if (tape && tapeNode) tapeNode.connect(o.detune);
     if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
@@ -150,6 +157,14 @@ export function createAudio() {
     tapeLP = filt('lowpass', 20000, 0.9);
     world = gain(1);
     chain(world, tapeLP, master);
+    { // slow-time reverb: a 3.4 s dark tail, fed by the world bus and the sfx bus, silent until time slows
+      const sr = ctx.sampleRate, n = Math.floor(sr * 3.4), ir = ctx.createBuffer(2, n, sr);
+      for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2.2); }
+      const cv = ctx.createConvolver(); cv.buffer = ir;
+      slowSend = gain(0); chain(slowSend, filt('highpass', 180, 0.7), cv, filt('lowpass', 5200, 0.6), gain(0.9), master);
+      world.connect(slowSend);
+      sfx = gain(1); sfx.connect(master); sfx.connect(slowSend);
+    }
     if (ctx.createConstantSource) { tapeNode = ctx.createConstantSource(); tapeNode.offset.value = 0; tapeNode.start(); }
     crunch = ctx.createWaveShaper();
     { const n = 1024, c = new Float32Array(n); for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(x * 3.5) / Math.tanh(3.5); } crunch.curve = c; }
@@ -202,6 +217,7 @@ export function createAudio() {
     if (tapeNode) { tapeNode.connect(droneA.detune); tapeNode.connect(droneB.detune); }
 
     buildMusic();
+    loadTrack('music/track.mp3'); // optional: drop a track at music/track.mp3 and it replaces the synth loop
 
     const t = ctx.currentTime;
     nextDrop = t + 0.2; nextCrackle = t + 1; nextBeat = t + 0.1; nextStep = t + 0.25; mStep = 0;
@@ -248,7 +264,7 @@ export function createAudio() {
       nextCrackle += rnd(0.4, 3.5) / Math.max(0.2, hl);
     }
     // music
-    if (musicOn) {
+    if (musicOn && trackState !== 'playing') {
       if (nextStep < ctx.currentTime) nextStep = ctx.currentTime + 0.03;
       while (nextStep < ahead) { musicStep(mStep, nextStep); nextStep += STEP16 / tk(); mStep++; }
     }
@@ -408,6 +424,8 @@ export function createAudio() {
     const u = Math.max(0, Math.min(1, (kTarget - 0.2) / 0.8));
     tapeLP.frequency.setTargetAtTime(kTarget >= 0.999 ? 20000 : 650 * Math.pow(18000 / 650, u * u), t, tc);
     if (delay) delay.delayTime.setTargetAtTime(Math.min(3.9, STEP16 * 3 / q), t, tc * 2);
+    if (slowSend) slowSend.gain.setTargetAtTime((1 - u) * 0.85, t, down ? 0.12 : 0.25); // the reverb swells in, then rings out
+    if (trackSrc) trackSrc.playbackRate.setTargetAtTime(q, t, tc);
     kSent = kTarget;
   }
   function setTimeScale(k) {
@@ -420,6 +438,23 @@ export function createAudio() {
     kS = dt ? kS + (k - kS) * (1 - Math.exp(-dt / tc)) : k;
     if (Math.abs(kS - k) < 0.002) kS = k;
     if (ctx && Math.abs(kTarget - kSent) > 0.002) applyTape(false);
+  }
+  // A real track: fetched and decoded once, looped through musicOut (so it follows mute, the music toggle, the tape
+  // lowpass, the slow-time pitch drop and the reverb). Missing file: the procedural loop keeps playing.
+  function loadTrack(url) {
+    if (!ctx || trackState !== 'none') return;
+    trackState = 'loading';
+    fetch(url).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+      .then((b) => new Promise((res, rej) => ctx.decodeAudioData(b, res, rej)))
+      .then((buf) => {
+        trackGain = gain(0); trackGain.connect(musicOut);
+        trackSrc = ctx.createBufferSource(); trackSrc.buffer = buf; trackSrc.loop = true;
+        trackSrc.playbackRate.value = Math.pow(kTarget, 0.7);
+        trackSrc.connect(trackGain); trackSrc.start();
+        trackGain.gain.setTargetAtTime(TRACK_VOL, ctx.currentTime, 0.4);
+        trackState = 'playing';
+      })
+      .catch(() => { trackState = 'missing'; });
   }
   function setMusic(on) {
     on = !!on;
@@ -483,6 +518,7 @@ export function createAudio() {
     start, setRoom, setChase, setVolume, setMuted, setTimeScale,
     // Music on/off (on by default: it starts with start()). Turning it back on restarts the loop from bar 1.
     music(on = true) { setMusic(on); return musicOn; },
+    track(url) { loadTrack(url); },
     toggleMute() { setMuted(!muted); return muted; },
     get volume() { return volume; },
     get muted() { return muted; },
@@ -660,7 +696,7 @@ export function createAudio() {
     debug() {
       return {
         ctx: ctx ? ctx.state : 'none', room: room.id, chase, chaseLive, muted, volume, hum: currentHum(), muffle: room.muffle,
-        music: musicOn, musicStep: mStep, timeScale: kTarget, tape: kS, lowpass: tapeLP ? tapeLP.frequency.value : 0,
+        music: musicOn, track: trackState, slowWet: slowSend ? slowSend.gain.value : 0, musicStep: mStep, timeScale: kTarget, tape: kS, lowpass: tapeLP ? tapeLP.frequency.value : 0,
       };
     },
     meter() {

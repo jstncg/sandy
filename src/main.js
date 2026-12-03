@@ -1307,7 +1307,7 @@ function drawKit(cam) {
   const p = game.player, sx = p.x - cam.x, sy = p.y - cam.y, rx = Math.round(sx), ry = Math.round(sy);
   kitMask.clear();
   const rec = { px: (x, y, c, a = 255) => { x |= 0; y |= 0; if (a >= 160 && Math.abs(x - rx) <= 14 && y >= ry - 32 && y <= ry + 3) kitMask.add(y * 4096 + x); },
-    aux() {}, set() {}, getA: (x, y) => (kitMask.has((y | 0) * 4096 + (x | 0)) ? 255 : 0), rect() {}, line() {} };
+    aux() {}, set() {}, getA: (x, y) => (kitMask.has((y | 0) * 4096 + (x | 0)) ? 255 : 0), rect() {}, line() {}, noGhosts: true };
   drawPlayer(rec, p, sx, sy, game.time);
   const ink = [8, 6, 14], slowInk = game.slow.vis > 0.3; // in the green of slow time he gets a full outline (fun check: 'nearly invisible')
   for (const k of kitMask) {
