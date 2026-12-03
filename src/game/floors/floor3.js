@@ -59,7 +59,7 @@ export const FLOOR = {
     // wire (lure), or jump the wire and slash the breaker at the far end to kill the power, then fight.
     {
       id: '3-4', room: 'k1',
-      box: { x0: 384, y0: 100, x1: 864, y1: 372 },
+      box: { x0: 384, y0: 56, x1: 864, y1: 372 }, // room above the pillar so the camera follows Kit's jump off it (fresh player hit the screen top)
       entry: { x: 732, y: 160 },
       gate: { tx: 49, ty: 1, tw: 1, th: 39 },
       next: { x0: 344, y0: 200, x1: 388, y1: 320 },

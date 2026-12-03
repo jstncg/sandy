@@ -69,9 +69,9 @@ async function open(zone) {
     __key('KeyA', true); let f = 0;
     while (f++ < 240 && p.x > b.x + 28 && !p.caught) __step(1);
     __key('KeyA', false); __click(b.x, b.y - 14); __step(20);
-    return { frames: f, dead: b.dead, alive: !p.caught && g.state === 'play', deaths: g.floor.deaths };
+    return { frames: f, dead: b.dead, tag: b.styleTag || null, alive: !p.caught && g.state === 'play', deaths: g.floor.deaths };
   });
-  check('3-2: walking up to the brute from behind and slashing kills him, Kit alive', r.dead && r.alive && r.deaths === 0, r);
+  check('3-2: walking up to the brute from behind and slashing kills him (scored as a BACKSTAB), Kit alive', r.dead && r.tag === 'BACKSTAB' && r.alive && r.deaths === 0, r);
   await page.close();
 }
 { // 3-2 control: the same slash from his front bounces off the guard (the block is still the lesson)

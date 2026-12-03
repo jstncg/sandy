@@ -57,7 +57,7 @@ export function resetEnemy(e, force) {
   Object.assign(e, {
     x: e.x0, y: e.y0, w: K.w, h: K.h, vx: 0, vy: 0, facing: e.face0, state: 'patrol', act: null, actT: 0, timer: 0,
     turnT: e.turnEvery, farT: 0, cool: 0, aim: null, aimDir: null, flashT: 0, recoil: 0, hitDone: false,
-    anim: 0, clock: (e.seed % 1000) / 100, alertT: 0, dead: false, rest: false, rot: 0, spin: 0, koT: 0, drop: null,
+    styleTag: null, anim: 0, clock: (e.seed % 1000) / 100, alertT: 0, dead: false, rest: false, rot: 0, spin: 0, koT: 0, drop: null,
     staggerT: 0, disabled: false, cut: false, upper: null, bleedT: 0, restT: 0, pump: 0, parryT: 0,
   });
   if (e.kind === 'turret') { placeTurret(e); e.cool = 1.2; } // its first shot waits: Kit gets to see the gun before it fires
@@ -388,6 +388,7 @@ export function slashEnemies(enemies, p, hitFn, room, events) {
       knockBack(p, e, room);
       return; // the slash is spent
     }
+    if ((e.kind === 'brute' || e.kind === 'parry') && !(e.staggerT > 0) && e.act !== 'recover' && !inFront(e, p)) e.styleTag = 'BACKSTAB'; // read by main's score
     killEnemy(e, p.slash.dx, p.slash.dy, events, { cut: e.kind !== 'turret' });
   }
 }

@@ -431,6 +431,7 @@ function scoreKill(ev, p) {
   c.n = c.t > 0 ? c.n + 1 : 1; c.t = COMBO_T; c.pop = 1;
   let pts = 100 * c.n, tag = '';
   if (ev.e && ev.e.styleTag === 'ENVIRONMENT') { pts += 150; tag = 'ENVIRONMENT +150'; }
+  else if (ev.e && ev.e.styleTag === 'BACKSTAB') { pts += 100; tag = 'BACKSTAB +100'; game.popups.push({ x: ev.e.x, y: ev.e.y - 50, s: 'BACKSTAB', t: 1.0, c: [255, 220, 120] }); } // the brute / parry lesson landing, said out loud
   else if (!p.grounded) { pts += 50; tag = 'AIR +50'; }
   c.tag = tag; fl.score += pts; fl.bestCombo = Math.max(fl.bestCombo, c.n);
   game.popups.push({ x: ev.x ?? ev.e.x, y: (ev.y ?? ev.e.y - 16) - 26, s: String(pts), t: 0.9, c: MAG });
