@@ -248,3 +248,12 @@ only) passes.
   edges); 2-2 background shutters read as platforms.
 - Correction: check-floors already has a jump-model reach test for every next rect, and 2-5 passed it, which fits
   the measurement above.
+
+## Loop 21 (Dec 3, floor 1 from the title)
+- Fresh player from the title: controls taught on screen, first two minutes clear, 1-1..1-5 with 0 deaths (felt easy);
+  stuck on the 1-6 route; prompts cluttered fights. Best moment: 1-3 drop-kill AIR +50 then a mid-fall cut, 2X.
+- Every one-way ledge top in every room now has a faint lit lip (brightened 1 px line, low emissive), so standable
+  surfaces read apart from wall art. Before/after: /mnt/project-files/another-game/world-dec3/1-6-ledge-lips-before-after.png
+- The SHIFT slow-time prompt retires after 8 kills and never shows with an enemy within 40 px.
+- Left open: 1-1..1-5 may be too easy for a first floor (design call); a "white glowing enemy" next to Kit that ignored
+  slashes in 1-6/1-7 is unexplained (likely a dying body's flash); the tester climbed the 1-3 gate beam (possible exploit).

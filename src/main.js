@@ -83,8 +83,27 @@ const api = {
 };
 
 // opts: { id, floor, at }. floor = true: no room enemies, items or populate() extras (zones spawn their own).
+// Every one-way ledge (awning, catwalk, clothesline, balcony) gets a faint lit lip along its top edge, so a standable
+// surface reads apart from wall art (fun checks: 1-6 "couldn't tell which surfaces were awnings", 2-2 shutters).
+function lipOneWays(room) {
+  if (room._lipped || !room.play || !room.tiles) return;
+  room._lipped = true;
+  const L = room.play, A = L.albedo, X = L.auxBuf, tw = room.tw;
+  for (let ty = 1; ty < room.th; ty++) for (let tx = 0; tx < tw; tx++) {
+    if (room.tiles[ty * tw + tx] !== 2 || room.tiles[(ty - 1) * tw + tx] !== 0) continue;
+    const y = ty * 8;
+    for (let x = tx * 8; x < tx * 8 + 8; x++) {
+      if (x >= L.w || y >= L.h) continue;
+      const i = (y * L.w + x) * 4;
+      if (A[i + 3] < 40) { A[i] = 120; A[i + 1] = 110; A[i + 2] = 100; A[i + 3] = 200; }
+      else { A[i] = Math.min(255, A[i] * 1.35 + 30); A[i + 1] = Math.min(255, A[i + 1] * 1.35 + 30); A[i + 2] = Math.min(255, A[i + 2] * 1.35 + 30); }
+      X[i] = Math.max(X[i], 46);
+    }
+  }
+}
 function loadRoom(room, entry, opts = {}) {
   const keep = game.player ? game.player.abilities : null;
+  lipOneWays(room);
   game.room = room;
   bloodRoom(blood, room.id || room.name);
   renderer.setRoom(room);
@@ -999,7 +1018,8 @@ function computePrompts(p, room) {
   // the basic slash / slow-time key boxes are floor 1-2 teaching; later they sat on top of Kit in fights (fun check)
   const near = (!game.floor || game.floor.n <= 2) && game.enemies.some((e) => !e.dead && Math.abs(e.x - p.x) < 120 && Math.abs(e.y - p.y) < 40);
   if (near && teach('kill') && teach('slash')) out.push({ id: 'slash', x: p.x, y: p.y - 24, keys: ['CLICK'], text: 'SLASH' });
-  else if (near && (game.used.kill || 0) >= 1 && teach('slow') && !game.slow.on && game.slow.meter > 0.5) out.push({ id: 'slow', x: p.x, y: p.y - 24, keys: ['SHIFT'], text: 'HOLD: SLOW TIME' });
+  else if (near && (game.used.kill || 0) >= 1 && (game.used.kill || 0) < 8 && teach('slow') && !game.slow.on && game.slow.meter > 0.5
+    && !game.enemies.some((e) => !e.dead && Math.abs(e.x - p.x) < 40 && Math.abs(e.y - p.y) < 30)) // not on top of a melee, and it retires (fun check 1-6/1-7) out.push({ id: 'slow', x: p.x, y: p.y - 24, keys: ['SHIFT'], text: 'HOLD: SLOW TIME' });
   if (p.held && teach('throw')) out.push({ id: 'throw', x: p.x, y: p.y - 24, keys: ['R-CLICK'], text: 'THROW' });
   else if (!p.held && game.items.some((it) => Math.hypot(it.x - p.x, it.y - p.y + 4) < 22)) out.push({ id: 'pickup', x: p.x, y: p.y - 24, keys: ['R-CLICK'], text: 'PICK UP' });
   if (p.abilities.walljump && !p.grounded && p.wallDir && teach('walljump'))
