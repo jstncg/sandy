@@ -12,7 +12,7 @@ const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 let fails = 0;
 let checks = 0; // vacuous-truth guard: a run that checks less than MIN_CHECKS things is a failure, not a green
-const MIN_CHECKS = 17;
+const MIN_CHECKS = 18;
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 
 const HELPERS = () => {
@@ -67,9 +67,11 @@ async function open(q) {
     return {
       died, steps, ms: Math.round(steps * 1000 / 60), caught: p.caught, at: [p.x, p.y], entry: [z.entry.x, z.entry.y],
       enemies: es.map((e) => [e.x, e.y, e.dead]), defs: z.enemies.map((d) => [d.x, d.y]), deaths: g.floor.deaths, bullets: g.bullets.length,
-      meter: g.slow.meter, grace: +p.graceT.toFixed(2),
+      meter: g.slow.meter, grace: +p.graceT.toFixed(2), mark: g.deathMark && { label: g.deathMark.label, t: +g.deathMark.t.toFixed(2), killerFar: Math.hypot(g.deathMark.kx - g.deathMark.x, g.deathMark.ky - g.deathMark.y) },
     };
   });
+  await page.screenshot({ path: path.join(out, '1b-death-cause.png') });
+  check('after a death the cause stays on screen: label names the thug, marker on the killer', !!r1.mark && r1.mark.label === 'CUT DOWN BY A THUG' && r1.mark.t > 1 && r1.mark.killerFar > 4, r1.mark);
   check('a thug kills Kit and the zone rewinds', r1.died && r1.deaths === 1, r1);
   check('death to control under 0.3 s', r1.died && r1.ms < 300 && !r1.caught, { ms: r1.ms });
   check('restart puts Kit at the entry and respawns the zone enemies at their def positions', r1.at[0] === r1.entry[0] && r1.at[1] === r1.entry[1]

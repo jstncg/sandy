@@ -26,6 +26,10 @@ const renderer = createRenderer(canvas);
 const input = createInput(canvas);
 const audio = createAudio();
 const dyn = createLayer(W, H), hud = createLayer(W, H);
+// dyn, but every pixel also marks keep-hue (aux G) so the time-slow green grade leaves it in its own colours
+const dynKeep = Object.create(dyn);
+dynKeep.px = (x, y, c, a = 255) => { dyn.px(x, y, c, a); if (a > 120) dyn.aux(x, y, 1, 150); };
+dynKeep.rect = (x, y, rw, rh, c, a = 255) => { for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) dynKeep.px(x + i, y + j, c, a); };
 const R = rng(99);
 const blood = createBlood(); window.__blood = blood;
 
@@ -159,6 +163,7 @@ function enterZone(i, load) {
     game.roomId = rid; game.titleCard = null;
   }
   game.zone = { idx: i, id: z.id, def: z, cleared: false, gateSaved: null, openT: 0 };
+  game.clearPop = 0; // the last zone's CLEAR doesn't follow Kit into this one
   game.props = createProps(z.props || [], game.room);
   game.boss = z.room === 'boss' ? createBoss(game.room) : null;
   resetZone(load ? 'load' : 'enter');
@@ -376,8 +381,38 @@ function drawImpactFrame(R, cam) {
     bigText(hud, s, Math.round(clamp(cx - textWidth(s), 8, W - textWidth(s) * 2 - 8)), Math.round(clamp(cy - 52, 16, H - 40)), 2, [255, 255, 255].map((v) => Math.round(v * k)));
   }
 }
+// What killed Kit, shown for 1.8 s across the rewind and the restart: a red X where he fell, a red ring on the killer,
+// a dashed line between them and a short label. Restart stays instant; the cause stays readable.
+const KILL_LABEL = { thug: 'CUT DOWN BY A THUG', gunman: 'SHOT BY A GUNMAN', brute: 'SMASHED BY A BRUTE', shotgunner: 'BLASTED BY A SHOTGUN',
+  turret: 'SHOT BY A TURRET', parry: 'CUT DOWN BY A FENCER', zap: 'ZAPPED: LIVE FLOOR', cable: 'ZAPPED: LIVE CABLE', puddle: 'ZAPPED: LIVE PUDDLE',
+  pellet: 'BLASTED BY A SHOTGUN', bullet: 'SHOT', die: 'FELL' };
+function deathMark(ev, p) {
+  const by = ev.by, src = ev.src || (by && typeof by === 'object' ? by : null);
+  let kx = p.x, ky = p.y - 10, label = KILL_LABEL[ev.type === 'die' ? 'die' : by] || '';
+  if (src && typeof src === 'object' && src.x != null) { kx = src.x; ky = src.y - (src.kind ? 14 : 0); label = KILL_LABEL[src.kind] || (game.boss && src === game.boss ? 'THE COLLECTOR' : label); }
+  else if (typeof by === 'string' && !KILL_LABEL[by]) label = 'THE COLLECTOR: ' + by.toUpperCase();
+  if (by === 'pellet') label = KILL_LABEL.pellet;
+  game.deathMark = { x: p.x, y: p.y - 8, kx, ky, label: label || 'DEAD', t: 1.8, zone: game.zone && game.zone.id };
+}
+function drawDeathMark(cam) {
+  const m = game.deathMark;
+  if (!m || m.t <= 0 || !game.zone || m.zone !== game.zone.id) return;
+  const a = Math.round(255 * clamp(m.t / 0.5, 0, 1)), red = [255, 60, 70];
+  const dx = Math.round(m.x - cam.x), dy = Math.round(m.y - cam.y), kx = Math.round(m.kx - cam.x), ky = Math.round(m.ky - cam.y);
+  for (let i = -4; i <= 4; i++) { hud.px(dx + i, dy + i, red, a); hud.px(dx + i, dy - i, red, a); hud.px(dx + i + 1, dy + i, red, a); hud.px(dx + i + 1, dy - i, red, a); }
+  const far = Math.hypot(kx - dx, ky - dy);
+  if (far > 10) {
+    for (let i = 0; i < 40; i++) { const ang = i / 40 * 6.283, x = Math.round(kx + Math.cos(ang) * 9), y = Math.round(ky + Math.sin(ang) * 9); hud.px(x, y, red, a); }
+    const n = Math.ceil(far);
+    for (let i = 10; i < n - 6; i++) if ((i >> 2) % 2 === 0) hud.px(Math.round(dx + (kx - dx) * i / n), Math.round(dy + (ky - dy) * i / n), red, Math.round(a * 0.8));
+  }
+  const tx = clamp(Math.round((far > 10 ? kx : dx) - textWidth(m.label) / 2), 6, W - textWidth(m.label) - 6), ty = clamp((far > 10 ? ky : dy) - 22, 24, H - 20);
+  hud.rect(tx - 3, ty - 2, textWidth(m.label) + 6, 9, [10, 4, 8], Math.round(a * 0.8));
+  drawText(hud, m.label, tx, ty, red.map((v) => Math.round(v * a / 255)));
+}
 function killKit(ev) {
   const p = game.player;
+  deathMark(ev, p);
   game.state = 'rewind'; game.rewindT = REWIND; game.rewindFrom = { x: p.x, y: p.y };
   p.caught = true; game.slow.on = false; game.deaths = (game.deaths || 0) + 1; game.floor.deaths++;
   game.flash = 0.35; game.flashCol = [0.25, 1, 0.45];
@@ -407,11 +442,10 @@ function drawGate(cam) {
   const pulse = 0.75 + 0.25 * Math.sin(game.time * 4);
   const bar = TEAL.map((v) => Math.round(v * pulse * k + 20 * (1 - k)));
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const edge = x === 0 || x === w - 1, rung = (y % 8) === 0;
-    if (!(edge || rung || x % 3 === 1)) continue;
+    const edge = x === 0 || x === w - 1, cap = y < 2 || y >= h - 2; // an energy wall: bright rails, a dim field between
     const sx = x0 + x, sy = y0 + y;
-    dyn.px(sx, sy, edge || rung ? bar : TEAL.map((v) => Math.round(v * 0.45 * k)), 255);
-    dyn.aux(sx, sy, 0, Math.round((edge || rung ? 200 : 90) * k));
+    if (edge || cap) { dyn.px(sx, sy, bar, 255); dyn.aux(sx, sy, 0, Math.round(200 * k)); }
+    else { const f = 0.25 + 0.2 * Math.sin(y * 0.35 - game.time * 9 + x); dyn.px(sx, sy, TEAL.map((v) => Math.round(v * f * k)), 170); dyn.aux(sx, sy, 0, Math.round(70 * k)); }
   }
 }
 function drawZoneHud() {
@@ -866,6 +900,7 @@ function updateParticles(rdt) {
   const room = game.room, cam = game.cam, dt = rdt * game.slow.k;
   game.shake = Math.max(0, game.shake - rdt * 18);
   game.hitFlash = Math.max(0, game.hitFlash - rdt * 20);
+  if (game.deathMark && game.state !== 'rewind') game.deathMark.t -= rdt;
   if (game.hitRay && (game.hitRay.t -= rdt) <= 0) game.hitRay = null;
   for (const r of game.rings) r.t -= rdt; game.rings = game.rings.filter((r) => r.t > 0);
   // rain splashes on surfaces open to the sky (room.splashLines: [x0, x1, y]) and drips off edges (room.drips: [x0, x1, y, yEnd])
@@ -1098,7 +1133,7 @@ function render() {
   const cam = { x: Math.round(game.cam.x), y: Math.round(game.cam.y) };
   for (const k of game.pickups) if (!k.taken) drawPickup(k);
   for (const it of game.items) drawItem(dyn, it, it.x - cam.x, it.y - cam.y, game.time);
-  for (const e of game.enemies) drawEnemy(dyn, e, e.x - cam.x, e.y - cam.y, game.wtime);
+  for (const e of game.enemies) drawEnemy(dynKeep, e, e.x - cam.x, e.y - cam.y, game.wtime); // keep-hue: enemies stay readable in the green
   if (game.props) drawProps(game.props, dyn, cam, game.wtime);
   if (game.boss && game.floor) drawBoss(game.boss, dyn, cam, game.wtime);
   if (game.floor && game.state !== 'replay') drawGate(cam);
@@ -1114,7 +1149,7 @@ function render() {
   if (game.room.hooks && game.room.hooks.drawDyn) game.room.hooks.drawDyn(api, dyn, cam);
   if (game.state !== 'replay') drawHud();
   if (game.state !== 'title' && game.room.hooks && game.room.hooks.drawHud) game.room.hooks.drawHud(api, hud);
-  if (game.state !== 'title' && game.state !== 'replay' && game.floor) drawZoneHud();
+  if (game.state !== 'title' && game.state !== 'replay' && game.floor) { drawZoneHud(); drawDeathMark(cam); }
   if (game.state === 'results' && game.results) drawResults();
   if (game.state === 'replay' && game.replay) drawReplay();
   if (game.paused) { drawControls(game.state === 'title' ? 'CONTROLS' : 'PAUSED: CLICK OR H TO GO ON'); drawSettings(); }
