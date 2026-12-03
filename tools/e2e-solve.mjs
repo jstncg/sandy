@@ -9,7 +9,7 @@ const out = path.resolve(process.argv[2] || 'test-results/solve'); fs.mkdirSync(
 const server = http.createServer((req, res) => { const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(p)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(p).pipe(res); }).listen(0);
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-let fails = 0, checks = 0; const MIN_CHECKS = 11;
+let fails = 0, checks = 0; const MIN_CHECKS = 14;
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 const HELPERS = () => {
   window.__key = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code }));
@@ -23,6 +23,25 @@ async function open(zone) {
   await page.waitForFunction(() => window.__step && window.__game && window.__game.zone);
   await page.evaluate(HELPERS);
   return { page, errors, ev: (fn, a) => page.evaluate(fn, a) };
+}
+{ // 2-1 and 2-2: stand at the start, slow time as the first shot closes in, slash toward the shooter: it goes back into him
+  for (const zone of ['2-1', '2-2']) {
+    const { page, ev } = await open(zone);
+    const r = await ev(() => {
+      const g = __game, p = g.player, zid = g.zone.id; let f = 0, shooter = null;
+      __key('KeyD', true);
+      for (; f < 600 && !p.caught; f++) {
+        if (g.enemies.some((e) => e.zone === zid && e.state !== 'patrol')) __key('KeyD', false);
+        const b = g.bullets.find((q) => q.owner === 'enemy');
+        if (b && !shooter) shooter = g.enemies.filter((e) => e.zone === zid && !e.dead).sort((a, c) => Math.hypot(a.x - b.x, a.y - b.y) - Math.hypot(c.x - b.x, c.y - b.y))[0];
+        if (b && Math.hypot(b.x - p.x, b.y - (p.y - 8)) < 40) { __key('ShiftLeft', true); __step(1); __click(shooter.x, shooter.y - 14); __step(30); __key('ShiftLeft', false); __step(60); break; }
+        __step(1);
+      }
+      return { secs: +(f / 60).toFixed(2), shooterDead: !!(shooter && shooter.dead), alive: !p.caught, deaths: g.floor.deaths };
+    });
+    check(`${zone}: walk in until seen, slow time, slash toward the shooter as his shot arrives, and it kills him`, r.shooterDead && r.alive, r);
+    await page.close();
+  }
 }
 { // 2-4: stand still, watch the turret's laser, slow time when its shot is ~40 px away, slash it back
   const { page, ev } = await open('2-4');
@@ -76,6 +95,15 @@ async function open(zone) {
     return { held, dead: t.dead, alive: !p.caught, deaths: g.floor.deaths, dist: Math.round(p.x - t.x) };
   });
   check('3-1: one bottle thrown from the roof (aimed at him, no arc to judge) knocks out the thug on the tank', r.held === 'bottle' && r.dead && r.alive, r);
+  await page.close();
+}
+{ // 3-4: the lure. Kit just stands on the pillar where they can see him; thugs charging him run into the live wire
+  const { page, ev } = await open('3-4');
+  const r = await ev(() => {
+    const g = __game, p = g.player, zid = g.zone.id; __step(240);
+    return { fried: g.enemies.filter((e) => e.zone === zid && e.dead).length, alive: !p.caught, deaths: g.floor.deaths };
+  });
+  check('3-4: standing on the pillar lures at least 2 thugs into the live wire, Kit alive', r.fried >= 2 && r.alive, r);
   await page.close();
 }
 { // 3-6: (thugs already down) walk at the shotgunner, roll through the spread late or early in his pump, cut him
