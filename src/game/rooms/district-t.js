@@ -1416,10 +1416,12 @@ function dressT3(room) {
   }
   for (let x = 40; x < 1000; x++) for (let j = 1; j < 6; j++) { if (!S.solidPx(x, FLOOR + j)) continue; const c = j === 1 || j === 5 ? shade(P.gold, 0.45) : shade(P.lacq, 0.6 + hash2(x >> 1, j) * 0.1 + ((x >> 2) % 6 === 0 ? 0.15 : 0)); play.px(x, FLOOR + j, c); }
   play.wet(8, FLOOR, room.w - 16, 30, 120, FLOOR);
-  for (const [a, b] of tables) mahjongBlock(play, a, b, 224, FLOOR);
+  for (const [a, b] of tables) mahjongBlock(play, a, b, 232, FLOOR); // art top = the solid tile top (was 8 px above it: enemies looked sunk in)
   cabinet(play, CAB0, CABT, CAB1, FLOOR);
   edges(room, S, { lip: hex('#8a7058'), wet: 110, skip: (x, y) => (y >= 28 && y <= 30 && x < 70) || (x >= 130 && x <= 140 && y > 12) });
-  for (const [a, b] of tables) for (let x = a; x < b; x++) { play.px(x, 224, shade(P.felt, 1.9)); play.px(x, 225, shade(P.felt, 1.3)); }
+  for (const [a, b] of tables) for (let x = a; x < b; x++) { play.px(x, 232, shade(P.felt, 1.9)); play.px(x, 233, shade(P.felt, 1.3)); }
+  for (const [a, b] of tables) for (let y = 232; y < FLOOR; y++) { play.px(a, y, shade(P.woodL, 1.25)); play.px(b - 1, y, shade(P.woodD, 0.5)); } // lit corners: a solid block, not wall art (fun check)
+  for (const [a, b] of tables) { play.aux(a, 232, 0, 90); play.aux(b - 1, 232, 0, 90); for (let x = a; x < b; x += 2) play.aux(x, 232, 0, 60); } // the felt lip glows faintly
   for (let x = CAB0 - 4; x < CAB1 + 4; x++) { play.px(x, CABT, hex('#b08a5a')); play.px(x, CABT + 1, P.goldD); }
   for (const g of room.checkpoints.slice(1)) { cageLamp(play, g.x, g.y - 40, true); lights.push({ x: g.x, y: g.y - 36, radius: 60, ...rgb(LIGHT.warm, 0.6), haze: 0.3 }); }
   // front: a lantern string across the top and the chair backs nearest us

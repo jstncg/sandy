@@ -225,3 +225,12 @@ only) passes.
 - Fixed: a yellow chevron over Kit whenever an enemy or the boss overlaps him (still lost in brutes and red glow);
   fight hints are cleared on CLEAR; the 4-8 prompt now says ALARM! MORE WAIT BEHIND THE FAR DOOR (there's no vault art).
 - Left open (room art, bigger): 4-7 tables are solid but read as background; 4-8 balcony looks reachable but isn't.
+
+## Loop 18 (Dec 3)
+- Root cause of "tables read as background, enemies stand inside them" in 4-7: the mahjong table art was drawn 8 px
+  above the real solid top (art 224, tiles 232). Art moved to 232, felt lip glows faintly, lit left edge and dark right
+  edge. Screenshot: /mnt/project-files/another-game/world-dec3/4-7-tables-fixed.png. All suites green.
+- One-level-up idea (not built): a check-floors pass that compares each room's drawn ledge lines with the solid tile
+  tops would catch this whole class (art and physics out of step).
+- 4-8 balcony left as is: it is a one-way ledge 96 px up, meant to be handled by deflects or the lantern; the tester
+  read it as reachable. Needs a design call (add a step, or make it read as out of reach).
