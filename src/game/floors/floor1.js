@@ -39,7 +39,7 @@ export const FLOOR = {
       entry: { x: 652, y: 328 },
       gate: { tx: 122, ty: 1, tw: 1, th: 40 },
       next: { x0: 992, y0: 8, x1: 1008, y1: 328 },
-      enemies: [T(812, 96, 1), T(950, 96, 1)], // both face away from where Kit climbs up
+      enemies: [T(790, 96, -1), T(950, 96, 1)], // both face away from the shaft, the way up
       items: [], props: [],
       prompt: 'TAP W AGAIN AND AGAIN TO CLIMB A WALL',
     },

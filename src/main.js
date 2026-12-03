@@ -607,7 +607,10 @@ function update(dt) {
   }
   game.time += dt;
   if (game.state === 'title') {
-    if (input.mouse.clicked || input.jumpPressed() || input.interactPressed()) { game.state = 'play'; game.missQuietT = 0.4; audio.start(); }
+    if (input.mouse.clicked || input.jumpPressed() || input.interactPressed()) {
+      game.state = 'play'; game.missQuietT = 0.4; audio.start();
+      if (game.zone && game.zone.def.prompt) say(game.zone.def.prompt, 4); // the zone's lesson, after the title, not under it
+    }
     titleCam(dt);
     input.endStep();
     return;
@@ -696,7 +699,7 @@ function update(dt) {
   else updatePlayer(p, input, room, dt, events, game.cam);
   // parkour deaths are quick: a zap or a fall puts Kit back at the checkpoint
   if (!p.caught && room.hazards && room.hazards.some((z) => p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - p.h < z.y + z.h))
-    zapBounce(p);
+    { if (game.floor) events.push({ type: 'killPlayer', by: 'zap' }); else zapBounce(p); } // on a floor a live floor kills, like every other hazard
   if (!p.caught && room.hazards && p.y > room.h + 24) events.push({ type: 'die', why: '' });
   // cracked grates and shutters break under a slash or a roll
   if (room.doors) {
