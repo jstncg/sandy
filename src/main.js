@@ -29,7 +29,7 @@ const game = {
   coins: 0, checkpoint: null, coinsAtCheckpoint: 0, cam: { x: 0, y: 0 }, fade: 1, flash: 0, caughtT: 0,
   particles: [], popups: [], lights: [], stepT: 0, msg: null, msgT: 0, ended: false, hints: {}, used: {}, prompts: [], paused: false, showPerf: false,
   // combat: thrown items and bullets, items on the floor, dash-refill lanterns, kills
-  bullets: [], items: [], lanterns: [], kills: 0, wtime: 0, hitstop: 0, shake: 0,
+  bullets: [], items: [], lanterns: [], kills: 0, wtime: 0, hitstop: 0, shake: 0, rings: [], hitRay: null, hitFlash: 0,
   // time slow (Sandevistan): meter 0..1, k = world speed, vis = eased 0..1 for the green grade
   slow: { on: false, meter: 1, k: 1, vis: 0, idle: 0, lock: false },
 };
@@ -129,7 +129,7 @@ function allLights() {
   for (const e of game.enemies) if (e.x > cx - 60 && e.x < cx + W + 60 && e.y > cy - 40 && e.y < cy + H + 80) out.push(...enemyLights(e, game.wtime));
   for (const l of game.lanterns) if (l.cool <= 0) out.push({ x: l.x, y: l.y, radius: 40, r: 1.3, g: 0.45, b: 1.0, haze: 0.7, shadow: false });
   // a faint warm rim light that follows Kit so the player never loses them in shadow (not counted by guards' eyes)
-  if (game.player && game.state !== 'title') out.push({ x: game.player.x, y: game.player.y - 9, radius: 20, r: 0.45, g: 0.42, b: 0.38, haze: 0.2, shadow: false, flash: true });
+  if (game.player && game.state !== 'title') out.push({ x: game.player.x, y: game.player.y - 12, radius: 30, r: 0.7, g: 0.66, b: 0.6, haze: 0.25, shadow: false, flash: true });
   if (game.room.hooks && game.room.hooks.lights) out.push(...game.room.hooks.lights(api));
   return out;
 }
@@ -296,7 +296,11 @@ function update(dt) {
       refillDash(p); game.slow.meter = Math.min(1, game.slow.meter + SLOW.KILL);
       const ex = ev.x ?? ev.e.x, ey = ev.y ?? ev.e.y - 16, loot = 5 + ((game.kills * 7) % 11);
       game.coins += loot; game.popups.push({ x: ex, y: ey - 14, s: '+$' + loot, t: 1.0 });
-      sparks(ex, ey, 14, [255, 120, 220]); coinBurst(ex, ey, ev.dx || 0, 6);
+      sparks(ex, ey, 16, [170, 230, 255]); coinBurst(ex, ey, ev.dx || 0, 6);
+      // Katana Zero-style kill: a cut line across the screen along the slash, a 1-frame bleach, an impact ring
+      const kdx = ev.dx || p.facing, kdy = ev.dy || 0;
+      game.hitRay = { x: ex, y: ey, dx: kdx, dy: kdy, t: 0.15 }; game.hitFlash = 1;
+      game.rings.push({ x: ex, y: ey, t: 0.22 });
     }
     if (ev.type === 'walljump' || ev.type === 'roll') game.used[ev.type] = (game.used[ev.type] || 0) + 1;
     if ((ev.type === 'die' || ev.type === 'killPlayer') && game.state === 'play' && !p.caught) {
@@ -367,6 +371,9 @@ function splash(x, y, n) {
 function updateParticles(rdt) {
   const room = game.room, cam = game.cam, dt = rdt * game.slow.k;
   game.shake = Math.max(0, game.shake - rdt * 18);
+  game.hitFlash = Math.max(0, game.hitFlash - rdt * 20);
+  if (game.hitRay && (game.hitRay.t -= rdt) <= 0) game.hitRay = null;
+  for (const r of game.rings) r.t -= rdt; game.rings = game.rings.filter((r) => r.t > 0);
   // rain splashes on surfaces open to the sky (room.splashLines: [x0, x1, y]) and drips off edges (room.drips: [x0, x1, y, yEnd])
   const lines = (room.splashLines || []).filter((l) => l[1] > cam.x && l[0] < cam.x + W && l[2] > cam.y && l[2] < cam.y + H);
   for (let i = 0; i < 6 && lines.length; i++) {
@@ -589,6 +596,10 @@ function render() {
   if (game.state !== 'title') drawLanterns(cam);
   if (game.state !== 'title') drawPlayer(dyn, game.player, game.player.x - cam.x, game.player.y - cam.y, game.time);
   drawBullets(dyn, game.bullets, cam);
+  for (const r of game.rings) { // impact ring: expands fast, thins, white-blue
+    const k = 1 - r.t / 0.22, rad = 4 + k * 22, n = Math.ceil(rad * 6.3);
+    for (let i = 0; i < n; i++) { if (k > 0.5 && i % 2) continue; const x = Math.round(r.x - cam.x + Math.cos(i / n * 6.283) * rad), y = Math.round(r.y - cam.y + Math.sin(i / n * 6.283) * rad); dyn.px(x, y, [200, 240, 255]); dyn.aux(x, y, 0, Math.round(230 * (1 - k))); }
+  }
   for (const q of game.particles) { dyn.px(q.x - cam.x, q.y - cam.y, q.c, 200); if (q.glow) dyn.aux(Math.round(q.x - cam.x), Math.round(q.y - cam.y), 0, 200); }
   if (game.room.hooks && game.room.hooks.drawDyn) game.room.hooks.drawDyn(api, dyn, cam);
   drawHud();
@@ -601,7 +612,9 @@ function render() {
   renderer.render({
     cam, time: game.time, lights: game.lights.length ? game.lights : allLights(), dyn, hud,
     fade: game.state === 'title' ? 1 : game.fade, flash: game.flash, flashCol: game.flashCol || [0.55, 0.6, 0.6],
-    slow: game.slow.vis, rainTime: game.wtime, shake: { x: Math.round((R() - 0.5) * 2 * game.shake), y: Math.round((R() - 0.5) * 2 * game.shake) },
+    slow: game.slow.vis, rainTime: game.wtime, hitFlash: game.hitFlash,
+    slowAt: game.player ? { x: game.player.x - cam.x, y: game.player.y - 10 - cam.y } : null,
+    hitRay: game.hitRay ? { x: game.hitRay.x - cam.x, y: game.hitRay.y - cam.y, dx: game.hitRay.dx, dy: game.hitRay.dy, t: game.hitRay.t / 0.15 } : null, shake: { x: Math.round((R() - 0.5) * 2 * game.shake), y: Math.round((R() - 0.5) * 2 * game.shake) },
   });
 }
 

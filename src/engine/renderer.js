@@ -1,8 +1,13 @@
 // WebGL2 renderer. Passes:
-//   1. scene:  composite parallax layers + the dynamic layer, light every pixel (falloff, cones, 2D shadows),
-//              add haze in-scatter and rain that only shows where light reaches. HDR target.
+//   0. background (depth of field): the far and mid parallax layers are lit into their own targets and gaussian
+//              blurred (far wide, mid light), so the playfield stays pixel-sharp and the city behind melts into soft light.
+//   1. scene:  composite blurred background + play layer + dynamic layer + front layer, light every pixel (falloff,
+//              cones, 2D shadows), add haze in-scatter and rain that only shows where light reaches. HDR target.
+//              Alpha carries keepHue (how much a pixel keeps its colour under the Sandevistan grade).
 //   2. reflect: wet surfaces mirror the lit scene above their surface line, with ripples and fresnel.
-//   3. bloom:  bright pass, quarter-res separable blur.
+//   2b. ghost: in time slow, a little of the previous frame (reprojected by the camera move) is blended in.
+//   3. bloom:  soft-knee bright pass at half res, then a 5-level gaussian pyramid (half to 1/32 res): a tight core
+//              plus wide, smooth halos, sampled at sub-pixel positions in the final pass.
 //   4. final:  screen shake, tonemap, grade, Sandevistan green grade (frame.slow), vignette, ordered dither +
 //              palette quantize, HUD (never shaken or graded), integer upscale.
 import { W, H } from './core.js';
@@ -19,6 +24,7 @@ in vec2 vUv; out vec4 o;
 uniform sampler2D uFar, uMid, uPlay, uPlayX, uFront, uFrontX, uDyn, uDynX;
 uniform vec2 uCam, uRoom, uFarSize, uMidSize, uScreen;
 uniform float uFarP, uMidP, uTime, uIndoor, uRain, uSlow;
+uniform sampler2D uBgFar, uBgMid;
 uniform vec3 uAmbient, uSkyTint;
 uniform int uNumLights;
 uniform vec2 uLPos[${MAX_LIGHTS}];
@@ -93,21 +99,11 @@ void main(){
     air += uLCol[i] * hazeAtten(i, wp) * uLHaze[i];
   }
 
-  // Far layer: sky and distant towers. Emissive windows only, plus faint sky tint.
-  vec4 far = tex(uFar, uCam * uFarP + s, uFarSize);
-  bool femit = far.a > 0.975 && far.a < 0.985;
-  vec3 col = mix(uSkyTint, femit ? far.rgb * 0.3 : far.rgb * 0.12, femit ? 1. : far.a);
-
-  // Mid layer: unshadowed, softer lights; lit windows are emissive
-  vec4 mid = tex(uMid, uCam * uMidP + s, uMidSize);
-  if (mid.a > 0.) {
-    // alpha 250/255 marks an emissive pixel (lit windows) on the mid layer
-    bool memit = mid.a > 0.975 && mid.a < 0.985;
-    vec3 L = uAmbient * 0.8;
-    for (int i = 0; i < ${MAX_LIGHTS}; i++) { if (i >= uNumLights) break; L += uLCol[i] * atten(i, wp) * 0.35; }
-    vec3 m = memit ? mid.rgb * 0.55 : mid.rgb * L;
-    col = mix(col, m, memit ? 1. : mid.a);
-  }
+  // Background (far + mid parallax), lit and gaussian blurred in pass 0. Mid is premultiplied.
+  ivec2 fp = ivec2(gl_FragCoord.xy);
+  vec3 col = texelFetch(uBgFar, fp, 0).rgb;
+  vec4 mb = texelFetch(uBgMid, fp, 0);
+  col = col * (1. - mb.a) + mb.rgb;
 
   // Near group: play layer, dynamic actors, front layer. Fully lit with shadows.
   vec4 play = tex(uPlay, wp, uRoom);
@@ -178,6 +174,67 @@ void main(){
   o = vec4(col, clamp(keepHue, 0., 1.));
 }`;
 
+// Pass 0: one background layer per draw (uWhich 0 = far, 1 = mid premultiplied), same uniforms as the scene.
+const BG_FS = SCENE_FS.split('void main(){')[0] + `
+uniform float uWhich;
+void main(){
+  vec2 s = vec2(gl_FragCoord.x, uScreen.y - gl_FragCoord.y);
+  s = floor(s) + 0.5;
+  vec2 wp = uCam + s;
+  if (uWhich < 0.5) {
+    // Far layer: sky and distant towers. Emissive windows only, plus faint sky tint.
+    vec4 far = tex(uFar, uCam * uFarP + s, uFarSize);
+    bool femit = far.a > 0.975 && far.a < 0.985;
+    // emissive windows are boosted so they survive the blur as soft bokeh blobs (and feed the bloom)
+    o = vec4(mix(uSkyTint, femit ? far.rgb * 1.1 : far.rgb * 0.1, femit ? 1. : far.a), 1.);
+    return;
+  }
+  // Mid layer: unshadowed, softer lights; alpha 250/255 marks an emissive pixel (lit windows)
+  vec4 mid = tex(uMid, uCam * uMidP + s, uMidSize);
+  if (mid.a <= 0.) { o = vec4(0.); return; }
+  bool memit = mid.a > 0.975 && mid.a < 0.985;
+  vec3 L = uAmbient * 0.8;
+  for (int i = 0; i < ${MAX_LIGHTS}; i++) { if (i >= uNumLights) break; L += uLCol[i] * atten(i, wp) * 0.35; }
+  vec3 m = memit ? mid.rgb * 1.1 : mid.rgb * L;
+  float a = memit ? 1. : mid.a;
+  o = vec4(m * a, a);
+}`;
+
+// Separable gaussian on texels (background depth of field). uDir is (1,0) or (0,1); premultiplied-safe.
+const GAUSS_FS = `#version 300 es
+precision highp float;
+out vec4 o;
+uniform sampler2D uSrc; uniform vec2 uDir; uniform float uSigma;
+void main(){
+  ivec2 p = ivec2(gl_FragCoord.xy), sz = textureSize(uSrc, 0) - 1;
+  float sg = max(uSigma, 0.01);
+  vec4 acc = vec4(0.); float ws = 0.;
+  for (int i = -9; i <= 9; i++) {
+    float w = exp(-float(i * i) / (2. * sg * sg));
+    acc += texelFetch(uSrc, clamp(p + ivec2(uDir) * i, ivec2(0), sz), 0) * w; ws += w;
+  }
+  o = acc / ws;
+}`;
+
+// Pass 2b: slow-motion ghosting. Blends the previous output (moved by the camera delta, so only motion smears).
+const GHOST_FS = `#version 300 es
+precision highp float;
+out vec4 o;
+uniform sampler2D uCur, uPrev; uniform vec2 uDelta; uniform float uGhost;
+void main(){
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  vec4 c = texelFetch(uCur, p, 0);
+  if (uGhost > 0.001) {
+    ivec2 q = p + ivec2(int(uDelta.x), -int(uDelta.y)), sz = textureSize(uPrev, 0);
+    if (q.x >= 0 && q.y >= 0 && q.x < sz.x && q.y < sz.y) {
+      vec4 pv = texelFetch(uPrev, q, 0);
+      // a plain mix smears motion; the max term keeps bright trails (afterimages, slashes) from going grey
+      c = vec4(mix(c.rgb, pv.rgb, uGhost) + max(pv.rgb - c.rgb, 0.) * uGhost * 0.35, max(c.a, pv.a * uGhost));
+    }
+  }
+  o = c;
+}`;
+
 const REFLECT_FS = `#version 300 es
 precision highp float;
 in vec2 vUv; out vec4 o;
@@ -224,35 +281,46 @@ void main(){
   o = vec4(c, c0.a); // alpha carries keepHue through to the final pass
 }`;
 
-const BRIGHT_FS = `#version 300 es
+// Bloom downsample: 4 bilinear taps (a 4x4 box). With uThr >= 0 it is also the soft-knee bright pass.
+const DOWN_FS = `#version 300 es
 precision highp float;
 in vec2 vUv; out vec4 o;
-uniform sampler2D uSrc;
+uniform sampler2D uSrc; uniform vec2 uTexel; uniform float uThr, uKnee, uEmit;
 void main(){
-  vec3 c = texture(uSrc, vUv).rgb;
-  float l = max(c.r, max(c.g, c.b));
-  o = vec4(c * smoothstep(0.35, 1.1, l), 1.);
+  vec4 s4 = (texture(uSrc, vUv + uTexel * vec2(-1., -1.)) + texture(uSrc, vUv + uTexel * vec2(1., -1.))
+          + texture(uSrc, vUv + uTexel * vec2(-1., 1.)) + texture(uSrc, vUv + uTexel * vec2(1., 1.))) * 0.25;
+  vec3 c = s4.rgb;
+  if (uThr >= 0.) {
+    float l = max(c.r, max(c.g, c.b));
+    float sk = clamp(l - uThr + uKnee, 0., 2. * uKnee);
+    sk = sk * sk / (4. * uKnee + 1e-4);
+    // lights glow by brightness; emissive pixels (scene alpha = keepHue) glow even below the threshold
+    float em = smoothstep(0.02, 0.3, s4.a) * smoothstep(0.12, 0.4, l) * uEmit;
+    c *= min(1., max(sk, l - uThr) / max(l, 1e-4) + em);
+  }
+  o = vec4(c, 1.);
 }`;
 
+// Bloom gaussian: 17-tap kernel via 9 linear fetches (sigma ~ 3 texels at each pyramid level).
 const BLUR_FS = `#version 300 es
 precision highp float;
 in vec2 vUv; out vec4 o;
 uniform sampler2D uSrc; uniform vec2 uDir;
 void main(){
-  vec3 c = texture(uSrc, vUv).rgb * 0.227;
-  c += texture(uSrc, vUv + uDir * 1.38).rgb * 0.316;
-  c += texture(uSrc, vUv - uDir * 1.38).rgb * 0.316;
-  c += texture(uSrc, vUv + uDir * 3.23).rgb * 0.070;
-  c += texture(uSrc, vUv - uDir * 3.23).rgb * 0.070;
+  vec3 c = texture(uSrc, vUv).rgb * 0.1964825;
+  c += (texture(uSrc, vUv + uDir * 1.4117647).rgb + texture(uSrc, vUv - uDir * 1.4117647).rgb) * 0.2969069;
+  c += (texture(uSrc, vUv + uDir * 3.2941176).rgb + texture(uSrc, vUv - uDir * 3.2941176).rgb) * 0.0944703;
+  c += (texture(uSrc, vUv + uDir * 5.1764706).rgb + texture(uSrc, vUv - uDir * 5.1764706).rgb) * 0.0103813;
   o = vec4(c, 1.);
 }`;
 
 const FINAL_FS = `#version 300 es
 precision highp float;
 in vec2 vUv; out vec4 o;
-uniform sampler2D uScene, uBloom, uHud;
-uniform vec2 uScreen, uOut, uShake, uCam;
-uniform float uFade, uFlash, uSlow, uTime;
+uniform sampler2D uScene, uHud, uB0, uB1, uB2, uB3, uB4;
+uniform vec2 uScreen, uOut, uShake, uCam, uPulseAt;
+uniform float uFade, uFlash, uSlow, uTime, uExposure, uPulse, uHitFlash, uRayT;
+uniform vec4 uRay; // x, y, dx, dy (internal screen px)
 uniform vec3 uFlashCol;
 float bayer(ivec2 p){
   int i = (p.y & 3) * 4 + (p.x & 3);
@@ -260,69 +328,102 @@ float bayer(ivec2 p){
   return (float(m[i]) + 0.5) / 16.;
 }
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0., 1.); }
-// Lit scene + bloom, tonemapped and base-graded, at internal pixel p (y down). Clamped at the screen edge so a
-// screen-shake offset repeats the border row instead of showing black.
-vec3 sceneAt(vec2 p){
-  p = clamp(p, vec2(0.), uScreen - 1.);
-  ivec2 tp = ivec2(p.x, uScreen.y - 1. - p.y);
-  vec3 c = texelFetch(uScene, tp, 0).rgb;
-  c += texture(uBloom, (vec2(tp) + 0.5) / uScreen).rgb * 0.65;
-  c = aces(c * 1.8);
-  // grade: cool grey-violet shadows, keep blacks deep
-  return mix(c, c * vec3(0.92, 0.94, 1.08), 0.5);
+// Bloom pyramid at a continuous internal position (y down): tight core + wide soft halo.
+vec3 bloomAt(vec2 q){
+  vec2 uv = vec2(q.x / uScreen.x, 1. - q.y / uScreen.y);
+  return texture(uB0, uv).rgb * 0.30 + texture(uB1, uv).rgb * 0.34 + texture(uB2, uv).rgb * 0.36
+       + texture(uB3, uv).rgb * 0.34 + texture(uB4, uv).rgb * 0.30;
 }
-float keepAt(vec2 p){
-  p = clamp(p, vec2(0.), uScreen - 1.);
-  return texelFetch(uScene, ivec2(p.x, uScreen.y - 1. - p.y), 0).a;
+vec3 tonemap(vec3 c){
+  c = aces(c * uExposure);
+  c = mix(c, c * vec3(0.92, 0.94, 1.08), 0.5); // cool grey-violet shadows
+  return pow(c, vec3(1.1));                    // deeper blacks
+}
+// Lit scene (no bloom) at internal pixel p (y down), clamped at the screen edge so a shake repeats the border.
+vec4 rawAt(vec2 p){
+  p = clamp(floor(p), vec2(0.), uScreen - 1.);
+  return texelFetch(uScene, ivec2(p.x, uScreen.y - 1. - p.y), 0);
 }
 float luma(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
-// Sandevistan ramp: near-black green -> deep green -> acid green -> pale hot green.
+// Sandevistan ramp: near-black green -> deep green -> saturated acid green -> hot pale green.
 vec3 greenRamp(float l){
-  l = clamp(pow(l, 0.8) * 1.25, 0., 1.);
-  vec3 a = vec3(0.004, 0.028, 0.014), b = vec3(0.03, 0.26, 0.09), c = vec3(0.42, 0.98, 0.22), d = vec3(0.88, 1., 0.66);
-  if (l < 0.35) return mix(a, b, l / 0.35);
-  if (l < 0.75) return mix(b, c, (l - 0.35) / 0.4);
+  l = clamp(pow(l, 0.78) * 1.35, 0., 1.);
+  vec3 a = vec3(0.002, 0.03, 0.01), b = vec3(0.01, 0.30, 0.06), c = vec3(0.30, 1.0, 0.10), d = vec3(0.82, 1., 0.55);
+  if (l < 0.33) return mix(a, b, l / 0.33);
+  if (l < 0.75) return mix(b, c, (l - 0.33) / 0.42);
   return mix(c, d, (l - 0.75) / 0.25);
 }
 void main(){
-  // Integer upscale: map output pixel to internal pixel.
+  // Integer upscale: map output pixel to internal pixel; qc is the continuous position for smooth bloom.
   vec2 op = vec2(gl_FragCoord.x, uOut.y - gl_FragCoord.y);
   vec2 sc = uOut / uScreen;
-  float k = floor(min(sc.x, sc.y));
-  k = max(k, 1.);
+  float k = max(floor(min(sc.x, sc.y)), 1.);
   vec2 off = floor((uOut - uScreen * k) * 0.5);
-  vec2 ip = floor((op - off) / k);
+  vec2 qc = (op - off) / k;
+  vec2 ip = floor(qc);
   if (ip.x < 0. || ip.y < 0. || ip.x >= uScreen.x || ip.y >= uScreen.y) { o = vec4(0.,0.,0.,1.); return; }
-  // Screen shake moves the world, not the HUD.
-  vec2 sp = ip - uShake;
-  vec3 c = sceneAt(sp);
   vec2 uv = (ip + 0.5) / uScreen;
   float rad = length(uv - 0.5);
+
+  // Where to sample the world: shake (world only, never the HUD), the kill line's cut, the time-slow ripple.
+  vec2 sp = ip - uShake, sq = qc - uShake;
+  vec2 rn = vec2(0.);
+  float rd = 0.;
+  if (uRayT > 0.) {
+    vec2 rdir = normalize(uRay.zw + 1e-5);
+    rn = vec2(-rdir.y, rdir.x);
+    rd = dot(sp + 0.5 - uRay.xy, rn);
+    // the screen looks sliced: one side of the line slips along it
+    if (rd > 0.) { sp -= rdir * floor(2. * uRayT + 0.5); sq -= rdir * floor(2. * uRayT + 0.5); }
+  }
+  float ring = 0.;
+  if (uPulse > 0.) {
+    float age = 1. - uPulse;                                   // 0 -> 1 over the pulse
+    vec2 dv = sp - uPulseAt; float dl = length(dv);
+    float R = age * 560.;
+    ring = exp(-pow((dl - R) / (5. + age * 14.), 2.)) * uPulse;
+    vec2 push = dl > 0.5 ? dv / dl : vec2(0.);
+    sp += push * ring * 4.; sq += push * ring * 4.;
+  }
+
+  vec4 raw = rawAt(sp);
+  vec3 c = tonemap(raw.rgb + bloomAt(sq));
   if (uSlow > 0.001) {
-    // Sandevistan: the world turns to a green luminance ramp. Saturated bright pixels (Kit's magenta and cyan
-    // afterimages, the slash arc, muzzle flashes) keep part of their hue so the trail still reads.
+    // Sandevistan: the world becomes a saturated green luminance ramp. Emissive pixels (Kit's afterimages, the
+    // slash arc) keep part of their hue, pushed more saturated, so the coloured trail reads over the green.
     float l = luma(c);
     float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
-    float keep = smoothstep(0.08, 0.5, keepAt(sp)) * smoothstep(0.08, 0.3, (mx - mn) / max(mx, 1e-3));
+    float keep = smoothstep(0.08, 0.5, raw.a) * smoothstep(0.08, 0.3, (mx - mn) / max(mx, 1e-3));
     vec3 g = greenRamp(l);
-    vec3 hue = clamp(c + (c - vec3(l)) * 1.6, 0., 1.) * 1.05 + g * 0.15; // push saturation so the trail pops on green
-    c = mix(c, mix(g, hue, keep * 0.8), uSlow * 0.92);
-    // 1 px chromatic split on shape edges: magenta fringe from the right neighbour, green from the left.
-    // Stronger toward the screen edges, like a cheap lens.
-    float lr = luma(sceneAt(sp + vec2(1., 0.))), ll = luma(sceneAt(sp - vec2(1., 0.)));
-    float ek = uSlow * mix(0.55, 1.4, smoothstep(0.15, 0.55, rad));
-    c += ek * (vec3(0.85, 0., 0.75) * max(lr - l, 0.) + vec3(0., 0.9, 0.25) * max(ll - l, 0.));
-    // faint scanlines (every other row), a slow bright sweep line, and a thin world-aligned grid
-    float row = mod(ip.y, 2.);
-    c *= 1. - uSlow * 0.1 * row;
+    vec3 hue = clamp(c + (c - vec3(l)) * 1.6, 0., 1.) * 1.05 + g * 0.15;
+    c = mix(c, mix(g, hue, keep * 0.8), uSlow * 0.96);
+    // chromatic split: 1 px in the middle, 2 px toward the screen edges (and during the pulse).
+    // Magenta fringe from the right-hand neighbour, green from the left.
+    float spl = 1. + floor(smoothstep(0.25, 0.5, rad) + ring * 1.5 + 0.5);
+    float lr = luma(tonemap(rawAt(sp + vec2(spl, 0.)).rgb)), ll = luma(tonemap(rawAt(sp - vec2(spl, 0.)).rgb));
+    float ek = uSlow * mix(1.0, 2.2, smoothstep(0.15, 0.55, rad));
+    c += ek * (vec3(1.0, 0., 0.85) * max(lr - l, 0.) + vec3(0., 1.0, 0.3) * max(ll - l, 0.));
+    // faint scanlines, a slow bright sweep line, a thin world-aligned grid
+    c *= 1. - uSlow * 0.12 * mod(ip.y, 2.);
     float sweep = 1. - smoothstep(0., 3., abs(ip.y - mod(uTime * 70., uScreen.y + 40.) + 20.));
-    c += uSlow * sweep * vec3(0.02, 0.07, 0.03);
+    c += uSlow * sweep * vec3(0.02, 0.08, 0.03);
     vec2 gp = mod(ip + uCam - uShake, 24.);
-    float grid = (gp.x < 1. || gp.y < 1.) ? 1. : 0.;
-    c += uSlow * grid * vec3(0.012, 0.05, 0.022);
+    c += uSlow * ((gp.x < 1. || gp.y < 1.) ? 1. : 0.) * vec3(0.01, 0.05, 0.02);
   }
-  float vig = smoothstep(0.95, 0.35, rad * 1.15);
-  c *= mix(mix(0.55, 0.32, uSlow), 1., vig);
+  // time-slow ripple: a bright green ring with a pale core
+  c += ring * vec3(0.25, 0.85, 0.4) * 0.6;
+  float vig = smoothstep(0.95, 0.3, rad * 1.15);
+  c *= mix(mix(0.5, 0.12, uSlow), 1., vig);
+  // hit flash: a 1-2 frame inverted, bleached frame
+  c = mix(c, (1. - c) * vec3(0.7, 0.8, 0.92) + 0.04, uHitFlash);
+  // kill line: thin white-blue cut across the whole screen, fading with uRayT
+  if (uRayT > 0.) {
+    float d = abs(rd);
+    float core = 1. - smoothstep(0.35 + uRayT * 0.5, 0.85 + uRayT * 0.5, d);
+    float glow = exp(-d / (1.5 + 3. * uRayT)) * 0.45;
+    c = mix(c, vec3(0.9, 0.97, 1.0), clamp(core * uRayT, 0., 1.));
+    c += vec3(0.35, 0.6, 1.0) * glow * uRayT;
+  }
   c = mix(c, uFlashCol, uFlash);
   c *= uFade;
   // ordered dither then quantize to 6 bits per channel
@@ -369,8 +470,8 @@ export function createRenderer(canvas) {
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
   const P = {
-    scene: program(gl, SCENE_FS), reflect: program(gl, REFLECT_FS), bright: program(gl, BRIGHT_FS),
-    blur: program(gl, BLUR_FS), final: program(gl, FINAL_FS),
+    scene: program(gl, SCENE_FS), bg: program(gl, BG_FS), gauss: program(gl, GAUSS_FS), ghost: program(gl, GHOST_FS),
+    reflect: program(gl, REFLECT_FS), down: program(gl, DOWN_FS), blur: program(gl, BLUR_FS), final: program(gl, FINAL_FS),
   };
 
   function texture(w, h, data, filter = gl.NEAREST) {
@@ -401,8 +502,14 @@ export function createRenderer(canvas) {
   }
 
   const sceneT = target(W, H), reflT = target(W, H, true);
-  const qW = W >> 2, qH = H >> 2;
-  const bA = target(qW, qH, true), bB = target(qW, qH, true);
+  const farA = target(W, H), farB = target(W, H), midA = target(W, H), midB = target(W, H);
+  const ghostT = [target(W, H, true), target(W, H, true)];
+  let ghostI = 0, prevCam = null, slowPrev = 0, pulseStart = -10;
+  // bloom pyramid: level i is W/2^(i+1); each has a ping-pong pair
+  const BL = [];
+  for (let i = 0, w = W >> 1, h = H >> 1; i < 5; i++, w = Math.max(1, w >> 1), h = Math.max(1, h >> 1)) BL.push([target(w, h, true), target(w, h, true)]);
+  // tuning: exposure, bloom threshold/knee, background blur (sigma in internal px), ghost and pulse
+  const LOOK = { exposure: 1.55, ambient: 0.8, thr: 0.62, knee: 0.4, emit: 0.7, bloom: 1, farBlur: 2.6, midBlur: 1.1, ghost: 0.5, pulseLen: 0.45 };
   const dynT = texture(W, H, null), dynXT = texture(W, H, null), hudT = texture(W, H, null);
 
   let room = null;
@@ -438,6 +545,9 @@ export function createRenderer(canvas) {
     //   rainTime: world seconds, slows in time slow; drives rain and puddle ripples (falls back to time)
     //   slow:     0..1 eased Sandevistan grade amount
     //   shake:    integer pixel offset of the world (not the HUD)
+    //   hitFlash: 0..1 inverted, bleached frame (1-2 frames on a kill)
+    //   hitRay:   {x,y,dx,dy,t} kill line in screen px through (x,y) along (dx,dy); t = remaining life 1 -> 0
+    //   slowAt:   optional {x,y} screen px where the time-slow ripple starts (default: screen centre)
     if (!room) return;
     const { cam, lights } = frame;
     const worldTime = frame.rainTime ?? frame.time;
@@ -455,30 +565,50 @@ export function createRenderer(canvas) {
     updateLayerTexture(dynXT, frame.dyn, 'auxBuf');
     updateLayerTexture(hudT, frame.hud, 'albedo');
 
+    const camX = Math.round(cam.x), camY = Math.round(cam.y);
+    const amb = room.ambient.map((v) => v * LOOK.ambient);
+    const setLit = (pr) => {
+      gl.uniform2f(pr.loc.uCam, camX, camY);
+      gl.uniform2f(pr.loc.uRoom, room.play.w, room.play.h);
+      gl.uniform2f(pr.loc.uFarSize, room.far.w, room.far.h);
+      gl.uniform2f(pr.loc.uMidSize, room.mid.w, room.mid.h);
+      gl.uniform2f(pr.loc.uScreen, W, H);
+      gl.uniform1f(pr.loc.uFarP, room.farP); gl.uniform1f(pr.loc.uMidP, room.midP);
+      gl.uniform3fv(pr.loc.uAmbient, amb);
+      gl.uniform3fv(pr.loc.uSkyTint, room.sky);
+      gl.uniform1i(pr.loc.uNumLights, n);
+      gl.uniform2fv(pr.loc.uLPos, LP); gl.uniform3fv(pr.loc.uLCol, LC); gl.uniform1fv(pr.loc.uLRad, LR);
+      gl.uniform2fv(pr.loc.uLDir, LD); gl.uniform1fv(pr.loc.uLCone, LK); gl.uniform1fv(pr.loc.uLHaze, LH);
+      gl.uniform1fv(pr.loc.uLShadow, LS);
+    };
+    gl.viewport(0, 0, W, H);
+
+    // 0. background layers, lit, then gaussian blurred (depth of field)
+    let pr = P.bg;
+    gl.useProgram(pr.p);
+    bindTex(pr, 'uFar', 0, room.farT); bindTex(pr, 'uMid', 1, room.midT);
+    setLit(pr);
+    gl.uniform1f(pr.loc.uWhich, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, farA.fb); draw();
+    gl.uniform1f(pr.loc.uWhich, 1); gl.bindFramebuffer(gl.FRAMEBUFFER, midA.fb); draw();
+    pr = P.gauss; gl.useProgram(pr.p);
+    for (const [a, b, sg] of [[farA, farB, room.farBlur ?? LOOK.farBlur], [midA, midB, room.midBlur ?? LOOK.midBlur]]) {
+      gl.uniform1f(pr.loc.uSigma, sg);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, b.fb); bindTex(pr, 'uSrc', 0, a.t); gl.uniform2f(pr.loc.uDir, 1, 0); draw();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, a.fb); bindTex(pr, 'uSrc', 0, b.t); gl.uniform2f(pr.loc.uDir, 0, 1); draw();
+    }
+
     // 1. scene
-    let pr = P.scene;
+    pr = P.scene;
     gl.useProgram(pr.p);
     gl.bindFramebuffer(gl.FRAMEBUFFER, sceneT.fb);
-    gl.viewport(0, 0, W, H);
-    bindTex(pr, 'uFar', 0, room.farT); bindTex(pr, 'uMid', 1, room.midT); bindTex(pr, 'uPlay', 2, room.playT);
+    bindTex(pr, 'uBgFar', 0, farA.t); bindTex(pr, 'uBgMid', 1, midA.t); bindTex(pr, 'uPlay', 2, room.playT);
     bindTex(pr, 'uPlayX', 3, room.playXT); bindTex(pr, 'uFront', 4, room.frontT); bindTex(pr, 'uFrontX', 5, room.frontXT);
     bindTex(pr, 'uDyn', 6, dynT); bindTex(pr, 'uDynX', 7, dynXT);
-    gl.uniform2f(pr.loc.uCam, Math.round(cam.x), Math.round(cam.y));
-    gl.uniform2f(pr.loc.uRoom, room.play.w, room.play.h);
-    gl.uniform2f(pr.loc.uFarSize, room.far.w, room.far.h);
-    gl.uniform2f(pr.loc.uMidSize, room.mid.w, room.mid.h);
-    gl.uniform2f(pr.loc.uScreen, W, H);
-    gl.uniform1f(pr.loc.uFarP, room.farP); gl.uniform1f(pr.loc.uMidP, room.midP);
+    setLit(pr);
     gl.uniform1f(pr.loc.uTime, worldTime);
     gl.uniform1f(pr.loc.uSlow, slow);
     gl.uniform1f(pr.loc.uIndoor, room.indoor ? 1 : 0);
     gl.uniform1f(pr.loc.uRain, room.rain ?? (room.indoor ? 0 : 1));
-    gl.uniform3fv(pr.loc.uAmbient, room.ambient);
-    gl.uniform3fv(pr.loc.uSkyTint, room.sky);
-    gl.uniform1i(pr.loc.uNumLights, n);
-    gl.uniform2fv(pr.loc.uLPos, LP); gl.uniform3fv(pr.loc.uLCol, LC); gl.uniform1fv(pr.loc.uLRad, LR);
-    gl.uniform2fv(pr.loc.uLDir, LD); gl.uniform1fv(pr.loc.uLCone, LK); gl.uniform1fv(pr.loc.uLHaze, LH);
-    gl.uniform1fv(pr.loc.uLShadow, LS);
     draw();
 
     // 2. reflections
@@ -486,37 +616,74 @@ export function createRenderer(canvas) {
     gl.useProgram(pr.p);
     gl.bindFramebuffer(gl.FRAMEBUFFER, reflT.fb);
     bindTex(pr, 'uScene', 0, sceneT.t); bindTex(pr, 'uPlayX', 1, room.playXT);
-    gl.uniform2f(pr.loc.uCam, Math.round(cam.x), Math.round(cam.y));
+    gl.uniform2f(pr.loc.uCam, camX, camY);
     gl.uniform2f(pr.loc.uRoom, room.play.w, room.play.h);
     gl.uniform2f(pr.loc.uScreen, W, H);
     gl.uniform1f(pr.loc.uTime, worldTime);
     draw();
 
-    // 3. bloom
-    gl.viewport(0, 0, qW, qH);
-    pr = P.bright; gl.useProgram(pr.p); gl.bindFramebuffer(gl.FRAMEBUFFER, bA.fb); bindTex(pr, 'uSrc', 0, reflT.t); draw();
-    pr = P.blur; gl.useProgram(pr.p);
-    for (let k = 0; k < 2; k++) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, bB.fb); bindTex(pr, 'uSrc', 0, bA.t); gl.uniform2f(pr.loc.uDir, 1 / qW, 0); draw();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, bA.fb); bindTex(pr, 'uSrc', 0, bB.t); gl.uniform2f(pr.loc.uDir, 0, 1 / qH); draw();
+    // 2b. ghosting (always runs so the history is fresh the moment time slow starts)
+    const gPrev = ghostT[ghostI], gCur = ghostT[ghostI ^ 1];
+    ghostI ^= 1;
+    pr = P.ghost; gl.useProgram(pr.p);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, gCur.fb);
+    bindTex(pr, 'uCur', 0, reflT.t); bindTex(pr, 'uPrev', 1, gPrev.t);
+    gl.uniform2f(pr.loc.uDelta, prevCam ? camX - prevCam.x : 0, prevCam ? camY - prevCam.y : 0);
+    gl.uniform1f(pr.loc.uGhost, prevCam && slow > 0.05 ? LOOK.ghost * slow : 0);
+    draw();
+    prevCam = { x: camX, y: camY };
+
+    // 3. bloom pyramid: each level is downsampled from the blurred level above, then blurred itself, so the
+    // gaussians compound: level 0 is a tight core, level 4 a wide, very soft halo.
+    let src = gCur, sw = W, shh = H;
+    for (let i = 0; i < BL.length; i++) {
+      const [a, b] = BL[i];
+      gl.viewport(0, 0, a.w, a.h);
+      pr = P.down; gl.useProgram(pr.p);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, a.fb); bindTex(pr, 'uSrc', 0, src.t);
+      gl.uniform2f(pr.loc.uTexel, 0.5 / sw, 0.5 / shh);
+      gl.uniform1f(pr.loc.uThr, i === 0 ? LOOK.thr : -1); gl.uniform1f(pr.loc.uKnee, LOOK.knee); gl.uniform1f(pr.loc.uEmit, LOOK.emit);
+      draw();
+      pr = P.blur; gl.useProgram(pr.p);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, b.fb); bindTex(pr, 'uSrc', 0, a.t); gl.uniform2f(pr.loc.uDir, 1 / a.w, 0); draw();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, a.fb); bindTex(pr, 'uSrc', 0, b.t); gl.uniform2f(pr.loc.uDir, 0, 1 / a.h); draw();
+      src = a; sw = a.w; shh = a.h;
     }
+
+    // time-slow ripple: starts when the grade starts rising
+    const t = frame.time || 0;
+    if (slow > 0.03 && slowPrev <= 0.03 && t - pulseStart > 0.3) pulseStart = t;
+    slowPrev = slow;
+    const pulse = Math.max(0, 1 - (t - pulseStart) / LOOK.pulseLen);
 
     // 4. final
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
     pr = P.final; gl.useProgram(pr.p);
-    bindTex(pr, 'uScene', 0, reflT.t); bindTex(pr, 'uBloom', 1, bA.t); bindTex(pr, 'uHud', 2, hudT);
+    bindTex(pr, 'uScene', 0, gCur.t); bindTex(pr, 'uHud', 1, hudT);
+    BL.forEach(([a], i) => bindTex(pr, 'uB' + i, 2 + i, a.t));
     gl.uniform2f(pr.loc.uScreen, W, H);
     gl.uniform2f(pr.loc.uOut, canvas.width, canvas.height);
     gl.uniform1f(pr.loc.uFade, frame.fade ?? 1);
     gl.uniform1f(pr.loc.uFlash, frame.flash ?? 0);
     gl.uniform3fv(pr.loc.uFlashCol, frame.flashCol || [0.5, 0.05, 0.1]);
     gl.uniform2f(pr.loc.uShake, shx, shy);
-    gl.uniform2f(pr.loc.uCam, Math.round(cam.x), Math.round(cam.y));
+    gl.uniform2f(pr.loc.uCam, camX, camY);
     gl.uniform1f(pr.loc.uSlow, slow);
-    gl.uniform1f(pr.loc.uTime, frame.time || 0);
+    gl.uniform1f(pr.loc.uTime, t);
+    gl.uniform1f(pr.loc.uExposure, LOOK.exposure);
+    gl.uniform1f(pr.loc.uPulse, slow > 0.03 ? pulse : 0);
+    const pa = frame.slowAt;
+    gl.uniform2f(pr.loc.uPulseAt, pa ? pa.x : W / 2, pa ? pa.y : H / 2);
+    gl.uniform1f(pr.loc.uHitFlash, Math.max(0, Math.min(1, frame.hitFlash || 0)));
+    const ray = frame.hitRay;
+    gl.uniform1f(pr.loc.uRayT, ray ? Math.max(0, Math.min(1, ray.t ?? 1)) : 0);
+    gl.uniform4f(pr.loc.uRay, ray ? ray.x : 0, ray ? ray.y : 0, ray ? ray.dx || 1 : 1, ray ? ray.dy || 0 : 0);
     draw();
   }
 
-  return { gl, setRoom, render, floatOK };
+  // Live tuning from the console: renderer.look.exposure = 1.4, etc.
+  const api = { gl, setRoom, render, floatOK, look: LOOK };
+  if (typeof window !== 'undefined') window.__renderer = api; // test and tuning hook
+  return api;
 }
