@@ -19,7 +19,7 @@ import { TILE, sign, clamp, hash2 } from '../engine/core.js';
 import { solidAtPx, tileAt, SOLID, ONEWAY, EMPTY } from './world.js';
 
 const W = 480, H = 270;
-const DOOR_KILL = 40, DOOR_NOISE = 140, SIGN_NOISE = 160, PUDDLE_LIVE = 1.0, GRAV = 700;
+const DOOR_KILL = 40, DOOR_HOLD = 4, DOOR_NOISE = 140, SIGN_NOISE = 160, PUDDLE_LIVE = 1.0, GRAV = 700;
 const SIGN_COLORS = [[255, 70, 190], [255, 170, 60], [255, 64, 80], [190, 110, 255]]; // never teal (rec 24)
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -138,6 +138,22 @@ export function updateProps(state, ctx, dt, events) {
   for (const p of state.list) {
     switch (p.kind) {
       case 'door': {
+        if (!p.open) { // alarm men shut behind a door pound on it (shutter shakes, thuds); after DOOR_HOLD s it bursts open
+          const dx0 = p.tx * TILE + TILE / 2, top = p.ty * TILE, bot = (p.ty + p.th) * TILE;
+          let side = 0;
+          for (const e of enemies) if (alive(e) && e.state === 'fight' && Math.abs(e.x - dx0) < 16 && e.y > top && e.y - e.h < bot) side = sign(e.x - dx0) || 1;
+          if (!side) { p.bangT = Math.max(0, (p.bangT || 0) - dt); break; }
+          p.bangT = (p.bangT || 0) + dt; p.thudT = (p.thudT || 0) - dt;
+          if (p.thudT <= 0) { p.thudT = 0.42; events.push({ type: 'doorBang', x: dx0 - side * 5, y: (p.ty + p.th / 2) * TILE }); }
+          if (p.bangT > DOOR_HOLD) { // it gives: the panel flies out toward Kit's side, harmless, and they pour through
+            p.open = true; p.dir = -side; p.killT = 0;
+            setDoorTiles(state.room, p, EMPTY);
+            const cy = (p.ty + p.th / 2) * TILE;
+            p.panel = { x: dx0, y: cy, vx: p.dir * 160, vy: -90, rot: 0, spin: p.dir * 7, rest: false };
+            events.push({ type: 'spark', x: dx0, y: cy }, { type: 'doorBang', x: dx0, y: cy, burst: true });
+          }
+          break;
+        }
         if (!p.panel) break;
         const pn = p.panel;
         if (!pn.rest) {
@@ -317,13 +333,14 @@ export function drawProps(state, D, cam, t) {
 
 function drawDoor(p, P, t) {
   const x0 = p.tx * TILE, y0 = p.ty * TILE, h = p.th * TILE;
-  if (!p.open) { // a roll-down shutter: horizontal ribs, a bottom bar with a padlock
+  if (!p.open) { // a roll-down shutter: horizontal ribs, a bottom bar with a padlock; it jumps when pounded from behind
+    const j = p.thudT > 0.3 ? (Math.round(p.thudT * 50) % 2 ? 1 : -1) : 0;
     for (let y = 0; y < h; y++) for (let x = 0; x < TILE; x++) {
       let c = y % 3 === 0 ? C.shutS : y % 3 === 1 ? C.shutL : C.shut;
       if (x === 0 || x === TILE - 1) c = C.ink;
       if ((x * 7 + y * 3) % 23 === 0) c = C.rust;
       if (y >= h - 2) c = y === h - 1 ? C.ink : C.shutS;
-      P(x0 + x, y0 + y, c);
+      P(x0 + x + j, y0 + y, c);
     }
     P(x0 + 3, y0 + h - 4, C.lock); P(x0 + 4, y0 + h - 4, C.lock); P(x0 + 3, y0 + h - 3, C.lock); P(x0 + 4, y0 + h - 3, [90, 80, 60]);
     for (let x = -1; x <= TILE; x++) P(x0 + x, y0 - 1, C.ink); // housing

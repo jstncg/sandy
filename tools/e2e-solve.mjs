@@ -9,7 +9,7 @@ const out = path.resolve(process.argv[2] || 'test-results/solve'); fs.mkdirSync(
 const server = http.createServer((req, res) => { const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(p)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(p).pipe(res); }).listen(0);
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-let fails = 0, checks = 0; const MIN_CHECKS = 19;
+let fails = 0, checks = 0; const MIN_CHECKS = 20;
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 const HELPERS = () => {
   window.__key = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code }));
@@ -185,6 +185,16 @@ async function open(zone) {
     return { py: Math.round(p.y), camY: Math.round(g.cam.y), onScreen: p.y > g.cam.y + 10 && p.y < g.cam.y + 262 };
   });
   check('4-3: Kit outside the zone box stays on screen (camera follows him)', r.onScreen, r);
+  await page.close();
+}
+{ // 4-8: the alarm pair behind the vault door never stand idle: they pound on it and burst through toward Kit
+  const { page, ev } = await open('4-8');
+  const r = await ev(() => {
+    const g = __game; __step(10); for (const e of g.enemies) e.dead = true; __step(2);
+    const wave = g.enemies.filter((e) => !e.dead); __step(330);
+    return { n: wave.length, xs: wave.map((e) => Math.round(e.x)), states: wave.map((e) => e.state), open: g.props.list.some((q) => q.kind === 'door' && q.open) };
+  });
+  check('4-8: the alarm pair burst through the vault door within 5.5 s and keep hunting', r.n === 2 && r.open && r.xs.every((x) => x < 960) && r.states.every((s) => s === 'fight'), r);
   await page.close();
 }
 { // 3-7: falling into the electric pit below the walkway ends the try (restart on the jib) instead of bouncing forever

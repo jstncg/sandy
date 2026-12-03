@@ -61,7 +61,7 @@ const START_ROOM = 'm1'; // the big world starts in Gom Market
 const START_ABILITIES = { dash: true, walljump: true };
 // Time slow tuning (real seconds)
 // KILL: +0.2 meter per kill (1 s of 5); COST: 0.05 per activation so tapping isn't free (study rec 10)
-const SLOW = { K: 0.2, DRAIN: 5, REFILL: 6, DELAY: 0.6, MIN: 0.12, KILL: 0.2, COST: 0.05 };
+const SLOW = { K: 0.2, DRAIN: 3.5, REFILL: 7, DELAY: 0.6, MIN: 0.12, KILL: 0.2, COST: 0.05 };
 const FLOOR_MODE = !params.has('room'); // ?room=<id> keeps the old free roam (no zones)
 const REWIND = 0.25; // death -> control, with the green rewind glitch (rec 27: under 0.3 s)
 const HITSTOP_KILL = 0.05; // rec 25
@@ -180,7 +180,7 @@ function resetZone(mode) {
   game.items = (z.items || []).map((it) => ({ ...it }));
   game.bullets = [];
   if (mode === 'restart') bloodDrop(blood); else bloodKeep(blood); // a failed try's blood goes; a new zone keeps the old
-  if (mode === 'restart') { resetProps(game.props); if (game.boss) { resetBossPhase(game.boss); say(BOSS_TIPS[game.boss.phase] || '', 2.5); } game.floor.score = game.floor.zoneScore0; }
+  if (mode === 'restart') { if (game.deathMark) game.deathMark.t = Math.min(game.deathMark.t, 0.9); resetProps(game.props); if (game.boss) { resetBossPhase(game.boss); say(BOSS_TIPS[game.boss.phase] || '', 2.5); } game.floor.score = game.floor.zoneScore0; }
   else game.floor.zoneScore0 = game.floor.score;
   game.combo = { n: 0, t: 0, pop: 0, tag: '' }; game.finisherT = 0;
   if (mode !== 'enter') {
@@ -206,8 +206,8 @@ function checkClear(silent) {
   if (!zs || zs.cleared) return;
   if (aliveCount(game.enemies, zs.id) > 0 || (game.boss && !game.boss.dead)) return;
   if (zs.pending && zs.pending.length) { // next wave: alarm flash, they come in already hunting
-    for (const d of zs.pending) { const e = createEnemy({ ...d }); e.zone = zs.id; e.state = 'notice'; e.timer = 0.6; game.enemies.push(e); }
-    zs.pending = []; game.flash = Math.max(game.flash, 0.35); game.flashCol = [1, 0.15, 0.2]; say('ALARM', 1.2); game.shake = Math.max(game.shake, 3);
+    for (const d of zs.pending) { const e = createEnemy({ ...d }); e.zone = zs.id; e.state = 'notice'; e.timer = 0.25; e.hunt = true; game.enemies.push(e); }
+    zs.pending = []; game.flash = Math.max(game.flash, 0.35); game.flashCol = [1, 0.15, 0.2]; say(game.props && game.props.list.some((q) => q.kind === 'door' && !q.open) ? 'ALARM. SLASH THE DOOR INTO THEM' : 'ALARM', 2); game.shake = Math.max(game.shake, 3);
     return;
   }
   zs.cleared = true; bloodKeep(blood);
@@ -903,6 +903,10 @@ function update(dt) {
     if (ev.type === 'bossDead' && game.floor) { game.hitstop = 0.2; game.shake = 7; game.flash = 0.5; game.flashCol = [1, 0.9, 0.8]; say('THE COLLECTOR IS DOWN', 3); game.bossEndT = 2.6; }
     if (ev.type === 'spawn' && game.zone) for (const d of ev.defs || []) { const e = createEnemy({ ...d }); e.zone = game.zone.id; e.spawned = true; game.enemies.push(e); }
     if (ev.type === 'spark') sparks(ev.x, ev.y, 5, [255, 200, 120]);
+    if (ev.type === 'doorBang') { // pounding from behind a shut door: dust off the shutter, a thud you feel
+      game.shake = Math.max(game.shake, ev.burst ? 4 : 1.2); sparks(ev.x, ev.y, ev.burst ? 12 : 3, [150, 140, 130]);
+      if (audio.land) audio.land();
+    }
     if (ev.type === 'spark' && ev.item) { // a thrown item that hit a wall shatters where you can see it (fresh player: "it just vanished")
       sparks(ev.x, ev.y, 10, ev.item === 'knife' ? [220, 230, 240] : [150, 230, 190]);
       game.rings.push({ x: ev.x, y: ev.y, t: 0.18 });
@@ -1254,6 +1258,26 @@ function drawGuide(cam) {
   for (const [x, y] of pts) for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) hud.px(x + ox, y + oy, [10, 8, 14]);
   for (const [x, y] of pts) hud.px(x, y, col);
 }
+// Kit is drawn last over particles and gore, and wherever he overlaps an enemy, blood or a prop he gets a 1 px ink
+// outline, so in a pile-up the one-hit hero never vanishes (fun check 4-7/4-8: "my yellow player was hidden").
+const kitMask = new Set();
+function drawKit(cam) {
+  const p = game.player, sx = p.x - cam.x, sy = p.y - cam.y, rx = Math.round(sx), ry = Math.round(sy);
+  kitMask.clear();
+  const rec = { px: (x, y, c, a = 255) => { x |= 0; y |= 0; if (a >= 160 && Math.abs(x - rx) <= 14 && y >= ry - 32 && y <= ry + 3) kitMask.add(y * 4096 + x); },
+    aux() {}, set() {}, getA: (x, y) => (kitMask.has((y | 0) * 4096 + (x | 0)) ? 255 : 0), rect() {}, line() {} };
+  drawPlayer(rec, p, sx, sy, game.time);
+  const ink = [8, 6, 14];
+  for (const k of kitMask) {
+    const x = k % 4096, y = (k - x) / 4096;
+    for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + ox, ny = y + oy;
+      if (!kitMask.has(ny * 4096 + nx) && dyn.getA(nx, ny) > 0) { dyn.set(nx, ny, ink, 255); for (let ch = 0; ch < 4; ch++) dyn.aux(nx, ny, ch, 0); }
+    }
+    for (let ch = 0; ch < 4; ch++) dyn.aux(x, y, ch, 0); // an enemy's glow or keep-hue under Kit must not tint him
+  }
+  drawPlayer(dyn, p, sx, sy, game.time);
+}
 function render() {
   if (!game.room) return;
   // rewind glitch: the Sandevistan green grade plus a sideways tear, fading out as control comes back
@@ -1270,13 +1294,13 @@ function render() {
   if (game.floor && game.state !== 'replay') drawGate(cam);
   if (game.state !== 'title') { drawGuides(cam); drawLanterns(cam); }
   drawBlood(blood, dyn, cam);
-  if (game.state !== 'title') drawPlayer(dyn, game.player, game.player.x - cam.x, game.player.y - cam.y, game.time);
+  for (const q of game.particles) { dyn.px(q.x - cam.x, q.y - cam.y, q.c, 200); if (q.glow) dyn.aux(Math.round(q.x - cam.x), Math.round(q.y - cam.y), 0, 200); }
+  if (game.state !== 'title') drawKit(cam);
   drawBullets(dyn, game.bullets, cam);
   for (const r of game.rings) { // impact ring: expands fast, thins, white-blue
     const k = 1 - r.t / 0.22, rad = 4 + k * 22, n = Math.ceil(rad * 6.3);
     for (let i = 0; i < n; i++) { if (k > 0.5 && i % 2) continue; const x = Math.round(r.x - cam.x + Math.cos(i / n * 6.283) * rad), y = Math.round(r.y - cam.y + Math.sin(i / n * 6.283) * rad); dyn.px(x, y, [200, 240, 255]); dyn.aux(x, y, 0, Math.round(230 * (1 - k))); }
   }
-  for (const q of game.particles) { dyn.px(q.x - cam.x, q.y - cam.y, q.c, 200); if (q.glow) dyn.aux(Math.round(q.x - cam.x), Math.round(q.y - cam.y), 0, 200); }
   if (game.room.hooks && game.room.hooks.drawDyn) game.room.hooks.drawDyn(api, dyn, cam);
   if (game.state !== 'replay') drawHud();
   if (game.state !== 'title' && game.room.hooks && game.room.hooks.drawHud) game.room.hooks.drawHud(api, hud);

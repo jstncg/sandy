@@ -71,7 +71,7 @@ async function open(q) {
     };
   });
   await page.screenshot({ path: path.join(out, '1b-death-cause.png') });
-  check('after a death the cause stays on screen: label names the thug, marker on the killer', !!r1.mark && r1.mark.label === 'CUT DOWN BY A THUG' && r1.mark.t > 1 && r1.mark.killerFar > 4, r1.mark);
+  check('after a death the cause stays on screen: label names the thug, marker on the killer, gone within 0.9 s of the new try', !!r1.mark && r1.mark.label === 'CUT DOWN BY A THUG' && r1.mark.t > 0.5 && r1.mark.t <= 0.9 && r1.mark.killerFar > 4, r1.mark);
   check('a thug kills Kit and the zone rewinds', r1.died && r1.deaths === 1, r1);
   check('death to control under 0.3 s', r1.died && r1.ms < 300 && !r1.caught, { ms: r1.ms });
   check('restart puts Kit at the entry and respawns the zone enemies at their def positions', r1.at[0] === r1.entry[0] && r1.at[1] === r1.entry[1]

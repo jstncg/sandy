@@ -187,3 +187,14 @@ only) passes.
   bounced Kit for 100+ frames with no way out; on floors a third zap within 4 s now ends the try (bot check, 19);
   a pick-up press with nothing in reach says NOTHING TO PICK UP, and the PICK UP prompt shows whenever an item is in
   reach; live cables glow brighter; the floor title fades as soon as Kit moves.
+
+## Loop 13 (Dec 3, after the 4-7/4-8 re-check)
+- 4-8 alarm: the reinforcements behind the vault door hunt at once (`e.hunt`, never lose Kit), pound on the shutter
+  (it jumps, thuds, dust) and burst it open toward Kit after 4 s. The alarm line now says SLASH THE DOOR INTO THEM.
+  New e2e-solve check (20 checks).
+- Kit is drawn after particles and gore, with a 1 px ink outline wherever he overlaps an enemy, blood or a prop; the
+  aux channels under him are cleared so an enemy's glow can't tint him. Verified in the dyn layer, not only by eye.
+- The death marker fades within 0.9 s of the new try (it sat on a live enemy). e2e-zones check updated.
+- Slow meter: DRAIN 5 -> 3.5 s, REFILL 6 -> 7 s (two fresh players called it a crutch). Design call, easy to revert
+  in `SLOW` at the top of src/main.js. All slow-time bots still pass.
+- All suites green: solve 20, combat 15, zones 23, props 22, boss 20, smoke 32, check-floors 0 errors.
