@@ -70,3 +70,16 @@ only) passes.
   Open from check 7: Stacks balconies read thin, a swipe-dash can carry Kit off the guard ledge, the smash prompt in s1
   lingers without a visible target.
 
+
+## Dec 3, 9:45 PM to 12:00 AM Toronto: Katana Zero-style redesign
+- Justin: copy Katana Zero's controls 1:1 (W jump, click slash-lunge, Shift time slow, right click throw, S roll, Ctrl
+  walk), Sandevistan green time slow with afterimages and slowed music, far more enemies, easier platforming, rain down.
+  Teen Kit chosen. Look: darker like before, blue slash, strong hit effects, soft gaussian bloom + depth blur (2D, not
+  a 3D rebuild). Detailed refs in refs/candidates/detail-dec3/ (GPT Image via Aside on the Air).
+- Built by 3 parallel builders (player.js, renderer+audio, enemies.js) against scratchpad SPEC, then 4 district art
+  builders; integrator wired main.js + core.js input. Grapple removed; hook points are lunge-refill lanterns.
+- Tests: tools/e2e-combat.mjs (15 checks, all pass). Old e2e-m/s/k/t route tests assume the grapple: stale.
+- Cold-play gate: check 8 FAIL (spawn deaths, brute, wide zap pit), check 9 FAIL (2 rooms; slow unreadable, zap
+  deaths, off-screen gunners), check 10 PASS (3 rooms beyond start, 13 KOs).
+- Open: Stacks/Gutter Run loop with respawning thugs, "SLASH IT OPEN" grate unclear, slow-time overlay still heavy.
+- Published Artifact v9.
