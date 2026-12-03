@@ -12,7 +12,7 @@ const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 let fails = 0;
 let checks = 0; // vacuous-truth guard: a run that checks less than MIN_CHECKS things is a failure, not a green
-const MIN_CHECKS = 15;
+const MIN_CHECKS = 17;
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 
 const HELPERS = () => {
@@ -131,9 +131,30 @@ async function open(q) {
     __step(2); const cleared = g.zone.cleared;
     const n = g.zone.def.next, p = g.player; p.x = (n.x0 + n.x1) / 2; p.y = n.y1; __step(2);
     const res = g.state, results = g.results && { ...g.results };
-    __tap('Space'); __step(2);
-    return { start, cleared, res, results, after: { state: g.state, floor: g.floor.n, zone: g.zone.id, room: g.roomId, at: [g.player.x, g.player.y], card: g.titleCard && g.titleCard.s } };
+    return { start, cleared, res, results };
   });
+  // replay (rec 28): R on the results card plays the clearing try back, with a held impact frame on each kill
+  const rp = await ev(() => {
+    const g = __game, before = { room: g.roomId, x: g.player.x, n: g.enemies.length };
+    __tap('KeyR'); const st = g.state, frames = g.replay ? g.replay.segs.reduce((a, s) => a + s.frames.length, 0) : 0;
+    let i = 0; while (g.replay && !(g.replay.hold > 0) && i++ < 4000) __step(1);
+    const flash = +g.hitFlash.toFixed(2), ray = !!g.hitRay;
+    __step(12); // into the held frame
+    return { st, frames, cuts: g.replay && g.replay.cuts, held: !!g.replay && g.replay.hold > 0 && g.hitFlash === 0, flash, ray, before };
+  });
+  await page.screenshot({ path: path.join(out, '2b-replay-impact.png') });
+  const rp2 = await ev((before) => {
+    const g = __game; __tap('KeyX'); __step(2);
+    return { st: g.state, back: g.roomId === before.room && g.player.x === before.x && g.enemies.length === before.n, ghost: !!__blood.ghost };
+  }, rp.before);
+  check('R on the results card plays the replay and freezes on an inverted cut frame at a kill', rp.st === 'replay' && rp.frames > 10 && rp.cuts >= 1 && rp.flash >= 0.85 && rp.ray && rp.held, rp);
+  check('any key skips the replay back to the untouched results card', rp2.st === 'results' && rp2.back && !rp2.ghost, rp2);
+  const r2 = await ev(() => {
+    const g = __game;
+    __tap('Space'); __step(2);
+    return { state: g.state, floor: g.floor.n, zone: g.zone.id, room: g.roomId, at: [g.player.x, g.player.y], card: g.titleCard && g.titleCard.s };
+  });
+  r.after = r2;
   check('?floor=1&zone=1-3 starts at zone 1-3', r.start.floor === 1 && r.start.zone === '1-3', r.start);
   check('last zone cleared -> floor results card with time and deaths', r.cleared && r.res === 'results' && r.results && r.results.time > 0 && r.results.deaths === 0, r.results);
   check('SPACE on the results card starts floor 2 in its own room with a title card', r.after.state === 'play' && r.after.floor === 2 && r.after.zone === '2-1' && r.after.room === 'm2' && !!r.after.card, r.after);

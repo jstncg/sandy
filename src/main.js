@@ -7,7 +7,7 @@ import { createPlayer, updatePlayer, drawPlayer, refillDash, slashHit, slashActi
 import { createEnemy, resetEnemy, updateEnemy, drawEnemy, enemyLights, killEnemy, updateBullets, alertNearby, setEnemyGlow, hearNoise, deflectBullets, enemyHitBy, populate, populateItems, drawBullets, drawItem, floorRuns, slashEnemies } from './game/enemies.js';
 import { lightLevel, overlapsSolid, lineOfSight } from './game/world.js';
 import { createAudio } from './game/audio.js';
-import { createBlood, dropAttempt as bloodDrop, keepAttempt as bloodKeep, enterRoom as bloodRoom, spray as bloodSpray, splat as bloodSplat, updateBlood, drawBlood } from './game/blood.js';
+import { createBlood, dropAttempt as bloodDrop, keepAttempt as bloodKeep, enterRoom as bloodRoom, ghost as bloodGhost, spray as bloodSpray, splat as bloodSplat, updateBlood, drawBlood } from './game/blood.js';
 import { T } from './game/tuning.js';
 import { updateDoors } from './game/blockout.js';
 import { getFloor, zoneIndex, FLOORS, TEAL, counted, aliveCount, closeGate, openGate, gateRect, gateCells, inRect, clampCam, fmtTime, slashBlockedBy } from './game/zones.js';
@@ -139,7 +139,7 @@ function roomFor(id) {
 function startFloor(n, zoneId) {
   const f = getFloor(n);
   if (!f) { endGame(); return; }
-  game.floor = { n, def: f, t: 0, deaths: 0, kills0: game.kills };
+  game.floor = { n, def: f, t: 0, deaths: 0, kills0: game.kills, replays: [] };
   game.results = null; game.ended = false; game.msgT = 0;
   enterZone(zoneId ? zoneIndex(f, zoneId) : 0, true);
   game.titleCard = { s: f.name, sub: 'FLOOR ' + n + (f.sub ? ': ' + f.sub : ''), t: 3.2 };
@@ -191,6 +191,7 @@ function resetZone(mode) {
   if (z.gate && counted(game.enemies, z.id).length) zs.gateSaved = closeGate(room, z.gate);
   checkClear(true);
   if (mode !== 'enter') snapCamera();
+  recStart(); // only the try that clears the zone makes the replay
 }
 // Every counted enemy down (and the boss, if any) -> the gate opens with a teal flash and a CLEAR pop.
 function checkClear(silent) {
@@ -210,6 +211,8 @@ function checkClear(silent) {
 }
 function nextZone() {
   const f = game.floor.def, i = game.zone.idx + 1;
+  if (game.rec && game.rec.frames.length) game.floor.replays.push(game.rec);
+  game.rec = null;
   if (i >= f.zones.length) {
     game.state = 'results';
     game.results = { name: f.name, n: game.floor.n, time: game.floor.t, deaths: game.floor.deaths, kills: game.kills - game.floor.kills0 };
@@ -218,6 +221,160 @@ function nextZone() {
   }
   if (roomFor(f.zones[i].room) === game.roomId) enterZone(i, false);
   else { game.state = 'door'; game.doorT = 0.35; game.door = { zone: i }; }
+}
+// ---------- floor replay (study rec 28) ----------
+// Every step of the zone try that clears it is recorded. On the results card R plays the floor back as CCTV footage,
+// and every kill, deflect and boss hit freezes on a stylised impact frame: inverted, the screen cut along the slash,
+// speed lines bursting from the hit. Nothing in a replay can change the game: it plays snapshots, and its blood is a
+// throwaway layer.
+const REC_MAX = 60 * 150, REPLAY_SPEED = 1.5;
+function snap(o, d) {
+  if (o === null || typeof o !== 'object' || d <= 0 || o instanceof Set || o instanceof Map) return o;
+  if (Array.isArray(o)) return o.map((v) => snap(v, d - 1));
+  const r = {};
+  for (const k in o) { const v = o[k]; if (typeof v !== 'function') r[k] = snap(v, d - 1); }
+  return r;
+}
+function recStart() {
+  if (!game.floor || !game.zone) { game.rec = null; return; }
+  const zid = game.zone.id;
+  game.rec = { zone: zid, room: game.room, props: game.props, guides: game.guides, lanterns: game.lanterns,
+    still: game.enemies.filter((e) => e.zone !== zid), frames: [], ev: [] };
+}
+function recEvent(k, x, y, dx, dy) { if (game.rec) game.rec.ev.push({ k, x, y, dx: dx || 0, dy: dy || 0 }); }
+function recFrame() {
+  const r = game.rec;
+  if (!r || !game.zone || r.zone !== game.zone.id) return;
+  const zid = r.zone;
+  r.frames.push({ p: snap(game.player, 3), en: game.enemies.filter((e) => e.zone === zid).map((e) => snap(e, 2)),
+    b: game.bullets.map((b) => snap(b, 1)), cam: { x: game.cam.x, y: game.cam.y }, boss: game.boss ? snap(game.boss, 2) : null,
+    wt: game.wtime, sv: game.slow.vis, ev: r.ev.length ? r.ev : null });
+  r.ev = [];
+  if (r.frames.length > REC_MAX) r.frames.shift();
+}
+function hasReplay() { return !!(game.floor && game.floor.replays && game.floor.replays.some((s) => s.frames.length)); }
+function replayRoom(room, guides, lanterns) {
+  if (game.room !== room) { game.room = room; bloodRoom(blood, room.id || room.name); renderer.setRoom(room); }
+  game.guides = guides; game.lanterns = lanterns;
+}
+function startReplay() {
+  if (!hasReplay()) return;
+  game.replay = { segs: game.floor.replays.filter((s) => s.frames.length), si: 0, fi: 0, acc: 0, hold: 0, holdMax: 0, cuts: 0, t: 0, impact: null,
+    stash: { room: game.room, player: game.player, enemies: game.enemies, bullets: game.bullets, cam: { ...game.cam }, boss: game.boss, props: game.props,
+      guides: game.guides, lanterns: game.lanterns, wtime: game.wtime, items: game.items, zone: game.zone } };
+  game.state = 'replay'; game.items = []; game.prompts = []; game.popups = []; game.particles = []; game.rings = []; game.zone = null;
+  bloodGhost(blood, true);
+  replayApply();
+}
+function replayApply() {
+  const R = game.replay, seg = R.segs[R.si], f = seg.frames[R.fi];
+  replayRoom(seg.room, seg.guides, seg.lanterns);
+  game.props = seg.props;
+  game.player = f.p; game.enemies = seg.still.concat(f.en); game.bullets = f.b; game.boss = f.boss;
+  game.cam.x = f.cam.x; game.cam.y = f.cam.y; game.wtime = f.wt; game.slow.vis = f.sv;
+  if (f.ev) for (const ev of f.ev) replayImpact(ev);
+}
+function replayImpact(ev) {
+  const R = game.replay, kill = ev.k === 'kill';
+  if (kill || ev.k === 'boss') R.cuts++;
+  R.hold = R.holdMax = kill ? 0.5 : ev.k === 'boss' ? 0.42 : 0.26;
+  const l = Math.hypot(ev.dx, ev.dy) || 1;
+  R.impact = { ...ev, dx: ev.dx / l || 1, dy: ev.dy / l, n: R.cuts, seed: (R.cuts * 37 + R.fi) % 97 };
+  game.hitFlash = 1; game.rings.push({ x: ev.x, y: ev.y, t: 0.22 });
+  if (kill) bloodSpray(blood, ev.x, ev.y, ev.dx || 1, ev.dy, 90);
+  sparks(ev.x, ev.y, 14, kill ? [170, 230, 255] : [255, 236, 170]);
+  game.shake = Math.max(game.shake, 4);
+  if (kill && audio.kill) audio.kill(); else if (audio.deflect) audio.deflect();
+}
+function endReplay() {
+  const s = game.replay.stash;
+  game.replay = null;
+  replayRoom(s.room, s.guides, s.lanterns);
+  bloodGhost(blood, false);
+  Object.assign(game, { player: s.player, enemies: s.enemies, bullets: s.bullets, boss: s.boss, props: s.props, wtime: s.wtime, items: s.items, zone: s.zone });
+  game.cam.x = s.cam.x; game.cam.y = s.cam.y;
+  game.slow.vis = 0; game.hitFlash = 0; game.hitRay = null; game.rings = []; game.particles = []; game.shake = 0;
+  game.state = 'results';
+}
+function updateReplay(dt) {
+  const R = game.replay;
+  if (input.mouse.clicked || [...input.pressed].some((c) => c !== 'Escape' && c !== 'KeyH' && c !== 'Backquote')) { endReplay(); return; }
+  R.t += dt;
+  if (R.hold <= 0) {
+    R.acc += dt * 60 * REPLAY_SPEED;
+    while (R.acc >= 1 && R.hold <= 0) {
+      R.acc -= 1;
+      if (++R.fi >= R.segs[R.si].frames.length) {
+        R.fi = 0;
+        if (++R.si >= R.segs.length) { endReplay(); return; }
+        bloodGhost(blood, true); // the next zone's footage starts clean
+      }
+      replayApply();
+    }
+    if (R.hold > 0) R.acc = 0;
+  }
+  updateBlood(blood, game.room, R.hold > 0 ? 0 : dt, null);
+  updateParticles(R.hold > 0 ? 0 : dt);
+  if (R.hold > 0) { // the impact frame: 1 bleached frame, then a held, inverted, cut frame, then it lets go
+    R.hold -= dt;
+    const el = R.holdMax - R.hold, im = R.impact;
+    game.hitFlash = el < 0.05 ? 1 : 0; // one bleached frame; the held frame itself is painted on the HUD (drawReplay)
+    game.hitRay = el < 0.05 ? { x: im.x, y: im.y, dx: im.dx, dy: im.dy, t: 0.15 } : null;
+    game.shake = el < 0.1 ? 4 : 0;
+  }
+}
+function drawReplay() {
+  const R = game.replay, cam = { x: Math.round(game.cam.x), y: Math.round(game.cam.y) };
+  if (R.hold > 0 && R.impact) drawImpactFrame(R, cam);
+  for (let y = 0; y < H; y += 3) hud.rect(0, y, W, 1, [0, 0, 0], 46); // CCTV scanlines
+  hud.rect(0, 0, W, 6, [0, 0, 0], 255); hud.rect(0, H - 6, W, 6, [0, 0, 0], 255);
+  if (Math.sin(game.time * 6) > -0.2) hud.rect(10, 12, 5, 5, [235, 40, 50]);
+  drawText(hud, 'REPLAY', 19, 11, WHITE);
+  const zid = R.segs[R.si].zone;
+  drawText(hud, zid, W - textWidth(zid) - 10, 11, DIM);
+  const tc = fmtTime(R.t);
+  drawText(hud, tc, 10, H - 18, DIM);
+  const sk = 'ANY KEY: SKIP';
+  drawText(hud, sk, W - textWidth(sk) - 10, H - 18, DIM);
+}
+// The held impact frame: the world drops to black, Kit and whoever he hit stay lit, a white cut runs across the whole
+// screen along the slash, speed lines burst out of the hit, the blood hangs in the air in red. Fades out at the end.
+function drawImpactFrame(R, cam) {
+  const im = R.impact, el = R.holdMax - R.hold;
+  if (el < 0.05) return; // the bleached frame first
+  const k = clamp(R.hold / 0.12, 0, 1), cx = im.x - cam.x, cy = im.y - cam.y;
+  hud.rect(0, 0, W, H, [6, 4, 10], Math.round(228 * k));
+  const a0 = Math.atan2(im.dy, im.dx);
+  for (let i = 0; i < 40; i++) { // speed lines
+    const h = ((i * 73 + im.seed * 31) % 100) / 100, ang = a0 + (i / 40) * 6.283 + h * 0.1;
+    const r0 = 22 + h * 26, r1 = r0 + 50 + h * 170, ca = Math.cos(ang), sa = Math.sin(ang);
+    for (let t = r0; t < r1; t++) {
+      const x = Math.round(cx + ca * t), y = Math.round(cy + sa * t);
+      if (x < 0 || y < 0 || x >= W || y >= H) break;
+      hud.px(x, y, [235, 240, 255], Math.round(150 * k * (1 - (t - r0) / (r1 - r0))));
+    }
+  }
+  if (im.k !== 'deflect') { // the cut: across the whole screen, a hot white core with cold edges
+    const ux = Math.cos(a0), uy = Math.sin(a0), nx = -uy, ny = ux, L = W + H;
+    for (let t = -L; t < L; t += 0.5) {
+      const x = cx + ux * t, y = cy + uy * t;
+      if (x < -2 || y < -2 || x > W + 2 || y > H + 2) continue;
+      for (let o = -2; o <= 2; o++) hud.px(Math.round(x + nx * o), Math.round(y + ny * o), Math.abs(o) < 2 ? [255, 255, 255] : [120, 200, 255], Math.round(255 * k));
+    }
+  }
+  // the two of them, lit
+  const p = game.player;
+  for (const e of game.enemies) if (Math.hypot(e.x - im.x, e.y - 16 - im.y) < 48) drawEnemy(hud, e, e.x - cam.x, e.y - cam.y, game.wtime);
+  if (game.boss && im.k === 'boss') drawBoss(game.boss, hud, cam, game.wtime);
+  drawPlayer(hud, p, p.x - cam.x, p.y - cam.y, game.time);
+  for (const d of blood.drops) { // blood hanging in the air
+    const x = Math.round(d.x - cam.x), y = Math.round(d.y - cam.y);
+    hud.px(x, y, d.c, Math.round(255 * k)); if (d.big) hud.px(x + 1, y, d.c, Math.round(255 * k));
+  }
+  if (im.k !== 'deflect') {
+    const s = 'CUT ' + String(im.n).padStart(2, '0');
+    bigText(hud, s, Math.round(clamp(cx - textWidth(s), 8, W - textWidth(s) * 2 - 8)), Math.round(clamp(cy - 52, 16, H - 40)), 2, [255, 255, 255].map((v) => Math.round(v * k)));
+  }
 }
 function killKit(ev) {
   const p = game.player;
@@ -277,6 +434,7 @@ function drawResults() {
   drawText(hud, r.name, Math.floor((W - textWidth(r.name)) / 2), 102, DIM);
   const rows = [['CLEAR TIME', fmtTime(r.time)], ['DEATHS', String(r.deaths)], ['KILLS', String(r.kills)]];
   rows.forEach(([a, b], i) => { drawText(hud, a, 150, 120 + i * 12, WHITE); drawText(hud, b, 330 - textWidth(b), 120 + i * 12, YEL); });
+  if (hasReplay()) { const rp = 'R: WATCH THE REPLAY'; drawText(hud, rp, Math.floor((W - textWidth(rp)) / 2), 160, DIM); }
   const s = 'PRESS SPACE', k = 0.65 + 0.35 * Math.sin(game.time * 3);
   drawText(hud, s, Math.floor((W - textWidth(s)) / 2), 174, WHITE.map((v) => Math.round(v * k)));
 }
@@ -445,8 +603,10 @@ function update(dt) {
     input.endStep();
     return;
   }
-  if (game.state === 'results') { // floor results card: SPACE goes on
+  if (game.state === 'replay') { updateReplay(dt); input.endStep(); return; }
+  if (game.state === 'results') { // floor results card: SPACE goes on, R plays the floor back
     if (game.clearPop > 0) game.clearPop -= dt;
+    if (input.pressed.has('KeyR') && hasReplay()) { startReplay(); input.endStep(); return; }
     if (input.jumpPressed() || input.mouse.clicked) {
       if (game.floor.n >= FLOORS.length) endGame(); else { startFloor(game.floor.n + 1); game.state = 'play'; }
     }
@@ -588,12 +748,12 @@ function update(dt) {
     if (ev.type === 'slash') { audio.slash ? audio.slash() : audio.slide(); game.used.slash = (game.used.slash || 0) + 1; }
     if (ev.type === 'alert') { audio.alert(); if (ev.e) alertNearby(game.enemies, ev.e, room, events); }
     if (ev.type === 'shoot') { if (audio.gunshot) audio.gunshot(); game.shake = Math.max(game.shake, 1.5); for (const e of game.enemies) hearNoise(e, ev.x, ev.y, 160); }
-    if (ev.type === 'deflect') { game.hitFlash = 1; /* impact frame */ if (audio.deflect) audio.deflect(); if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.05); game.shake = Math.max(game.shake, 2); sparks(ev.x, ev.y, 8, [255, 240, 160]); }
+    if (ev.type === 'deflect') { game.hitFlash = 1; /* impact frame */ recEvent('deflect', ev.x ?? p.x, ev.y ?? p.y - 10, ev.dx ?? p.facing, ev.dy ?? 0); if (audio.deflect) audio.deflect(); if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.05); game.shake = Math.max(game.shake, 2); sparks(ev.x, ev.y, 8, [255, 240, 160]); }
     if (ev.type === 'parry' || ev.type === 'block') { game.hitFlash = 0.8; if (audio.deflect) audio.deflect(); game.shake = Math.max(game.shake, 2.5); sparks(ev.x ?? p.x, ev.y ?? p.y - 10, 10, ev.type === 'parry' ? [255, 220, 120] : [200, 220, 255]); game.staggerT = Math.max(game.staggerT || 0, 0.35); }
     if (ev.type === 'propKill' && ev.e) killEnemy(ev.e, ev.dx || 0, ev.dy || 0, events);
     if (ev.type === 'noise') for (const e of game.enemies) if (!e.dead && (!game.floor || e.zone === game.zone.id)) hearNoise(e, ev.x, ev.y, ev.r || 140);
     if (ev.type === 'shake') game.shake = Math.max(game.shake, ev.amount || 3);
-    if (ev.type === 'bossHit') { game.hitFlash = 1; game.hitRay = { x: ev.x ?? p.x, y: ev.y ?? p.y - 10, dx: p.slash ? p.slash.dx : p.facing, dy: p.slash ? p.slash.dy : 0, t: 0.18 }; if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.08); game.shake = Math.max(game.shake, 4); sparks(ev.x ?? p.x, ev.y ?? p.y - 10, 14, [255, 230, 200]); if (audio.kill) audio.kill(); }
+    if (ev.type === 'bossHit') { recEvent('boss', ev.x ?? p.x, ev.y ?? p.y - 10, p.slash ? p.slash.dx : p.facing, p.slash ? p.slash.dy : 0); game.hitFlash = 1; game.hitRay = { x: ev.x ?? p.x, y: ev.y ?? p.y - 10, dx: p.slash ? p.slash.dx : p.facing, dy: p.slash ? p.slash.dy : 0, t: 0.18 }; if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.08); game.shake = Math.max(game.shake, 4); sparks(ev.x ?? p.x, ev.y ?? p.y - 10, 14, [255, 230, 200]); if (audio.kill) audio.kill(); }
     if (ev.type === 'bossPhase') { say(ev.phase === 2 ? 'HE EMPTIES THE BOX' : ev.phase === 3 ? 'HE BOLTS ON HIS ARMOUR' : (ev.msg || 'NEXT PHASE'), 2); game.slow.meter = 1; }
     if (ev.type === 'bossBlock') { game.shake = Math.max(game.shake, 1.5); game.hitFlash = Math.max(game.hitFlash, 0.5); }
     if (ev.type === 'bossDown') say('HE DROPPED HIS GUN. THROW IT BACK (R-CLICK)', 4);
@@ -615,7 +775,7 @@ function update(dt) {
       bloodSpray(blood, ex, ey, ev.dx || p.facing, ev.dy || 0, ev.e && ev.e.kind === 'brute' ? 110 : 80);
       // Katana Zero-style kill: a cut line across the screen along the slash, a 1-frame bleach, an impact ring
       const kdx = ev.dx || p.facing, kdy = ev.dy || 0;
-      game.hitRay = { x: ex, y: ey, dx: kdx, dy: kdy, t: 0.15 }; game.hitFlash = 1;
+      game.hitRay = { x: ex, y: ey, dx: kdx, dy: kdy, t: 0.15 }; game.hitFlash = 1; recEvent('kill', ex, ey, kdx, kdy);
       game.rings.push({ x: ex, y: ey, t: 0.22 });
     }
     if (ev.type === 'walljump' || ev.type === 'roll') game.used[ev.type] = (game.used[ev.type] || 0) + 1;
@@ -648,6 +808,7 @@ function update(dt) {
   if (game.msgT > 0) game.msgT -= dt;
   if (game.miss) { game.miss.t -= dt; if (game.miss.t <= 0) game.miss = null; }
   if (game.titleCard) { game.titleCard.t -= dt; if (game.titleCard.t <= 0) game.titleCard = null; }
+  if (game.state === 'play' && game.floor) recFrame();
   input.endStep();
 }
 
@@ -940,7 +1101,7 @@ function render() {
   for (const e of game.enemies) drawEnemy(dyn, e, e.x - cam.x, e.y - cam.y, game.wtime);
   if (game.props) drawProps(game.props, dyn, cam, game.wtime);
   if (game.boss && game.floor) drawBoss(game.boss, dyn, cam, game.wtime);
-  if (game.floor) drawGate(cam);
+  if (game.floor && game.state !== 'replay') drawGate(cam);
   if (game.state !== 'title') { drawGuides(cam); drawLanterns(cam); }
   drawBlood(blood, dyn, cam);
   if (game.state !== 'title') drawPlayer(dyn, game.player, game.player.x - cam.x, game.player.y - cam.y, game.time);
@@ -951,15 +1112,16 @@ function render() {
   }
   for (const q of game.particles) { dyn.px(q.x - cam.x, q.y - cam.y, q.c, 200); if (q.glow) dyn.aux(Math.round(q.x - cam.x), Math.round(q.y - cam.y), 0, 200); }
   if (game.room.hooks && game.room.hooks.drawDyn) game.room.hooks.drawDyn(api, dyn, cam);
-  drawHud();
+  if (game.state !== 'replay') drawHud();
   if (game.state !== 'title' && game.room.hooks && game.room.hooks.drawHud) game.room.hooks.drawHud(api, hud);
-  if (game.state !== 'title' && game.floor) drawZoneHud();
+  if (game.state !== 'title' && game.state !== 'replay' && game.floor) drawZoneHud();
   if (game.state === 'results' && game.results) drawResults();
+  if (game.state === 'replay' && game.replay) drawReplay();
   if (game.paused) { drawControls(game.state === 'title' ? 'CONTROLS' : 'PAUSED: CLICK OR H TO GO ON'); drawSettings(); }
   if (game.showPerf) drawPerf();
   if (game.state !== 'title') drawGuide(cam);
   if (game.miss) drawMiss(cam);
-  drawCrosshair(game.state === 'title' ? null : game.player);
+  if (game.state !== 'replay') drawCrosshair(game.state === 'title' ? null : game.player);
   renderer.render({
     cam, time: game.time, lights: game.lights.length ? game.lights : allLights(), dyn, hud,
     fade: game.state === 'title' ? 1 : game.fade, flash: game.flash, flashCol: game.flashCol || [0.55, 0.6, 0.6],
