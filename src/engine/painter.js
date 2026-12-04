@@ -15,6 +15,13 @@ export function shade(c, k) { return [c[0] * k, c[1] * k, c[2] * k]; }
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
 export const bayer = (x, y) => BAYER[(y & 3) * 4 + (x & 3)];
 
+// Normals (pixelcore law 3: light is computed, not painted). A material says which way a px faces while it returns
+// its colour: setN(nx, ny), x right, y down, length up to 1, (0, 0) = faces the viewer. Every opaque write stores the
+// current NRM in the layer's nrm buffer (2 bytes per art px, 128 = 0; made on the first px that is not flat), and
+// L.fill resets NRM per px. The renderer turns each px toward or away from the light that reaches it.
+export const NRM = { x: 0, y: 0 };
+export const setN = (x, y) => { NRM.x = x; NRM.y = y; };
+
 // Layers are sized in WORLD px (w, h). With an art scale s > 1 the buffers hold s x s art px per world px:
 // px/set/aux/getA keep taking world px (a world px fills its s x s block, so old art looks the same), and the hp/hset/
 // haux/hgetA family takes ART px for detail finer than a world px. bw/bh are the buffer size in art px.
@@ -22,9 +29,17 @@ export function createLayer(w, h, s = 1) {
   const bw = w * s, bh = h * s;
   const albedo = new Uint8ClampedArray(bw * bh * 4);
   const aux = new Uint8ClampedArray(bw * bh * 4);
-  const L = { w, h, s, bw, bh, albedo, auxBuf: aux };
+  const L = { w, h, s, bw, bh, albedo, auxBuf: aux, nrm: null };
 
+  const putN = (i) => {
+    const j = i >> 1;
+    if (NRM.x || NRM.y) {
+      if (!L.nrm) L.nrm = new Uint8Array(bw * bh * 2).fill(128);
+      L.nrm[j] = 128 + Math.round(Math.max(-1, Math.min(1, NRM.x)) * 127); L.nrm[j + 1] = 128 + Math.round(Math.max(-1, Math.min(1, NRM.y)) * 127);
+    } else if (L.nrm) { L.nrm[j] = 128; L.nrm[j + 1] = 128; }
+  };
   const put = (i, c, a) => {
+    if (a >= 128) putN(i);
     if (a >= 255) { albedo[i] = c[0]; albedo[i + 1] = c[1]; albedo[i + 2] = c[2]; albedo[i + 3] = 255; return; }
     const t = a / 255, inv = 1 - t;
     albedo[i] = albedo[i] * inv + c[0] * t; albedo[i + 1] = albedo[i + 1] * inv + c[1] * t;
@@ -40,6 +55,7 @@ export function createLayer(w, h, s = 1) {
     X = Math.floor(X); Y = Math.floor(Y);
     if (X < 0 || Y < 0 || X >= bw || Y >= bh) return;
     const i = (Y * bw + X) * 4;
+    if (a >= 128) putN(i);
     albedo[i] = c[0]; albedo[i + 1] = c[1]; albedo[i + 2] = c[2]; albedo[i + 3] = a;
   };
   L.haux = (X, Y, ch, v) => {
@@ -60,6 +76,7 @@ export function createLayer(w, h, s = 1) {
       x |= 0; y |= 0;
       if (x < 0 || y < 0 || x >= w || y >= h) return;
       const i = (y * w + x) * 4;
+      if (a >= 128) putN(i);
       albedo[i] = c[0]; albedo[i + 1] = c[1]; albedo[i + 2] = c[2]; albedo[i + 3] = a;
     };
     L.aux = (x, y, ch, v) => {
@@ -77,7 +94,7 @@ export function createLayer(w, h, s = 1) {
     L.set = (x, y, c, a = 255) => {
       x |= 0; y |= 0;
       if (x < 0 || y < 0 || x >= w || y >= h) return;
-      for (let j = 0; j < s; j++) { let i = ((y * s + j) * bw + x * s) * 4; for (let k = 0; k < s; k++, i += 4) { albedo[i] = c[0]; albedo[i + 1] = c[1]; albedo[i + 2] = c[2]; albedo[i + 3] = a; } }
+      for (let j = 0; j < s; j++) { let i = ((y * s + j) * bw + x * s) * 4; for (let k = 0; k < s; k++, i += 4) { if (a >= 128) putN(i); albedo[i] = c[0]; albedo[i + 1] = c[1]; albedo[i + 2] = c[2]; albedo[i + 3] = a; } }
     };
     L.aux = (x, y, ch, v) => {
       x |= 0; y |= 0;
@@ -172,9 +189,11 @@ export function createLayer(w, h, s = 1) {
   L.fill = (x0, y0, x1, y1, fn, a = 255) => {
     const X0 = Math.max(0, Math.floor(x0 * s)), Y0 = Math.max(0, Math.floor(y0 * s)), X1 = Math.min(bw, Math.ceil(x1 * s)), Y1 = Math.min(bh, Math.ceil(y1 * s));
     for (let Y = Y0; Y < Y1; Y++) for (let X = X0; X < X1; X++) {
+      NRM.x = 0; NRM.y = 0;
       const c = fn((X + 0.5) / s, (Y + 0.5) / s, X, Y);
       if (c) put((Y * bw + X) * 4, c, a);
     }
+    NRM.x = 0; NRM.y = 0;
   };
   // recolour what is there, per art px: fn([r,g,b,a], u, v, X, Y) -> [r,g,b] or [r,g,b,a] (exact write) or null
   L.remap = (x0, y0, x1, y1, fn) => {
@@ -217,7 +236,7 @@ export function createLayer(w, h, s = 1) {
     }
   };
   L.occlude = (x, y, rw, rh) => { for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) L.aux(x + i, y + j, 3, 255); };
-  L.clear = () => { albedo.fill(0); aux.fill(0); };
+  L.clear = () => { albedo.fill(0); aux.fill(0); if (L.nrm) L.nrm.fill(128); };
   return L;
 }
 

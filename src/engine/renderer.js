@@ -10,8 +10,9 @@
 //              plus wide, smooth halos, sampled at sub-pixel positions in the final pass.
 //   4. final:  screen shake, tonemap, grade, Sandevistan green grade (frame.slow), vignette, ordered dither +
 //              palette quantize, HUD (never shaken or graded), integer upscale.
-import { W, H, ART } from './core.js';
+import { W, H, ART, PC } from './core.js';
 import { refineLegacy, upscaleLayer } from './painter.js';
+import { getPaletteLUT } from './pc-palette.js';
 
 const RW = W * ART, RH = H * ART; // render size in art px
 
@@ -31,6 +32,11 @@ uniform float uS, uPlayS, uFrontS, uFarS, uMidS; // art px per world px: the fra
 uniform sampler2D uBgFar, uBgMid;
 uniform sampler2D uLHard, uLSoft, uLAir; // world-res light buffers (pass 0b), bilinear
 uniform float uLScale;
+// pixelcore normals: per art px facing of the play and front layers (RG8, 0.5 = flat), and the lamp-weighted direction
+// toward the light per world px (pass 0b, xy encoded 0.5 + 0.5 v; length = how much the light comes from one side)
+uniform sampler2D uPlayN, uFrontN, uLDirT;
+uniform float uPlayHasN, uFrontHasN, uPC, uPCView; // uPCView (?pcview=1 normals, 2 light direction): debug
+uniform vec2 uNK; // x: how hard a lamp models a turned px, y: how much the ambient favours up-facing px
 uniform vec3 uAmbient, uSkyTint;
 uniform int uNumLights;
 uniform vec2 uLPos[${MAX_LIGHTS}];
@@ -93,6 +99,11 @@ vec4 tex(sampler2D t, vec2 px, vec2 size, float ls){
   return texelFetch(t, ivec2(floor(px * ls)), 0);
 }
 
+vec2 nrmAt(sampler2D t, vec2 px, vec2 size, float ls){
+  if (px.x < 0. || px.y < 0. || px.x >= size.x || px.y >= size.y) return vec2(0.);
+  return (texelFetch(t, ivec2(floor(px * ls)), 0).rg * 255. - 128.) / 127.;
+}
+
 void main(){
   vec2 sa = floor(vec2(gl_FragCoord.x, uScreen.y - gl_FragCoord.y)) + 0.5; // art px on screen, top-left origin
   vec2 s = sa / uS;                                                         // the same point in world px
@@ -124,12 +135,20 @@ void main(){
   if (front.a > 0.) { alb = mix(alb, front.rgb, front.a); a = max(a, front.a); emis = mix(emis, frontX.r, front.a); isActor = isActor && front.a < 0.5; keepHue = mix(keepHue, frontX.r * 0.35, front.a); }
 
   if (a > 0.) {
-    vec3 L = uAmbient;
+    vec2 nn = vec2(0.);
+    if (uPC > 0.5 && !isActor) {
+      if (front.a > 0.5) { if (uFrontHasN > 0.5) nn = nrmAt(uFrontN, wp, uRoom, uFrontS); }
+      else if (uPlayHasN > 0.5) nn = nrmAt(uPlayN, wp, uRoom, uPlayS);
+    }
+    vec3 L = uAmbient * (1. - uNK.y * nn.y);
     vec3 rim = vec3(0.);
     bool backWall = !isActor && playX.a < 0.5 && front.a < 0.5 && playX.g < 0.01;
     float soft = backWall ? 0.45 : 0.;
     float kWall = backWall ? 0.68 : 1.; // art scale: back walls a little brighter so their 1 art px detail reads
-    L += (backWall ? texture(uLSoft, suv).rgb * kWall : texture(uLHard, suv).rgb) * uLScale;
+    vec3 lamp = (backWall ? texture(uLSoft, suv).rgb * kWall : texture(uLHard, suv).rgb) * uLScale;
+    // a px turned toward where its light comes from takes more of it, one turned away less (pixelcore law 3)
+    if (uPC > 0.5) lamp *= max(0.1, 1. + uNK.x * dot(nn, texture(uLDirT, suv).xy * 2. - 1.));
+    L += lamp;
     if (isActor) for (int i = 0; i < ${MAX_LIGHTS}; i++) {
       if (i >= uNumLights) break;
       float at = attenS(i, wp, 0.);
@@ -143,6 +162,7 @@ void main(){
       }
     }
     vec3 lit = alb * L + alb * rim + alb * emis * 1.6;
+    if (uPCView > 0.5) lit = uPCView < 1.5 ? vec3(nn * 0.5 + 0.5, 0.5) : vec3(texture(uLDirT, suv).xy, 0.5);
     col = mix(col, lit, a);
   }
 
@@ -235,11 +255,12 @@ void main(){
 
 // Pass 0b: light per world px into three targets: surface light with hard cones and shadows, the same with the
 // back-wall soft cones, and haze in open air. The scene filters them up to art res.
-const LIGHT_FS = SCENE_FS.split('void main(){')[0].replace('out vec4 o;', 'layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1; layout(location = 2) out vec4 o2;') + `
+const LIGHT_FS = SCENE_FS.split('void main(){')[0].replace('out vec4 o;', 'layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1; layout(location = 2) out vec4 o2; layout(location = 3) out vec4 o3;') + `
 void main(){
   vec2 s = floor(vec2(gl_FragCoord.x, uScreen.y - gl_FragCoord.y)) + 0.5;
   vec2 wp = uCam + s;
   vec3 Lh = vec3(0.), Ls = vec3(0.), air = vec3(0.);
+  vec2 dsum = vec2(0.); float wsum = 0.;
   for (int i = 0; i < ${MAX_LIGHTS}; i++) {
     if (i >= uNumLights) break;
     air += uLCol[i] * hazeAtten(i, wp) * uLHaze[i];
@@ -247,8 +268,11 @@ void main(){
     if (ah <= 0. && as2 <= 0.) continue;
     float sh = shadow(i, wp);
     Lh += uLCol[i] * ah * sh; Ls += uLCol[i] * as2 * sh;
+    float wgt = dot(uLCol[i], vec3(0.3, 0.5, 0.2)) * (ah + as2) * sh;
+    dsum += normalize(uLPos[i] - wp + vec2(0., 1e-3)) * wgt; wsum += wgt;
   }
   o0 = vec4(Lh / uLScale, 1.); o1 = vec4(Ls / uLScale, 1.); o2 = vec4(air / uLScale, 1.);
+  o3 = vec4(0.5 + 0.5 * dsum / max(wsum, 1e-4), 0., 1.);
 }`;
 
 // Pass 0: one background layer per draw (uWhich 0 = far, 1 = mid premultiplied), same uniforms as the scene.
@@ -434,8 +458,12 @@ void main(){
 
 const FINAL_FS = `#version 300 es
 precision highp float;
+precision highp sampler3D;
 in vec2 vUv; out vec4 o;
 uniform sampler2D uScene, uHud, uB0, uB1, uB2, uB3, uB4;
+// pixelcore palette snap (its shaders/lut.glsl.js): the LUT cell holds the nearest palette entry, its dither partner
+// and t (0 .. 0.5) between them; uDither is the WIDTH of the dithered seam (0 = hard edges)
+uniform sampler3D uLut; uniform sampler2D uPal; uniform float uSnap, uDither;
 uniform vec2 uScreen, uOut, uShake, uCam, uPulseAt;
 uniform float uMono, uFade, uFlash, uSlow, uTime, uExposure, uPulse, uHitFlash, uRayT, uS;
 uniform vec4 uRay; // x, y, dx, dy (art px on screen)
@@ -444,6 +472,14 @@ float bayer(ivec2 p){
   int i = (p.y & 3) * 4 + (p.x & 3);
   int m[16] = int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);
   return (float(m[i]) + 0.5) / 16.;
+}
+vec3 snap(vec3 s, float thr){
+  int n = textureSize(uLut, 0).x;
+  vec4 e = texelFetch(uLut, min(ivec3(clamp(s, 0., 1.) * float(n)), ivec3(n - 1)), 0);
+  int i1 = int(e.r * 255.0 + 0.5), i2 = int(e.g * 255.0 + 0.5);
+  float t = e.b * 0.5;
+  float p = uDither > 0.0 ? max(0.0, 0.5 - (0.5 - t) / uDither) : 0.0;
+  return texelFetch(uPal, ivec2(p > thr ? i2 : i1, 0), 0).rgb;
 }
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0., 1.); }
 // Bloom pyramid at a continuous internal position (y down): tight core + wide soft halo.
@@ -503,6 +539,10 @@ void main(){
   vec4 raw = rawAt(sp);
   // in time slow the bloom drops by more than half, so figures stay crisp instead of glowing blobs
   vec3 c = tonemap(raw.rgb + bloomAt(sq) * (1. - 0.6 * max(uSlow, uMono)));
+  float vigK = mix(mix(0.5, 0.12, uSlow), 1., smoothstep(0.95, 0.3, rad * 1.15));
+  // the graded world snaps to the stage palette (dither anchored to world px, so seams scroll with the art);
+  // time slow, the freeze, flashes and the HUD are added after it
+  if (uSnap > 0.5) { c = snap(c * vigK, bayer(ivec2(sp + uCam * uS))); vigK = 1.; }
   if (uSlow > 0.001) {
     // Sandevistan: the world becomes a saturated green luminance ramp. Emissive pixels (Kit's afterimages, the
     // slash arc) keep part of their hue, pushed more saturated, so the coloured trail reads over the green.
@@ -540,8 +580,7 @@ void main(){
   }
   // time-slow ripple: a bright green ring with a pale core
   c += ring * vec3(0.25, 0.85, 0.4) * 0.6;
-  float vig = smoothstep(0.95, 0.3, rad * 1.15);
-  c *= mix(mix(0.5, 0.12, uSlow), 1., vig);
+  c *= vigK;
   // hit flash: a 1-2 frame inverted, bleached frame
   c = mix(c, (1. - c) * vec3(0.7, 0.8, 0.92) + 0.04, uHitFlash);
   // kill line: thin white-blue cut across the whole screen, fading with uRayT
@@ -556,7 +595,7 @@ void main(){
   c *= uFade;
   // ordered dither then quantize to 6 bits per channel
   float lv = 48.;
-  c = floor(c * lv + bayer(ivec2(ip))) / lv;
+  if (uSnap < 0.5) c = floor(c * lv + bayer(ivec2(ip))) / lv;
   vec4 hud = texelFetch(uHud, ivec2(floor(ip / uS)), 0);
   c = mix(c, hud.rgb, hud.a);
   o = vec4(c, 1.);
@@ -652,11 +691,11 @@ export function createRenderer(canvas) {
   const farA = target(W, H, true), farB = target(W, H, true), midA = target(W, H, true), midB = target(W, H, true);
   // light buffers at world res, one framebuffer with three attachments
   const LSCALE = floatOK ? 1 : 4;
-  const lightT = [target(W, H, true), target(W, H, true), target(W, H, true)];
+  const lightT = [target(W, H, true), target(W, H, true), target(W, H, true), target(W, H, true)];
   const lightFb = gl.createFramebuffer();
   gl.bindFramebuffer(gl.FRAMEBUFFER, lightFb);
   lightT.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t.t, 0));
-  gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2, gl.COLOR_ATTACHMENT3]);
   const ghostT = [target(RW, RH, true), target(RW, RH, true)];
   const resT = target(W, H, true), finalT = target(RW, RH, true);
   let ghostI = 0, prevCam = null, slowPrev = 0, pulseStart = -10;
@@ -664,14 +703,49 @@ export function createRenderer(canvas) {
   const BL = [];
   for (let i = 0, w = W >> 1, h = H >> 1; i < 5; i++, w = Math.max(1, w >> 1), h = Math.max(1, h >> 1)) BL.push([target(w, h, true), target(w, h, true)]);
   // tuning: exposure, bloom threshold/knee, background blur (sigma in internal px), ghost and pulse
-  const LOOK = { exposure: 1.55, ambient: 0.8, thr: 0.62, knee: 0.4, emit: 0.7, bloom: 1, farBlur: 2.6, midBlur: 1.1, ghost: 0.12, pulseLen: 0.45 };
+  const LOOK = { nLamp: 1.1, nAmb: 0.3, dither: 0.12, exposure: 1.55, ambient: 0.8, thr: 0.62, knee: 0.4, emit: 0.7, bloom: 1, farBlur: 2.6, midBlur: 1.1, ghost: 0.12, pulseLen: 0.45 };
   const dynT = texture(RW, RH, null), dynXT = texture(RW, RH, null), hudT = texture(W, H, null);
+
+  // normals: RG8, one texel per art px; a room with none binds a 1 x 1 flat one
+  function textureRG(w, h, data) {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, w, h, 0, gl.RG, gl.UNSIGNED_BYTE, data);
+    return t;
+  }
+  const flatN = textureRG(1, 1, new Uint8Array([128, 128]));
+  // palette snap: one 3D LUT + one 256 x 1 palette row per palette (cached by array, built once per stage)
+  const NOSNAP = typeof location !== 'undefined' && /[?&]nosnap/.test(location.search); // ?nosnap: the pre-snap frame
+  const snapTex = new Map();
+  function snapFor(pal) {
+    if (!pal) return null;
+    let t = snapTex.get(pal);
+    if (t) return t;
+    const lut = getPaletteLUT(pal), N = lut.size;
+    const lutT = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_3D, lutT);
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_3D, k, gl.NEAREST);
+    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, k, gl.CLAMP_TO_EDGE);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, N, N, N, 0, gl.RGBA, gl.UNSIGNED_BYTE, lut.data);
+    const palT = texture(256, 1, lut.palette);
+    t = { lutT, palT, ms: lut.buildMs };
+    snapTex.set(pal, t);
+    return t;
+  }
+  const noLut = (() => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_3D, t); gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); return t; })();
+  const PCVIEW = typeof location !== 'undefined' ? +(new URLSearchParams(location.search).get('pcview') || 0) : 0;
 
   let room = null;
   const bw = (L) => L.bw || L.w, bh = (L) => L.bh || L.h, ls = (L) => L.s || 1;
   function setRoom(r) {
     // r: { far, mid, play, front } layers (painter layers) + parallax factors
-    for (const k of ['farT', 'midT', 'playT', 'playXT', 'frontT', 'frontXT']) if (room && room[k]) gl.deleteTexture(room[k]);
+    for (const k of ['farT', 'midT', 'playT', 'playXT', 'frontT', 'frontXT', 'playNT', 'frontNT']) if (room && room[k] && room[k] !== flatN) gl.deleteTexture(room[k]);
     // art scale: rooms still painted at world res are copied up to art scale, then every layer's world-px blocks are
     // smoothed and bevelled (refineLegacy). A layer too wide for a texture at art scale stays at world res.
     const maxT = gl.getParameter(gl.MAX_TEXTURE_SIZE);
@@ -685,6 +759,9 @@ export function createRenderer(canvas) {
       farT: texture(bw(r.far), bh(r.far), r.far.albedo), midT: texture(bw(r.mid), bh(r.mid), r.mid.albedo),
       playT: texture(bw(r.play), bh(r.play), r.play.albedo), playXT: texture(bw(r.play), bh(r.play), r.play.auxBuf),
       frontT: texture(bw(r.front), bh(r.front), r.front.albedo), frontXT: texture(bw(r.front), bh(r.front), r.front.auxBuf),
+      playNT: r.play.nrm ? textureRG(bw(r.play), bh(r.play), r.play.nrm) : flatN,
+      frontNT: r.front.nrm ? textureRG(bw(r.front), bh(r.front), r.front.nrm) : flatN,
+      snap: PC && !NOSNAP ? snapFor(r.palette) : null,
     };
   }
   function updateLayerTexture(t, layer, which = 'albedo') {
@@ -782,6 +859,9 @@ export function createRenderer(canvas) {
     bindTex(pr, 'uPlayX', 3, room.playXT); bindTex(pr, 'uFront', 4, room.frontT); bindTex(pr, 'uFrontX', 5, room.frontXT);
     bindTex(pr, 'uDyn', 6, dynT); bindTex(pr, 'uDynX', 7, dynXT);
     bindTex(pr, 'uLHard', 8, lightT[0].t); bindTex(pr, 'uLSoft', 9, lightT[1].t); bindTex(pr, 'uLAir', 10, lightT[2].t);
+    bindTex(pr, 'uPlayN', 11, room.playNT); bindTex(pr, 'uFrontN', 12, room.frontNT); bindTex(pr, 'uLDirT', 13, lightT[3].t);
+    gl.uniform1f(pr.loc.uPlayHasN, room.playNT !== flatN ? 1 : 0); gl.uniform1f(pr.loc.uFrontHasN, room.frontNT !== flatN ? 1 : 0);
+    gl.uniform1f(pr.loc.uPC, PC ? 1 : 0); gl.uniform1f(pr.loc.uPCView, PCVIEW); gl.uniform2f(pr.loc.uNK, LOOK.nLamp, LOOK.nAmb);
     gl.uniform1f(pr.loc.uLScale, LSCALE);
     setLit(pr);
     gl.uniform1f(pr.loc.uTime, worldTime);
@@ -846,6 +926,9 @@ export function createRenderer(canvas) {
     pr = P.final; gl.useProgram(pr.p);
     bindTex(pr, 'uScene', 0, gCur.t); bindTex(pr, 'uHud', 1, hudT);
     BL.forEach(([a], i) => bindTex(pr, 'uB' + i, 2 + i, a.t));
+    gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_3D, room.snap ? room.snap.lutT : noLut); gl.uniform1i(pr.loc.uLut, 7);
+    bindTex(pr, 'uPal', 8, room.snap ? room.snap.palT : hudT);
+    gl.uniform1f(pr.loc.uSnap, room.snap ? 1 : 0); gl.uniform1f(pr.loc.uDither, LOOK.dither);
     gl.uniform2f(pr.loc.uScreen, RW, RH);
     gl.uniform1f(pr.loc.uS, ART);
     gl.uniform1f(pr.loc.uFade, frame.fade ?? 1);

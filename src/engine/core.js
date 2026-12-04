@@ -11,6 +11,9 @@ export const TILE = 8;
 const qs = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
 const artParam = qs ? +qs.get('art') || (qs.has('test') ? 1 : 0) : 0;
 export const ART = artParam >= 1 && artParam <= 4 ? Math.round(artParam) : 3;
+// Pixelcore pass (Dec 4, behind ?pc=1 until Justin approves the 1-1 before/after): surfaces carry normals and the
+// lamps shade them (light computed, not painted), and the frame snaps to the stage's palette ramps.
+export const PC = !!qs && qs.get('pc') === '1';
 
 export function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 export function lerp(a, b, t) { return a + (b - a) * t; }
