@@ -50,7 +50,8 @@ export function createAudio() {
   let sfx = null, slowSend = null, trackState = 'none';
   let musicOn = true, musicOut = null, musicDry = null, duck = null, padBus = null, arpBus = null, bassBus = null, drumBus = null;
   let snareBus = null, verbSend = null, delayIn = null, delay = null, crunch = null, mStep = 0, nextStep = 0;
-  const MUSIC_VOL = 0.4, TRACK_VOL = 0.55; // measured: a mastered track at 1.1 gave output RMS 0.17 vs 0.06 for the synth loop and drowned the sfx
+  const RAIN_VOL = 0.7; // scales every room's rain bed and the ambient drops
+  const MUSIC_VOL = 0.68, TRACK_VOL = 0.55; // Dec 4 (Justin: 'make the music louder and the rain a little quieter'): 0.4 -> 0.68 is +4.6 dB, RAIN_VOL 0.7 is -3.1 dB on the rain (tools/mix-check.mjs). Earlier, measured: a mastered track at 1.1 gave output RMS 0.17 vs 0.06 for the synth loop and drowned the sfx
 
   // Per-viewer preference only: mute and volume survive a reload when storage works.
   try {
@@ -311,7 +312,7 @@ export function createAudio() {
     nextDrop = t + 0.2; nextCrackle = t + 1; nextBeat = t + 0.1; nextStep = t + 0.25; mStep = 0;
     applyTape(true);
     applyRoom(true);
-    rainBus.gain.setTargetAtTime(room.rain, t, 1.2); // fade the rain in
+    rainBus.gain.setTargetAtTime(room.rain * RAIN_VOL, t, 1.2); // fade the rain in
     if (chase) setChase(true, true);
     timer = setInterval(tick, 60);
 
@@ -333,10 +334,10 @@ export function createAudio() {
     // close drops: a Poisson process, panned around the listener
     while (nextDrop < ahead) {
       if (room.roofThuds) {
-        drop(nextDrop, rnd(0.04, 0.12), rnd(0.25, 0.45) * tk(), rnd(-0.5, 0.5));
+        drop(nextDrop, rnd(0.04, 0.12) * RAIN_VOL, rnd(0.25, 0.45) * tk(), rnd(-0.5, 0.5));
       } else {
         const close = Math.random() < 0.15; // now and then one lands right next to Kit
-        drop(nextDrop, close ? rnd(0.09, 0.16) : rnd(0.015, 0.06), rnd(0.75, 1.3) * tk(), rnd(-0.9, 0.9));
+        drop(nextDrop, (close ? rnd(0.09, 0.16) : rnd(0.015, 0.06)) * RAIN_VOL, rnd(0.75, 1.3) * tk(), rnd(-0.9, 0.9));
       }
       nextDrop += -Math.log(1 - Math.random()) / Math.max(0.5, room.drops * tk());
     }
@@ -377,7 +378,7 @@ export function createAudio() {
     if (!ctx) return;
     const t = ctx.currentTime, tc = instant ? 0.01 : 0.5;
     muffle.frequency.setTargetAtTime(room.muffle, t, tc);
-    if (!instant) rainBus.gain.setTargetAtTime(room.rain, t, tc);
+    if (!instant) rainBus.gain.setTargetAtTime(room.rain * RAIN_VOL, t, tc);
     humOsc.frequency.setTargetAtTime(room.hz, t, tc);
     humOsc2.frequency.setTargetAtTime(room.hz * 2, t, tc);
     humGain.gain.setTargetAtTime(currentHum() * 0.035, t, tc);

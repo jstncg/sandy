@@ -15,6 +15,10 @@
 //                                       alerted men use it to change storeys (corridors.js). Drawn behind everyone.
 //   steam   { x, y, w, h, on, off, phase? }  food-stall steam, rect top-left x, y. On for `on` s, off for `off` s
 //                                       (phase = start offset, s). Blocks sight and aim lines while on.
+//   glyph   { x, y, key: 'S'|'SHIFT' }  a small pulsing keycap (centre x, bottom y), no words: teaches a move by the
+//                                       spot it's needed. Drawn until Kit first uses that move (game.used.roll for S,
+//                                       game.used.slow for SHIFT, via setPropsUsed), then fades out over 0.3 s and
+//                                       stays gone for the run (a zone restart doesn't bring it back).
 // Everything runs on WORLD dt (updateProps), so time slow slows it. Deterministic: no Math.random.
 // createProps installs room.propLos (steam) and room.propHazard (live zaps / puddles) for enemies.js.
 import { TILE, sign, clamp, hash2 } from '../engine/core.js';
@@ -23,6 +27,13 @@ import { solidAtPx, tileAt, SOLID, ONEWAY, EMPTY } from './world.js';
 const W = 480, H = 270;
 const DOOR_KILL = 40, DOOR_HOLD = 4, DOOR_NOISE = 140, SIGN_NOISE = 160, PUDDLE_LIVE = 1.0, GRAV = 700;
 const SIGN_COLORS = [[255, 70, 190], [255, 170, 60], [255, 64, 80], [190, 110, 255]]; // never teal (rec 24)
+
+// Which moves Kit has used this run (main's game.used, the same object for the whole run): glyphs read it.
+let USED = {};
+export function setPropsUsed(used) { USED = used || {}; }
+const GLYPH_MOVE = { S: 'roll', SHIFT: 'slow' };
+const glyphUsed = (p) => (USED[GLYPH_MOVE[p.key] || p.key] || 0) > 0;
+const GLYPH_FADE = 0.3;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Lifecycle
@@ -53,6 +64,7 @@ function build(d, i) {
     case 'breaker': Object.assign(p, { on: true, flick: 0 }); break;
     case 'cable': Object.assign(p, { live: true, cutAt: null, strands: [] }); break;
     case 'zap': Object.assign(p, { live: true }); break;
+    case 'glyph': p.key = d.key === 'SHIFT' ? 'SHIFT' : 'S'; p.a = glyphUsed(p) ? 0 : 1; break; // already used: never shows
     case 'corridor': Object.assign(p, { flash: 0 }); break;
     case 'puddle': Object.assign(p, { liveT: 0 }); break;
     case 'sign': Object.assign(p, { hanging: true, dy: 0, vy: 0, rest: false, brokenT: 0, col: colorOf(d) }); break;
@@ -141,6 +153,7 @@ export function updateProps(state, ctx, dt, events) {
   if (state.cut.size) for (const e of enemies) if (e.kind === 'turret' && e.id != null && state.cut.has(e.id)) e.disabled = true;
   for (const p of state.list) {
     switch (p.kind) {
+      case 'glyph': if (p.a > 0 && glyphUsed(p)) p.a = Math.max(0, p.a - dt / GLYPH_FADE); break;
       case 'door': {
         if (!p.open) { // alarm men shut behind a door pound on it (shutter shakes, thuds); after DOOR_HOLD s it bursts open
           const dx0 = p.tx * TILE + TILE / 2, top = p.ty * TILE, bot = (p.ty + p.th) * TILE;
@@ -335,6 +348,26 @@ export function drawProps(state, D, cam, t) {
     else if (p.kind === 'sign') drawSign(p, P, t);
   }
   for (const p of state.list) if (p.kind === 'steam') drawSteam(p, P, t);
+  for (const p of state.list) if (p.kind === 'glyph' && p.a > 0) drawGlyph(p, P, t);
+}
+
+// Key glyph: a little keycap with the key's letters in a 3x5 pixel font, bobbing and pulsing so the eye finds it.
+const FONT3 = { S: ['111', '100', '111', '001', '111'], H: ['101', '101', '111', '101', '101'], I: ['111', '010', '010', '010', '111'],
+  F: ['111', '100', '110', '100', '100'], T: ['111', '010', '010', '010', '010'] };
+function drawGlyph(p, P, t) {
+  const label = p.key, w = Math.max(11, label.length * 4 + 3), h = 11, x0 = Math.round(p.x - w / 2), tx = x0 + Math.floor((w - label.length * 4 + 1) / 2);
+  const pulse = 0.5 + 0.5 * Math.sin(t * 6 + p.idx), y0 = Math.round(p.y - h - 2 - Math.round(pulse * 1.5));
+  const a = Math.round(255 * clamp(p.a, 0, 1)), em = Math.round(110 + 120 * pulse);
+  const hi = [Math.round(170 + 70 * pulse), Math.round(235 + 20 * pulse), 255], lo = [70, 110, 130], fill = [16, 20, 30], ink = [230, 250, 255];
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const edgeT = j === 0 || i === 0, edgeB = j === h - 1 || i === w - 1;
+    if ((i === 0 || i === w - 1) && (j === 0 || j === h - 1)) continue; // rounded corners
+    P(x0 + i, y0 + j, edgeT ? hi : edgeB ? lo : fill, edgeT ? em : 0, a, true);
+  }
+  for (let c = 0; c < label.length; c++) {
+    const rows = FONT3[label[c]] || FONT3.S;
+    for (let j = 0; j < 5; j++) for (let i = 0; i < 3; i++) if (rows[j][i] === '1') P(tx + c * 4 + i, y0 + 3 + j, ink, em, a, true);
+  }
 }
 
 // Corridors sit in the back wall, so main draws them before the people (drawCorridors), not with the other props.
