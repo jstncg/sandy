@@ -4,7 +4,8 @@ import { createRenderer, MAX_LIGHTS } from './engine/renderer.js';
 import { createLayer, drawText, textWidth, hex } from './engine/painter.js';
 import { ROOMS } from './game/rooms/index.js';
 import { createPlayer, updatePlayer, drawPlayer, refillDash, slashHit, slashActive } from './game/player.js';
-import { createEnemy, resetEnemy, updateEnemy, drawEnemy, enemyLights, killEnemy, updateBullets, alertNearby, aggroAll, setEnemyGlow, hearNoise, deflectBullets, enemyHitBy, populate, populateItems, drawBullets, drawItem, floorRuns, slashEnemies } from './game/enemies.js';
+import { createEnemy, resetEnemy, updateEnemy, drawEnemy, enemyLights, killEnemy, updateBullets, alertNearby, aggroAll, setEnemyGlow, hearNoise, deflectBullets, enemyHitBy, populate, populateItems, drawBullets, drawItem, floorRuns, slashEnemies, steerEnemies, coordinate, spotBodies, hearShot } from './game/enemies.js';
+import { buildNav } from './game/nav.js';
 import { lightLevel, overlapsSolid, lineOfSight, solidAtPx } from './game/world.js';
 import { createAudio } from './game/audio.js';
 import { createBlood, dropAttempt as bloodDrop, keepAttempt as bloodKeep, enterRoom as bloodRoom, ghost as bloodGhost, spray as bloodSpray, splat as bloodSplat, updateBlood, drawBlood } from './game/blood.js';
@@ -358,6 +359,7 @@ function enterZone(i, load) {
   game.zone = { idx: i, id: z.id, def: z, cleared: false, gateSaved: null, openT: 0 };
   game.clearPop = 0; // the last zone's CLEAR doesn't follow Kit into this one
   game.props = createProps(z.props || [], game.room);
+  game.nav = buildNav(game.room, game.props); // enemy routes for this zone (nav.js)
   game.boss = z.room === 'boss' && !z.ronin ? createBoss(game.room) : null;
   game.ronin = z.ronin ? createRonin(game.room) : null;
   resetZone(load ? 'load' : 'enter');
@@ -491,7 +493,7 @@ function replayRoom(room, guides, lanterns) {
 function startReplay(segs, after) {
   if (!segs && !hasReplay()) return;
   game.replay = { segs: segs || game.floor.replays.filter((s) => s.frames.length), si: 0, fi: 0, acc: 0, hold: 0, holdMax: 0, cuts: 0, t: 0, impact: null,
-    after: after || null, sp: REPLAY_SPEEDS.indexOf(2), loops: 0,
+    after: after || null, sp: REPLAY_SPEEDS.indexOf(1), loops: 0,
     stash: { room: game.room, player: game.player, enemies: game.enemies, bullets: game.bullets, cam: { ...game.cam }, boss: game.boss, props: game.props,
       guides: game.guides, lanterns: game.lanterns, wtime: game.wtime, items: game.items, zone: game.zone } };
   game.state = 'replay'; game.items = []; game.prompts = []; game.popups = []; game.particles = []; game.rings = []; game.zone = null;
@@ -1303,6 +1305,11 @@ function update(dt) {
     }
   }
 
+  if (game.floor && game.nav) { // alerted men plan routes (nav.js), then the melee men on Kit's floor share him out
+    spotBodies(game.enemies, room, events, game.zone.id);
+    steerEnemies(game.nav, game.enemies, p, room, wdt, game.zone.id);
+    coordinate(game.enemies, p, room, game.zone.id);
+  }
   if (game.floor && game.props) updateCorridors(game.props, game.enemies, p, wdt, events, game.zone.id); // alerted men change storeys
   for (const e of game.enemies) {
     if (e.hidden) continue; // inside a corridor
@@ -1341,9 +1348,17 @@ function update(dt) {
     if (ev.type === 'land') { audio.land(); if (inPuddle(ev.x)) { splash(ev.x, ev.y, 10); audio.splash(); } }
     if (ev.type === 'roll' || ev.type === 'dash') { if (audio.dash) audio.dash(ev.type); else audio.slide(); }
     if (ev.type === 'slash') { audio.slash ? audio.slash() : audio.slide(); game.used.slash = (game.used.slash || 0) + 1; (game.whiffs || (game.whiffs = [])).push({ a: Math.atan2(ev.dy || 0, ev.dx || 1), t: SWING_T }); } // Dec 4 cold play: a miss showed nothing
-    if (ev.type === 'alert') { if (!ev.quiet) audio.alert(); if (ev.e && !ev.aggro) alertNearby(game.enemies, ev.e, room, events); }
+    if (ev.type === 'alert') {
+      if (!ev.quiet) audio.alert();
+      if (ev.e && !ev.aggro) alertNearby(game.enemies, ev.e, room, events);
+      if (ev.e && ev.e.group != null) for (const o of game.enemies) { // a group notices together (stage defs: group: '<name>')
+        if (o === ev.e || o.dead || o.group !== ev.e.group || o.state !== 'patrol' || (game.floor && o.zone !== ev.e.zone)) continue;
+        o.state = 'notice'; o.timer = ev.e.timer ?? 0.07; o.facing = Math.sign(p.x - o.x) || o.facing; o.hunt = true;
+        events.push({ type: 'alert', e: o, aggro: true, quiet: true });
+      }
+    }
     if (ev.type === 'enemyZapped') { sparks(ev.x, ev.y, 16, [150, 230, 255]); game.rings.push({ x: ev.x, y: ev.y, t: 0.22 }); if (audio.zap) audio.zap(); game.popups.push({ x: ev.x, y: ev.y - 16, s: 'ZAPPED', t: 0.7, c: [150, 230, 255] }); }
-    if (ev.type === 'shoot') { if (audio.gunshot) audio.gunshot(ev); game.shake = Math.max(game.shake, 1.5); for (const e of game.enemies) hearNoise(e, ev.x, ev.y, 160); }
+    if (ev.type === 'shoot') { if (audio.gunshot) audio.gunshot(ev); game.shake = Math.max(game.shake, 1.5); for (const e of game.enemies) if (!game.floor || e.zone === game.zone.id) hearShot(e, ev.x, ev.y, room); }
     if (ev.type === 'deflect') { game.hitFlash = 1; /* impact frame */ recEvent('deflect', ev.x ?? p.x, ev.y ?? p.y - 10, ev.dx ?? p.facing, ev.dy ?? 0); game.popups.push({ x: ev.x ?? p.x, y: (ev.y ?? p.y - 10) - 12, s: 'RETURNED', t: 0.7, c: [140, 230, 255] }); game.rings.push({ x: ev.x ?? p.x, y: ev.y ?? p.y - 10, t: 0.22 }); if (audio.deflect) audio.deflect(); if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.05); game.shake = Math.max(game.shake, 2); sparks(ev.x, ev.y, 8, [255, 240, 160]); }
     if ((ev.type === 'parry' || ev.type === 'block') && ev.e && !events.some((q) => q.type === 'stagger' && q.e === ev.e)) { // say what happened and what works (floor 4 fun check: three slashes, no idea why)
       game.popups.push({ x: ev.x ?? p.x, y: (ev.y ?? p.y) - 18, s: ev.type === 'parry' ? 'PARRIED' : 'BLOCKED', t: 0.6, c: ev.type === 'parry' ? [255, 220, 120] : [170, 220, 255] });
@@ -1412,7 +1427,7 @@ function update(dt) {
     }
     if (ev.type === 'enemyDown' && game.floor && game.combo) scoreKill(ev, p);
     if (ev.type === 'enemyDown') {
-      if (ev.e) aggroAll(game.enemies, ev.e, p, events, game.floor && game.zone ? game.zone.id : null); // one goes down, the room wakes up
+      if (ev.e) aggroAll(game.enemies, ev.e, p, events, game.floor && game.zone ? game.zone.id : null, room); // one goes down: the men who saw it wake up
       game.kills++; game.used.kill = (game.used.kill || 0) + 1;
       if (audio.kill) audio.kill(); else audio.coin();
       if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, HITSTOP_KILL);

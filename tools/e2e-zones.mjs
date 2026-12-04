@@ -186,7 +186,7 @@ async function open(q) {
     while (g.replay && g.replay.t < 1.05) __step(1); __tap('KeyX'); __step(50);
     return { sp0, fast, adv4, back, still, after: g.state };
   });
-  check('J / L change the replay speed (4x forward, rewind) without skipping it', rp4.sp0 === 3 && rp4.fast === 4 && rp4.adv4 >= 30 && rp4.back < 0 && rp4.still && rp4.after === 'results', rp4);
+  check('replays start at 1x (Justin, Dec 4); J / L change the speed (4x forward, rewind) without skipping it', rp4.sp0 === 2 && rp4.fast === 4 && rp4.adv4 >= 30 && rp4.back < 0 && rp4.still && rp4.after === 'results', rp4);
   const r2 = await ev(() => {
     const g = __game;
     __tap('Space'); __step(2);
