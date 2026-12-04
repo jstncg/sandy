@@ -15,33 +15,77 @@ export function shade(c, k) { return [c[0] * k, c[1] * k, c[2] * k]; }
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
 export const bayer = (x, y) => BAYER[(y & 3) * 4 + (x & 3)];
 
-export function createLayer(w, h) {
-  const albedo = new Uint8ClampedArray(w * h * 4);
-  const aux = new Uint8ClampedArray(w * h * 4);
-  const L = { w, h, albedo, auxBuf: aux };
+// Layers are sized in WORLD px (w, h). With an art scale s > 1 the buffers hold s x s art px per world px:
+// px/set/aux/getA keep taking world px (a world px fills its s x s block, so old art looks the same), and the hp/hset/
+// haux/hgetA family takes ART px for detail finer than a world px. bw/bh are the buffer size in art px.
+export function createLayer(w, h, s = 1) {
+  const bw = w * s, bh = h * s;
+  const albedo = new Uint8ClampedArray(bw * bh * 4);
+  const aux = new Uint8ClampedArray(bw * bh * 4);
+  const L = { w, h, s, bw, bh, albedo, auxBuf: aux };
 
-  L.px = (x, y, c, a = 255) => {
-    x |= 0; y |= 0;
-    if (x < 0 || y < 0 || x >= w || y >= h) return;
-    const i = (y * w + x) * 4;
+  const put = (i, c, a) => {
     if (a >= 255) { albedo[i] = c[0]; albedo[i + 1] = c[1]; albedo[i + 2] = c[2]; albedo[i + 3] = 255; return; }
     const t = a / 255, inv = 1 - t;
     albedo[i] = albedo[i] * inv + c[0] * t; albedo[i + 1] = albedo[i + 1] * inv + c[1] * t;
     albedo[i + 2] = albedo[i + 2] * inv + c[2] * t; albedo[i + 3] = Math.max(albedo[i + 3], a);
   };
-  // Exact write (used to mark emissive pixels on unlit layers with alpha 250).
-  L.set = (x, y, c, a = 255) => {
-    x |= 0; y |= 0;
-    if (x < 0 || y < 0 || x >= w || y >= h) return;
-    const i = (y * w + x) * 4;
+  // art-px writes
+  L.hp = (X, Y, c, a = 255) => {
+    X = Math.floor(X); Y = Math.floor(Y);
+    if (X < 0 || Y < 0 || X >= bw || Y >= bh || a <= 0) return;
+    put((Y * bw + X) * 4, c, a);
+  };
+  L.hset = (X, Y, c, a = 255) => {
+    X = Math.floor(X); Y = Math.floor(Y);
+    if (X < 0 || Y < 0 || X >= bw || Y >= bh) return;
+    const i = (Y * bw + X) * 4;
     albedo[i] = c[0]; albedo[i + 1] = c[1]; albedo[i + 2] = c[2]; albedo[i + 3] = a;
   };
-  L.aux = (x, y, ch, v) => {
-    x |= 0; y |= 0;
-    if (x < 0 || y < 0 || x >= w || y >= h) return;
-    aux[(y * w + x) * 4 + ch] = v;
+  L.haux = (X, Y, ch, v) => {
+    X = Math.floor(X); Y = Math.floor(Y);
+    if (X < 0 || Y < 0 || X >= bw || Y >= bh) return;
+    aux[(Y * bw + X) * 4 + ch] = v;
   };
-  L.getA = (x, y) => (x < 0 || y < 0 || x >= w || y >= h) ? 0 : albedo[((y | 0) * w + (x | 0)) * 4 + 3];
+  L.hgetA = (X, Y) => (X < 0 || Y < 0 || X >= bw || Y >= bh) ? 0 : albedo[((Y | 0) * bw + (X | 0)) * 4 + 3];
+
+  if (s === 1) {
+    L.px = (x, y, c, a = 255) => {
+      x |= 0; y |= 0;
+      if (x < 0 || y < 0 || x >= w || y >= h) return;
+      put((y * w + x) * 4, c, a);
+    };
+    // Exact write (used to mark emissive pixels on unlit layers with alpha 250).
+    L.set = (x, y, c, a = 255) => {
+      x |= 0; y |= 0;
+      if (x < 0 || y < 0 || x >= w || y >= h) return;
+      const i = (y * w + x) * 4;
+      albedo[i] = c[0]; albedo[i + 1] = c[1]; albedo[i + 2] = c[2]; albedo[i + 3] = a;
+    };
+    L.aux = (x, y, ch, v) => {
+      x |= 0; y |= 0;
+      if (x < 0 || y < 0 || x >= w || y >= h) return;
+      aux[(y * w + x) * 4 + ch] = v;
+    };
+    L.getA = (x, y) => (x < 0 || y < 0 || x >= w || y >= h) ? 0 : albedo[((y | 0) * w + (x | 0)) * 4 + 3];
+  } else {
+    L.px = (x, y, c, a = 255) => {
+      x |= 0; y |= 0;
+      if (x < 0 || y < 0 || x >= w || y >= h || a <= 0) return;
+      for (let j = 0; j < s; j++) { let i = ((y * s + j) * bw + x * s) * 4; for (let k = 0; k < s; k++, i += 4) put(i, c, a); }
+    };
+    L.set = (x, y, c, a = 255) => {
+      x |= 0; y |= 0;
+      if (x < 0 || y < 0 || x >= w || y >= h) return;
+      for (let j = 0; j < s; j++) { let i = ((y * s + j) * bw + x * s) * 4; for (let k = 0; k < s; k++, i += 4) { albedo[i] = c[0]; albedo[i + 1] = c[1]; albedo[i + 2] = c[2]; albedo[i + 3] = a; } }
+    };
+    L.aux = (x, y, ch, v) => {
+      x |= 0; y |= 0;
+      if (x < 0 || y < 0 || x >= w || y >= h) return;
+      for (let j = 0; j < s; j++) { let i = ((y * s + j) * bw + x * s) * 4 + ch; for (let k = 0; k < s; k++, i += 4) aux[i] = v; }
+    };
+    L.getA = (x, y) => (x < 0 || y < 0 || x >= w || y >= h) ? 0 : albedo[((y | 0) * s * bw + (x | 0) * s) * 4 + 3];
+  }
 
   L.rect = (x, y, rw, rh, c, a = 255) => {
     for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) L.px(x + i, y + j, c, a);

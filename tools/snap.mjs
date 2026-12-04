@@ -6,7 +6,7 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const server = http.createServer((req, res) => { const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(p)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(p).pipe(res); }).listen(0);
 const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const [out, q, fr] = process.argv.slice(2);
-const page = await b.newPage({ viewport: { width: 960, height: 540 } });
+const page = await b.newPage({ viewport: { width: +(process.env.VW || 960), height: +(process.env.VH || 540) } });
 page.on('pageerror', (e) => console.log('PAGEERR', e.message));
 await page.goto(`http://localhost:${server.address().port}/?${q}&test`);
 await page.waitForFunction(() => window.__step && window.__game && window.__game.room, null, { timeout: 30000 });

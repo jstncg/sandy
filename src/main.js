@@ -1,5 +1,5 @@
 // Sandy (was Small Change): boot, game state, camera, particles, HUD.
-import { W, H, startLoop, createInput, clamp, lerp, rng } from './engine/core.js';
+import { W, H, ART, startLoop, createInput, clamp, lerp, rng } from './engine/core.js';
 import { createRenderer, MAX_LIGHTS } from './engine/renderer.js';
 import { createLayer, drawText, textWidth, hex } from './engine/painter.js';
 import { ROOMS } from './game/rooms/index.js';
@@ -28,7 +28,7 @@ const params = new URLSearchParams(location.search);
 const renderer = createRenderer(canvas);
 const input = createInput(canvas);
 const audio = createAudio();
-const dyn = createLayer(W, H), hud = createLayer(W, H);
+const dyn = createLayer(W, H, ART), hud = createLayer(W, H);
 // dyn, but every pixel also marks keep-hue (aux G) so the time-slow green grade leaves it in its own colours
 const dynKeep = Object.create(dyn);
 dynKeep.px = (x, y, c, a = 255) => { dyn.px(x, y, c, a); if (a > 120) dyn.aux(x, y, 1, 150); };

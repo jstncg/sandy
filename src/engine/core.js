@@ -3,6 +3,11 @@
 export const W = 480; // internal resolution
 export const H = 270;
 export const TILE = 8;
+// Art scale: art px per world px. The world, physics, levels and hitboxes stay in world px (W x H view); the renderer
+// and every hi-res layer draw ART x ART art px per world px (480x270 world view = 1440x810 art px at ART 3).
+// ?art=1 renders like the old 480x270 build (A/B shots).
+const artParam = typeof location !== 'undefined' ? +new URLSearchParams(location.search).get('art') : 0;
+export const ART = artParam >= 1 && artParam <= 4 ? Math.round(artParam) : 3;
 
 export function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 export function lerp(a, b, t) { return a + (b - a) * t; }
@@ -62,9 +67,11 @@ export function createInput(canvas) {
   addEventListener('keyup', (e) => { held.delete(map(e)); released.add(map(e)); });
   addEventListener('blur', () => held.clear());
   const toInternal = (e) => {
+    // the view is fitted into the canvas (aspect kept, centred), so map through the same fit
     const r = canvas.getBoundingClientRect();
-    mouse.x = (e.clientX - r.left) / r.width * W;
-    mouse.y = (e.clientY - r.top) / r.height * H;
+    const k = Math.min(r.width / W, r.height / H), ox = (r.width - W * k) / 2, oy = (r.height - H * k) / 2;
+    mouse.x = (e.clientX - r.left - ox) / k;
+    mouse.y = (e.clientY - r.top - oy) / k;
     mouse.seen = true;
   };
   canvas.addEventListener('mouseleave', () => { mouse.seen = false; });

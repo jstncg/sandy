@@ -10,7 +10,9 @@
 //              plus wide, smooth halos, sampled at sub-pixel positions in the final pass.
 //   4. final:  screen shake, tonemap, grade, Sandevistan green grade (frame.slow), vignette, ordered dither +
 //              palette quantize, HUD (never shaken or graded), integer upscale.
-import { W, H } from './core.js';
+import { W, H, ART } from './core.js';
+
+const RW = W * ART, RH = H * ART; // render size in art px
 
 export const MAX_LIGHTS = 24;
 
@@ -24,6 +26,7 @@ in vec2 vUv; out vec4 o;
 uniform sampler2D uFar, uMid, uPlay, uPlayX, uFront, uFrontX, uDyn, uDynX;
 uniform vec2 uCam, uRoom, uFarSize, uMidSize, uScreen;
 uniform float uFarP, uMidP, uTime, uIndoor, uRain, uSlow;
+uniform float uS, uPlayS, uFrontS, uFarS, uMidS; // art px per world px: the frame, then each layer's own scale
 uniform sampler2D uBgFar, uBgMid;
 uniform vec3 uAmbient, uSkyTint;
 uniform int uNumLights;
@@ -39,7 +42,7 @@ float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
 
 float occ(vec2 wp){
   if (wp.x < 0. || wp.y < 0. || wp.x >= uRoom.x || wp.y >= uRoom.y) return 0.;
-  return texelFetch(uPlayX, ivec2(wp), 0).a;
+  return texelFetch(uPlayX, ivec2(floor(wp * uPlayS)), 0).a;
 }
 
 float coneMask(int i, vec2 d, float soft){
@@ -81,15 +84,15 @@ float shadow(int i, vec2 wp){
   return s;
 }
 
-vec4 tex(sampler2D t, vec2 px, vec2 size){
-  ivec2 ip = ivec2(floor(px));
-  if (ip.x < 0 || ip.y < 0 || float(ip.x) >= size.x || float(ip.y) >= size.y) return vec4(0.);
-  return texelFetch(t, ip, 0);
+// px and size in world px; ls = the layer's art scale
+vec4 tex(sampler2D t, vec2 px, vec2 size, float ls){
+  if (px.x < 0. || px.y < 0. || px.x >= size.x || px.y >= size.y) return vec4(0.);
+  return texelFetch(t, ivec2(floor(px * ls)), 0);
 }
 
 void main(){
-  vec2 s = vec2(gl_FragCoord.x, uScreen.y - gl_FragCoord.y); // screen px, top-left origin
-  s = floor(s) + 0.5;
+  vec2 sa = floor(vec2(gl_FragCoord.x, uScreen.y - gl_FragCoord.y)) + 0.5; // art px on screen, top-left origin
+  vec2 s = sa / uS;                                                         // the same point in world px
   vec2 wp = uCam + s;
 
   // Light reaching this point in open air (for haze and rain).
@@ -106,12 +109,12 @@ void main(){
   col = col * (1. - mb.a) + mb.rgb;
 
   // Near group: play layer, dynamic actors, front layer. Fully lit with shadows.
-  vec4 play = tex(uPlay, wp, uRoom);
-  vec4 playX = tex(uPlayX, wp, uRoom);
-  vec4 dyn = texelFetch(uDyn, ivec2(s), 0);
-  vec4 dynX = texelFetch(uDynX, ivec2(s), 0);
-  vec4 front = tex(uFront, wp, uRoom);
-  vec4 frontX = tex(uFrontX, wp, uRoom);
+  vec4 play = tex(uPlay, wp, uRoom, uPlayS);
+  vec4 playX = tex(uPlayX, wp, uRoom, uPlayS);
+  vec4 dyn = texelFetch(uDyn, ivec2(sa), 0);
+  vec4 dynX = texelFetch(uDynX, ivec2(sa), 0);
+  vec4 front = tex(uFront, wp, uRoom, uFrontS);
+  vec4 frontX = tex(uFrontX, wp, uRoom, uFrontS);
 
   vec3 alb = play.rgb; float a = play.a; float emis = playX.r; bool isActor = false;
   // keepHue (scene alpha): how much this pixel keeps its own colour under the Sandevistan grade. Emissive actors
@@ -135,7 +138,7 @@ void main(){
       if (isActor) {
         // Rim: actor edge facing the light catches it.
         vec2 dir = normalize(uLPos[i] - wp);
-        vec2 q = s + dir * 1.5;
+        vec2 q = sa + dir * 1.5 * uS;
         float edge = 1. - texelFetch(uDyn, ivec2(q), 0).a;
         rim += uLCol[i] * edge * clamp(at * 3.5, 0., 1.) * 0.9;
       }
@@ -178,19 +181,19 @@ void main(){
 const BG_FS = SCENE_FS.split('void main(){')[0] + `
 uniform float uWhich;
 void main(){
-  vec2 s = vec2(gl_FragCoord.x, uScreen.y - gl_FragCoord.y);
-  s = floor(s) + 0.5;
+  vec2 sa = floor(vec2(gl_FragCoord.x, uScreen.y - gl_FragCoord.y)) + 0.5;
+  vec2 s = sa / uS;
   vec2 wp = uCam + s;
   if (uWhich < 0.5) {
     // Far layer: sky and distant towers. Emissive windows only, plus faint sky tint.
-    vec4 far = tex(uFar, uCam * uFarP + s, uFarSize);
+    vec4 far = tex(uFar, floor(uCam * uFarP) + s, uFarSize, uFarS);
     bool femit = far.a > 0.975 && far.a < 0.985;
     // emissive windows are boosted so they survive the blur as soft bokeh blobs (and feed the bloom)
     o = vec4(mix(uSkyTint, femit ? far.rgb * 1.1 : far.rgb * 0.1, femit ? 1. : far.a), 1.);
     return;
   }
   // Mid layer: unshadowed, softer lights; alpha 250/255 marks an emissive pixel (lit windows)
-  vec4 mid = tex(uMid, uCam * uMidP + s, uMidSize);
+  vec4 mid = tex(uMid, floor(uCam * uMidP) + s, uMidSize, uMidS);
   if (mid.a <= 0.) { o = vec4(0.); return; }
   bool memit = mid.a > 0.975 && mid.a < 0.985;
   vec3 L = uAmbient * 0.8;
@@ -208,8 +211,10 @@ uniform sampler2D uSrc; uniform vec2 uDir; uniform float uSigma;
 void main(){
   ivec2 p = ivec2(gl_FragCoord.xy), sz = textureSize(uSrc, 0) - 1;
   float sg = max(uSigma, 0.01);
+  int rr = min(30, int(ceil(sg * 3.)));
   vec4 acc = vec4(0.); float ws = 0.;
-  for (int i = -9; i <= 9; i++) {
+  for (int i = -30; i <= 30; i++) {
+    if (i < -rr || i > rr) continue;
     float w = exp(-float(i * i) / (2. * sg * sg));
     acc += texelFetch(uSrc, clamp(p + ivec2(uDir) * i, ivec2(0), sz), 0) * w; ws += w;
   }
@@ -240,26 +245,26 @@ precision highp float;
 in vec2 vUv; out vec4 o;
 uniform sampler2D uScene, uPlayX, uDyn;
 uniform vec2 uCam, uRoom, uScreen;
-uniform float uTime;
+uniform float uTime, uS, uPlayS;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
 void main(){
   ivec2 ip = ivec2(gl_FragCoord.xy);
   vec4 c0 = texelFetch(uScene, ip, 0);
   vec3 c = c0.rgb;
-  vec2 s = vec2(gl_FragCoord.x, uScreen.y - gl_FragCoord.y);
-  s = floor(s) + 0.5;
-  vec2 wp = uCam + s;
-  ivec2 wi = ivec2(floor(wp));
+  vec2 sa = floor(vec2(gl_FragCoord.x, uScreen.y - gl_FragCoord.y)) + 0.5; // art px
+  vec2 wp = uCam + sa / uS;
+  ivec2 wi = ivec2(floor(wp * uPlayS));
   if (wp.x >= 0. && wp.y >= 0. && wp.x < uRoom.x && wp.y < uRoom.y) {
     vec4 x = texelFetch(uPlayX, wi, 0);
     float wet = x.g;
     if (wet > 0.01) {
-      float dist = x.b * 255.;
-      float ry = s.y - 2. * dist - 1.;
-      // ripples: horizontal wobble that changes over time per row
-      float row = floor(s.y);
-      float wob = (hash(vec2(row, floor(uTime * 9.))) - 0.5) * 2.0 * min(1., dist / 6. + 0.3);
-      float rx = s.x + wob;
+      float dist = x.b * 255.; // world px from this px down to its wet surface line
+      // mirror about the surface line (world y = floor(wp.y) - dist), in art px
+      float ry = sa.y - 2. * (dist + fract(wp.y)) * uS;
+      // ripples: horizontal wobble that changes over time per art row (finer and livelier at a higher art scale)
+      float row = floor(sa.y);
+      float wob = (hash(vec2(row, floor(uTime * 9.))) - 0.5) * 2.0 * min(1., dist / 6. + 0.3) * uS;
+      float rx = sa.x + wob;
       if (ry >= 0.) {
         // vertical streak: average a few rows above the mirrored point, like rain-roughened water
         vec3 acc = vec3(0.);
@@ -267,7 +272,7 @@ void main(){
         for (int k = -1; k < 6; k++) {
           float fk = float(k);
           float wk = 1. / (1. + abs(fk) * 0.6);
-          vec2 q = vec2(rx, uScreen.y - (ry - fk * (1. + dist * 0.04)));
+          vec2 q = vec2(rx, uScreen.y - (ry - fk * (1. + dist * 0.04) * uS));
           q = clamp(q, vec2(0.), uScreen - 1.);
           acc += texelFetch(uScene, ivec2(q), 0).rgb * wk; wsum += wk;
         }
@@ -301,6 +306,19 @@ void main(){
   o = vec4(c, 1.);
 }`;
 
+// Bloom source: box-average the art-res frame down to the world res (uK x uK art px each), so the bloom pyramid
+// below sees the same sizes at every art scale. Alpha (keepHue) is averaged too.
+const RESOLVE_FS = `#version 300 es
+precision highp float;
+out vec4 o;
+uniform sampler2D uSrc; uniform int uK;
+void main(){
+  ivec2 b = ivec2(gl_FragCoord.xy) * uK;
+  vec4 acc = vec4(0.);
+  for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) { if (i >= uK || j >= uK) continue; acc += texelFetch(uSrc, b + ivec2(i, j), 0); }
+  o = acc / float(uK * uK);
+}`;
+
 // Bloom gaussian: 17-tap kernel via 9 linear fetches (sigma ~ 3 texels at each pyramid level).
 const BLUR_FS = `#version 300 es
 precision highp float;
@@ -319,8 +337,8 @@ precision highp float;
 in vec2 vUv; out vec4 o;
 uniform sampler2D uScene, uHud, uB0, uB1, uB2, uB3, uB4;
 uniform vec2 uScreen, uOut, uShake, uCam, uPulseAt;
-uniform float uMono, uFade, uFlash, uSlow, uTime, uExposure, uPulse, uHitFlash, uRayT;
-uniform vec4 uRay; // x, y, dx, dy (internal screen px)
+uniform float uMono, uFade, uFlash, uSlow, uTime, uExposure, uPulse, uHitFlash, uRayT, uS;
+uniform vec4 uRay; // x, y, dx, dy (art px on screen)
 uniform vec3 uFlashCol;
 float bayer(ivec2 p){
   int i = (p.y & 3) * 4 + (p.x & 3);
@@ -354,14 +372,10 @@ vec3 greenRamp(float l){
   return mix(c, d, (l - 0.75) / 0.25);
 }
 void main(){
-  // Integer upscale: map output pixel to internal pixel; qc is the continuous position for smooth bloom.
-  vec2 op = vec2(gl_FragCoord.x, uOut.y - gl_FragCoord.y);
-  vec2 sc = uOut / uScreen;
-  float k = max(floor(min(sc.x, sc.y)), 1.);
-  vec2 off = floor((uOut - uScreen * k) * 0.5);
-  vec2 qc = (op - off) / k;
+  // Runs at the art resolution into a target; the present pass scales it to the canvas. All screen units here are
+  // art px (uS per world px); shake, rays and the pulse come in art px, world-sized looks are multiplied by uS.
+  vec2 qc = vec2(gl_FragCoord.x, uScreen.y - gl_FragCoord.y);
   vec2 ip = floor(qc);
-  if (ip.x < 0. || ip.y < 0. || ip.x >= uScreen.x || ip.y >= uScreen.y) { o = vec4(0.,0.,0.,1.); return; }
   vec2 uv = (ip + 0.5) / uScreen;
   float rad = length(uv - 0.5);
 
@@ -374,16 +388,16 @@ void main(){
     rn = vec2(-rdir.y, rdir.x);
     rd = dot(sp + 0.5 - uRay.xy, rn);
     // the screen looks sliced: one side of the line slips along it
-    if (rd > 0.) { sp -= rdir * floor(2. * uRayT + 0.5); sq -= rdir * floor(2. * uRayT + 0.5); }
+    if (rd > 0.) { sp -= rdir * floor(2. * uRayT * uS + 0.5); sq -= rdir * floor(2. * uRayT * uS + 0.5); }
   }
   float ring = 0.;
   if (uPulse > 0.) {
     float age = 1. - uPulse;                                   // 0 -> 1 over the pulse
     vec2 dv = sp - uPulseAt; float dl = length(dv);
-    float R = age * 560.;
-    ring = exp(-pow((dl - R) / (5. + age * 14.), 2.)) * uPulse;
+    float R = age * 560. * uS;
+    ring = exp(-pow((dl - R) / ((5. + age * 14.) * uS), 2.)) * uPulse;
     vec2 push = dl > 0.5 ? dv / dl : vec2(0.);
-    sp += push * ring * 4.; sq += push * ring * 4.;
+    sp += push * ring * 4. * uS; sq += push * ring * 4. * uS;
   }
 
   vec4 raw = rawAt(sp);
@@ -401,20 +415,20 @@ void main(){
     vec3 g = greenRamp(l);
     vec3 hue = clamp(c + (c - vec3(l)) * 1.6, 0., 1.) * 1.05 + g * 0.15;
     c = mix(c, mix(g, hue, keep * 0.85), uSlow * 0.9);
-    float na = max(max(rawAt(sp + vec2(1., 0.)).a, rawAt(sp - vec2(1., 0.)).a), max(rawAt(sp + vec2(0., 1.)).a, rawAt(sp - vec2(0., 1.)).a));
+    float na = max(max(rawAt(sp + vec2(uS, 0.)).a, rawAt(sp - vec2(uS, 0.)).a), max(rawAt(sp + vec2(0., uS)).a, rawAt(sp - vec2(0., uS)).a));
     float edge = smoothstep(0.45, 0.58, na) * (1. - actor);
     c = mix(c, vec3(0.01, 0.035, 0.02), edge * uSlow * 0.85);
     // chromatic split: 1 px in the middle, 2 px toward the screen edges (and during the pulse).
     // Magenta fringe from the right-hand neighbour, green from the left.
-    float spl = 1. + floor(smoothstep(0.25, 0.5, rad) + ring * 1.5 + 0.5);
+    float spl = (1. + floor(smoothstep(0.25, 0.5, rad) + ring * 1.5 + 0.5)) * uS;
     float lr = luma(tonemap(rawAt(sp + vec2(spl, 0.)).rgb)), ll = luma(tonemap(rawAt(sp - vec2(spl, 0.)).rgb));
     float ek = uSlow * mix(0.45, 1.2, smoothstep(0.15, 0.55, rad));
     c += ek * (vec3(1.0, 0., 0.85) * max(lr - l, 0.) + vec3(0., 1.0, 0.3) * max(ll - l, 0.));
     // faint scanlines, a slow bright sweep line, a thin world-aligned grid
-    c *= 1. - uSlow * 0.12 * mod(ip.y, 2.);
-    float sweep = 1. - smoothstep(0., 3., abs(ip.y - mod(uTime * 70., uScreen.y + 40.) + 20.));
+    c *= 1. - uSlow * 0.12 * mod(floor(ip.y / uS), 2.);
+    float sweep = 1. - smoothstep(0., 3. * uS, abs(ip.y - mod(uTime * 70. * uS, uScreen.y + 40. * uS) + 20. * uS));
     c += uSlow * sweep * vec3(0.02, 0.08, 0.03);
-    vec2 gp = mod(ip + uCam - uShake, 24.);
+    vec2 gp = mod((ip - uShake) / uS + uCam, 24.);
     c += uSlow * ((gp.x < 1. || gp.y < 1.) ? 1. : 0.) * vec3(0.01, 0.05, 0.02);
   }
   // ??? finale freeze (frame.mono): the world and Kit drop to hard black and white; only pixels with the enemy keep
@@ -432,7 +446,7 @@ void main(){
   c = mix(c, (1. - c) * vec3(0.7, 0.8, 0.92) + 0.04, uHitFlash);
   // kill line: thin white-blue cut across the whole screen, fading with uRayT
   if (uRayT > 0.) {
-    float d = abs(rd);
+    float d = abs(rd) / uS;
     float core = 1. - smoothstep(0.35 + uRayT * 0.5, 0.85 + uRayT * 0.5, d);
     float glow = exp(-d / (1.5 + 3. * uRayT)) * 0.45;
     c = mix(c, vec3(0.9, 0.97, 1.0), clamp(core * uRayT, 0., 1.));
@@ -443,9 +457,26 @@ void main(){
   // ordered dither then quantize to 6 bits per channel
   float lv = 48.;
   c = floor(c * lv + bayer(ivec2(ip))) / lv;
-  vec4 hud = texelFetch(uHud, ivec2(ip), 0);
+  vec4 hud = texelFetch(uHud, ivec2(floor(ip / uS)), 0);
   c = mix(c, hud.rgb, hud.a);
   o = vec4(c, 1.);
+}`;
+
+// Pass 5: present. Scales the art-res frame to the canvas, aspect kept and centred, at any (non-integer) scale with
+// sharp bilinear: each art px stays a crisp square, only its edges are blended over one canvas px.
+const PRESENT_FS = `#version 300 es
+precision highp float;
+out vec4 o;
+uniform sampler2D uSrc; uniform vec2 uScreen, uOut;
+void main(){
+  vec2 op = vec2(gl_FragCoord.x, uOut.y - gl_FragCoord.y);
+  float k = min(uOut.x / uScreen.x, uOut.y / uScreen.y);
+  vec2 off = (uOut - uScreen * k) * 0.5;
+  vec2 t = (op - off) / k;
+  if (t.x < 0. || t.y < 0. || t.x >= uScreen.x || t.y >= uScreen.y) { o = vec4(0., 0., 0., 1.); return; }
+  vec2 f = fract(t) - 0.5;
+  vec2 q = floor(t) + 0.5 + clamp(f * k, -0.5, 0.5);
+  o = vec4(texture(uSrc, vec2(q.x / uScreen.x, 1. - q.y / uScreen.y)).rgb, 1.);
 }`;
 
 function compile(gl, type, src) {
@@ -486,6 +517,7 @@ export function createRenderer(canvas) {
   const P = {
     scene: program(gl, SCENE_FS), bg: program(gl, BG_FS), gauss: program(gl, GAUSS_FS), ghost: program(gl, GHOST_FS),
     reflect: program(gl, REFLECT_FS), down: program(gl, DOWN_FS), blur: program(gl, BLUR_FS), final: program(gl, FINAL_FS),
+    present: program(gl, PRESENT_FS), resolve: program(gl, RESOLVE_FS),
   };
 
   function texture(w, h, data, filter = gl.NEAREST) {
@@ -515,31 +547,33 @@ export function createRenderer(canvas) {
     return { t, fb, w, h };
   }
 
-  const sceneT = target(W, H), reflT = target(W, H, true);
-  const farA = target(W, H), farB = target(W, H), midA = target(W, H), midB = target(W, H);
-  const ghostT = [target(W, H, true), target(W, H, true)];
+  const sceneT = target(RW, RH), reflT = target(RW, RH, true);
+  const farA = target(RW, RH), farB = target(RW, RH), midA = target(RW, RH), midB = target(RW, RH);
+  const ghostT = [target(RW, RH, true), target(RW, RH, true)];
+  const resT = target(W, H, true), finalT = target(RW, RH, true);
   let ghostI = 0, prevCam = null, slowPrev = 0, pulseStart = -10;
   // bloom pyramid: level i is W/2^(i+1); each has a ping-pong pair
   const BL = [];
   for (let i = 0, w = W >> 1, h = H >> 1; i < 5; i++, w = Math.max(1, w >> 1), h = Math.max(1, h >> 1)) BL.push([target(w, h, true), target(w, h, true)]);
   // tuning: exposure, bloom threshold/knee, background blur (sigma in internal px), ghost and pulse
   const LOOK = { exposure: 1.55, ambient: 0.8, thr: 0.62, knee: 0.4, emit: 0.7, bloom: 1, farBlur: 2.6, midBlur: 1.1, ghost: 0.12, pulseLen: 0.45 };
-  const dynT = texture(W, H, null), dynXT = texture(W, H, null), hudT = texture(W, H, null);
+  const dynT = texture(RW, RH, null), dynXT = texture(RW, RH, null), hudT = texture(W, H, null);
 
   let room = null;
+  const bw = (L) => L.bw || L.w, bh = (L) => L.bh || L.h, ls = (L) => L.s || 1;
   function setRoom(r) {
     // r: { far, mid, play, front } layers (painter layers) + parallax factors
     for (const k of ['farT', 'midT', 'playT', 'playXT', 'frontT', 'frontXT']) if (room && room[k]) gl.deleteTexture(room[k]);
     room = {
       ...r,
-      farT: texture(r.far.w, r.far.h, r.far.albedo), midT: texture(r.mid.w, r.mid.h, r.mid.albedo),
-      playT: texture(r.play.w, r.play.h, r.play.albedo), playXT: texture(r.play.w, r.play.h, r.play.auxBuf),
-      frontT: texture(r.front.w, r.front.h, r.front.albedo), frontXT: texture(r.front.w, r.front.h, r.front.auxBuf),
+      farT: texture(bw(r.far), bh(r.far), r.far.albedo), midT: texture(bw(r.mid), bh(r.mid), r.mid.albedo),
+      playT: texture(bw(r.play), bh(r.play), r.play.albedo), playXT: texture(bw(r.play), bh(r.play), r.play.auxBuf),
+      frontT: texture(bw(r.front), bh(r.front), r.front.albedo), frontXT: texture(bw(r.front), bh(r.front), r.front.auxBuf),
     };
   }
   function updateLayerTexture(t, layer, which = 'albedo') {
     gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, layer.w, layer.h, gl.RGBA, gl.UNSIGNED_BYTE, layer[which]);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, bw(layer), bh(layer), gl.RGBA, gl.UNSIGNED_BYTE, layer[which]);
   }
 
   function bindTex(prog, name, unit, t) {
@@ -586,7 +620,10 @@ export function createRenderer(canvas) {
       gl.uniform2f(pr.loc.uRoom, room.play.w, room.play.h);
       gl.uniform2f(pr.loc.uFarSize, room.far.w, room.far.h);
       gl.uniform2f(pr.loc.uMidSize, room.mid.w, room.mid.h);
-      gl.uniform2f(pr.loc.uScreen, W, H);
+      gl.uniform2f(pr.loc.uScreen, RW, RH);
+      gl.uniform1f(pr.loc.uS, ART);
+      gl.uniform1f(pr.loc.uPlayS, ls(room.play)); gl.uniform1f(pr.loc.uFrontS, ls(room.front));
+      gl.uniform1f(pr.loc.uFarS, ls(room.far)); gl.uniform1f(pr.loc.uMidS, ls(room.mid));
       gl.uniform1f(pr.loc.uFarP, room.farP); gl.uniform1f(pr.loc.uMidP, room.midP);
       gl.uniform3fv(pr.loc.uAmbient, amb);
       gl.uniform3fv(pr.loc.uSkyTint, room.sky);
@@ -595,7 +632,7 @@ export function createRenderer(canvas) {
       gl.uniform2fv(pr.loc.uLDir, LD); gl.uniform1fv(pr.loc.uLCone, LK); gl.uniform1fv(pr.loc.uLHaze, LH);
       gl.uniform1fv(pr.loc.uLShadow, LS);
     };
-    gl.viewport(0, 0, W, H);
+    gl.viewport(0, 0, RW, RH);
 
     // 0. background layers, lit, then gaussian blurred (depth of field)
     let pr = P.bg;
@@ -606,7 +643,7 @@ export function createRenderer(canvas) {
     gl.uniform1f(pr.loc.uWhich, 1); gl.bindFramebuffer(gl.FRAMEBUFFER, midA.fb); draw();
     pr = P.gauss; gl.useProgram(pr.p);
     for (const [a, b, sg] of [[farA, farB, room.farBlur ?? LOOK.farBlur], [midA, midB, room.midBlur ?? LOOK.midBlur]]) {
-      gl.uniform1f(pr.loc.uSigma, sg);
+      gl.uniform1f(pr.loc.uSigma, sg * ART);
       gl.bindFramebuffer(gl.FRAMEBUFFER, b.fb); bindTex(pr, 'uSrc', 0, a.t); gl.uniform2f(pr.loc.uDir, 1, 0); draw();
       gl.bindFramebuffer(gl.FRAMEBUFFER, a.fb); bindTex(pr, 'uSrc', 0, b.t); gl.uniform2f(pr.loc.uDir, 0, 1); draw();
     }
@@ -632,7 +669,8 @@ export function createRenderer(canvas) {
     bindTex(pr, 'uScene', 0, sceneT.t); bindTex(pr, 'uPlayX', 1, room.playXT);
     gl.uniform2f(pr.loc.uCam, camX, camY);
     gl.uniform2f(pr.loc.uRoom, room.play.w, room.play.h);
-    gl.uniform2f(pr.loc.uScreen, W, H);
+    gl.uniform2f(pr.loc.uScreen, RW, RH);
+    gl.uniform1f(pr.loc.uS, ART); gl.uniform1f(pr.loc.uPlayS, ls(room.play));
     gl.uniform1f(pr.loc.uTime, worldTime);
     draw();
 
@@ -642,14 +680,18 @@ export function createRenderer(canvas) {
     pr = P.ghost; gl.useProgram(pr.p);
     gl.bindFramebuffer(gl.FRAMEBUFFER, gCur.fb);
     bindTex(pr, 'uCur', 0, reflT.t); bindTex(pr, 'uPrev', 1, gPrev.t);
-    gl.uniform2f(pr.loc.uDelta, prevCam ? camX - prevCam.x : 0, prevCam ? camY - prevCam.y : 0);
+    gl.uniform2f(pr.loc.uDelta, prevCam ? (camX - prevCam.x) * ART : 0, prevCam ? (camY - prevCam.y) * ART : 0);
     gl.uniform1f(pr.loc.uGhost, prevCam && slow > 0.05 ? LOOK.ghost * slow : 0);
     draw();
     prevCam = { x: camX, y: camY };
 
     // 3. bloom pyramid: each level is downsampled from the blurred level above, then blurred itself, so the
     // gaussians compound: level 0 is a tight core, level 4 a wide, very soft halo.
-    let src = gCur, sw = W, shh = H;
+    // 3a. resolve the art-res frame to world res; the pyramid starts from it exactly as at art scale 1
+    gl.viewport(0, 0, W, H);
+    pr = P.resolve; gl.useProgram(pr.p);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, resT.fb); bindTex(pr, 'uSrc', 0, gCur.t); gl.uniform1i(pr.loc.uK, ART); draw();
+    let src = resT, sw = W, shh = H;
     for (let i = 0; i < BL.length; i++) {
       const [a, b] = BL[i];
       gl.viewport(0, 0, a.w, a.h);
@@ -670,18 +712,18 @@ export function createRenderer(canvas) {
     slowPrev = slow;
     const pulse = Math.max(0, 1 - (t - pulseStart) / LOOK.pulseLen);
 
-    // 4. final
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, canvas.width, canvas.height);
+    // 4. final, at art res
+    gl.bindFramebuffer(gl.FRAMEBUFFER, finalT.fb);
+    gl.viewport(0, 0, RW, RH);
     pr = P.final; gl.useProgram(pr.p);
     bindTex(pr, 'uScene', 0, gCur.t); bindTex(pr, 'uHud', 1, hudT);
     BL.forEach(([a], i) => bindTex(pr, 'uB' + i, 2 + i, a.t));
-    gl.uniform2f(pr.loc.uScreen, W, H);
-    gl.uniform2f(pr.loc.uOut, canvas.width, canvas.height);
+    gl.uniform2f(pr.loc.uScreen, RW, RH);
+    gl.uniform1f(pr.loc.uS, ART);
     gl.uniform1f(pr.loc.uFade, frame.fade ?? 1);
     gl.uniform1f(pr.loc.uFlash, frame.flash ?? 0);
     gl.uniform3fv(pr.loc.uFlashCol, frame.flashCol || [0.5, 0.05, 0.1]);
-    gl.uniform2f(pr.loc.uShake, shx, shy);
+    gl.uniform2f(pr.loc.uShake, shx * ART, shy * ART);
     gl.uniform2f(pr.loc.uCam, camX, camY);
     gl.uniform1f(pr.loc.uSlow, slow);
     gl.uniform1f(pr.loc.uMono, Math.max(0, Math.min(1, frame.mono || 0)));
@@ -689,11 +731,20 @@ export function createRenderer(canvas) {
     gl.uniform1f(pr.loc.uExposure, LOOK.exposure);
     gl.uniform1f(pr.loc.uPulse, slow > 0.03 ? pulse : 0);
     const pa = frame.slowAt;
-    gl.uniform2f(pr.loc.uPulseAt, pa ? pa.x : W / 2, pa ? pa.y : H / 2);
+    gl.uniform2f(pr.loc.uPulseAt, (pa ? pa.x : W / 2) * ART, (pa ? pa.y : H / 2) * ART);
     gl.uniform1f(pr.loc.uHitFlash, Math.max(0, Math.min(1, frame.hitFlash || 0)));
     const ray = frame.hitRay;
     gl.uniform1f(pr.loc.uRayT, ray ? Math.max(0, Math.min(1, ray.t ?? 1)) : 0);
-    gl.uniform4f(pr.loc.uRay, ray ? ray.x : 0, ray ? ray.y : 0, ray ? ray.dx || 1 : 1, ray ? ray.dy || 0 : 0);
+    gl.uniform4f(pr.loc.uRay, ray ? ray.x * ART : 0, ray ? ray.y * ART : 0, ray ? ray.dx || 1 : 1, ray ? ray.dy || 0 : 0);
+    draw();
+
+    // 5. present: fit the art-res frame to the canvas
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    pr = P.present; gl.useProgram(pr.p);
+    bindTex(pr, 'uSrc', 0, finalT.t);
+    gl.uniform2f(pr.loc.uScreen, RW, RH);
+    gl.uniform2f(pr.loc.uOut, canvas.width, canvas.height);
     draw();
   }
 
