@@ -27,3 +27,7 @@ The full history is in git (`git log`, and this file's own history: `git log -p 
 - Stages 3, 4 and the sewer render brighter (`LIFT` in `src/game/rooms/index.js`; look only, enemy sight unchanged).
 - Lights and the background blur run at world res and filter up (art px ran 24 lights x 28 shadow steps).
 - Rule: on a layer made with ART, use the accessors (get/getAux/auxMax/remap/fill), never index albedo/auxBuf by world px.
+
+Dec 4, 17:55 UTC: one deploy candidate = gameplay batch + level redesign (blind backs yes, crossfire no, Justin's card) +
+3x art (Air M4 real GPU: max frame 33 ms, 0 over 50 ms). tools/test.mjs no longer passes suites a path (e2e-ai had
+been checking nothing under the runner); retired room-mode suites e2e-k/m/s/t left out of --all.
