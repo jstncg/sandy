@@ -81,9 +81,12 @@ export function createInput(canvas) {
   });
   addEventListener('keyup', (e) => { held.delete(map(e)); released.add(map(e)); });
   addEventListener('blur', () => held.clear());
+  // the canvas box, read once per resize instead of on every mouse event (a 1000 Hz mouse sent ~16 a frame)
+  let rect = null;
+  addEventListener('resize', () => { rect = null; });
   const toInternal = (e) => {
     // the view is fitted into the canvas (aspect kept, centred), so map through the same fit
-    const r = canvas.getBoundingClientRect();
+    const r = rect || (rect = canvas.getBoundingClientRect());
     const k = Math.min(r.width / W, r.height / H), ox = (r.width - W * k) / 2, oy = (r.height - H * k) / 2;
     mouse.x = (e.clientX - r.left - ox) / k;
     mouse.y = (e.clientY - r.top - oy) / k;

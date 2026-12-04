@@ -195,6 +195,7 @@ function startFloor(n, zoneId) {
   game.floor = { n, def: f, t: 0, deaths: 0, kills0: game.kills, replays: [], score: 0, zoneScore0: 0, bestCombo: 0 };
   game.results = null; game.ended = false; game.msgT = 0;
   enterZone(zoneId ? zoneIndex(f, zoneId) : 0, true);
+  if (audio.prefetchMusic) { if (n >= RONIN_FLOOR - 2) audio.prefetchMusic('boss'); if (n >= RONIN_FLOOR - 1) audio.prefetchMusic('ronin'); } // fight music from the floor before its fight
   game.titleCard = { s: f.name, sub: f.sub || '', t: 3.2, fast: true };
   if (game.state !== 'title' && (!params.has('test') || params.has('saves'))) try { localStorage.setItem('small-change-floor', String(n)); } catch (e) { /* storage off */ }
 }
@@ -512,7 +513,7 @@ function recFrame() {
   const r = game.rec;
   if (!r || !game.zone || r.zone !== game.zone.id) return;
   const zid = r.zone;
-  r.frames.push({ p: snap(game.player, 3), en: game.enemies.filter((e) => e.zone === zid).map((e) => snap(e, 2)),
+  r.frames.push({ p: { ...snap(game.player, 3), ghosts: [] }, // the tape never shows afterimages (replayApply drops them), so it doesn't copy up to 260 a frame en: game.enemies.filter((e) => e.zone === zid).map((e) => snap(e, 2)),
     b: game.bullets.map((b) => snap(b, 1)), cam: { x: game.cam.x, y: game.cam.y }, boss: game.boss ? snap(game.boss, 2) : null,
     wt: game.wtime, sv: game.slow.vis, ev: r.ev.length ? r.ev : null, sx: r.sfx.length ? r.sfx : null });
   r.ev = []; r.sfx = [];
@@ -1805,14 +1806,47 @@ function drawMouse(x, y, lit, hit) {
 }
 // Crosshair at the mouse: the slash, the lunge and throws all go this way. Justin, Dec 4: smaller and tighter, plain
 // white, no dot in the middle (a 1 px drop shadow keeps it readable on bright neon).
-function drawCrosshair(p) {
-  const mx = Math.round(input.mouse.x), my = Math.round(input.mouse.y);
-  if (!input.mouse.seen) return;
-  const c = p && p.held ? YEL : [245, 240, 250], sh = [10, 8, 14];
-  const arms = [];
-  for (let k = 2; k <= 4; k++) arms.push([-k, 0], [k, 0], [0, -k], [0, k]);
-  for (const [dx, dy] of arms) hud.px(mx + dx + 1, my + dy + 1, sh, 160);
-  for (const [dx, dy] of arms) hud.px(mx + dx, my + dy, c);
+// It is the system cursor (a CSS cursor image of the same pixel crosshair), not pixels in the frame: the OS moves it on
+// every screen refresh, so it never waits for a game frame. Drawn in the frame it lagged a frame or more behind the
+// hand, and in slow time on a slow machine it stepped at the game's frame rate ("the mouse is laggy in slow mo").
+// ?swcursor draws it in the frame the old way (A/B).
+const SW_CURSOR = params.has('swcursor');
+const CROSS_ARMS = []; for (let k = 2; k <= 4; k++) CROSS_ARMS.push([-k, 0], [k, 0], [0, -k], [0, k]);
+const cursorCache = new Map();
+let cursorKey = '';
+function crosshairCursor(c, k) { // CSS cursor value for the crosshair at k CSS px per world px
+  const key = c.join() + '/' + k + '/' + (window.devicePixelRatio || 1);
+  if (cursorCache.has(key)) return cursorCache.get(key);
+  const img = (d) => { // d device px per world px
+    const cv = document.createElement('canvas'); cv.width = cv.height = 10 * d;
+    const x = cv.getContext('2d'), dot = (dx, dy) => x.fillRect((dx + 4) * d, (dy + 4) * d, d, d);
+    x.fillStyle = 'rgba(10,8,14,0.63)'; for (const [dx, dy] of CROSS_ARMS) dot(dx + 1, dy + 1);
+    x.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; for (const [dx, dy] of CROSS_ARMS) dot(dx, dy);
+    return cv.toDataURL();
+  };
+  const hot = Math.floor(4.5 * k), dpr = Math.min(window.devicePixelRatio || 1, 2), d2 = Math.round(k * dpr);
+  const v = [`url(${img(k)}) ${hot} ${hot}, none`, d2 !== k ? `image-set(url(${img(d2)}) ${d2 / k}x) ${hot} ${hot}, none` : null];
+  cursorCache.set(key, v);
+  return v;
+}
+function drawCrosshair(p, show = true) {
+  const c = p && p.held ? YEL : [245, 240, 250];
+  if (SW_CURSOR) {
+    if (!show || !input.mouse.seen) return;
+    const mx = Math.round(input.mouse.x), my = Math.round(input.mouse.y), sh = [10, 8, 14];
+    for (const [dx, dy] of CROSS_ARMS) hud.px(mx + dx + 1, my + dy + 1, sh, 160);
+    for (const [dx, dy] of CROSS_ARMS) hud.px(mx + dx, my + dy, c);
+    return;
+  }
+  // a world px is this many CSS px; whole px keep the crosshair crisp, and 10 world px stay within 32 CSS px (Chrome
+  // swaps a bigger custom cursor for the arrow near the browser's own UI)
+  const k = clamp(Math.round(Math.min(innerWidth / W, innerHeight / H)), 1, 3);
+  const key = show ? c.join() + '/' + k + '/' + (window.devicePixelRatio || 1) : 'none';
+  if (key === cursorKey) return;
+  cursorKey = key;
+  if (!show) { canvas.style.cursor = 'none'; return; }
+  const [v1, v2] = crosshairCursor(c, k);
+  canvas.style.cursor = v1; if (v2) canvas.style.cursor = v2; // a browser without image-set for cursors keeps v1
 }
 const CONTROLS = [
   [['A', 'D'], 'MOVE  (OR ARROWS)'],
@@ -2018,6 +2052,7 @@ function drawKit(cam) {
 }
 function render() {
   if (!game.room) return;
+  const paint0 = performance.now();
   // rewind glitch: the Sandevistan green grade plus a sideways tear, fading out as control comes back
   const rewindK = game.state === 'rewind' ? clamp(game.rewindT / (game.rewindDur || REWIND), 0, 1) : 0;
   const sk = game.settings.shake ? Math.min(game.shake, SHAKE.CAP) : 0;
@@ -2063,8 +2098,9 @@ function render() {
   if (game.state !== 'title') drawGuide(cam);
   if (game.miss) drawMiss(cam);
   if (game.state === 'end') drawEnd();
-  else if (game.state !== 'replay') drawCrosshair(game.state === 'title' ? null : game.player);
+  drawCrosshair(game.state === 'title' ? null : game.player, game.state !== 'end' && game.state !== 'replay');
   const frozen = !!(game.ronin && game.floor && roninFrozen(game.ronin)); // ??? finale: black and white but him
+  game.paintMs = performance.now() - paint0; // CPU ms spent drawing the frame's layers in JS, before the GPU part (tools/e2e-perf.mjs)
   renderer.render({
     cam, time: game.time, lights: game.lights.length ? game.lights : allLights(), dyn, hud,
     fade: game.state === 'title' ? 1 : game.fade, flash: game.flash, flashCol: game.flashCol || [0.55, 0.6, 0.6],

@@ -603,7 +603,8 @@ function program(gl, fs) {
 }
 
 export function createRenderer(canvas) {
-  const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: true });
+  // no preserveDrawingBuffer: keeping it makes the browser copy the whole backbuffer every frame instead of swapping (nothing reads the canvas back; screenshots read the composited page)
+  const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
   if (!gl) throw new Error('WebGL2 is not available in this browser.');
   const floatOK = !!gl.getExtension('EXT_color_buffer_float');
   gl.getExtension('OES_texture_float_linear');
@@ -687,9 +688,17 @@ export function createRenderer(canvas) {
       frontT: texture(bw(r.front), bh(r.front), r.front.albedo), frontXT: texture(bw(r.front), bh(r.front), r.front.auxBuf),
     };
   }
+  // Per-frame layers upload only the rows drawn this frame plus the rows drawn last frame (now cleared to zero); the
+  // rest of the texture is already zero. Layers without a dirty range upload whole.
   function updateLayerTexture(t, layer, which = 'albedo') {
     gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, bw(layer), bh(layer), gl.RGBA, gl.UNSIGNED_BYTE, layer[which]);
+    const W2 = bw(layer), H2 = bh(layer), cur = layer.dirtyRows ? layer.dirtyRows() : [0, H2 - 1];
+    const prev = t.rows === undefined ? [0, H2 - 1] : t.rows;
+    t.rows = cur;
+    let y0 = cur ? cur[0] : H2, y1 = cur ? cur[1] : -1;
+    if (prev) { y0 = Math.min(y0, prev[0]); y1 = Math.max(y1, prev[1]); }
+    if (y1 < y0) return;
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y0, W2, y1 - y0 + 1, gl.RGBA, gl.UNSIGNED_BYTE, layer[which], y0 * W2 * 4);
   }
 
   function bindTex(prog, name, unit, t) {
