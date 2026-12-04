@@ -12,7 +12,7 @@ import { T } from './game/tuning.js';
 import { updateDoors } from './game/blockout.js';
 import { getFloor, zoneIndex, FLOORS, TEAL, counted, aliveCount, closeGate, openGate, gateRect, gateCells, inRect, clampCam, fmtTime, slashBlockedBy } from './game/zones.js';
 import { updateCorridors } from './game/corridors.js';
-import { createProps, resetProps, updateProps, slashProps, losBlocked, drawProps, drawCorridors, propLights } from './game/props.js';
+import { createProps, resetProps, updateProps, slashProps, losBlocked, drawProps, drawCorridors, propLights, setPropsUsed } from './game/props.js';
 import { createBoss, resetBossPhase, updateBoss, slashBoss, drawBoss, bossLights, drawBossBar } from './game/boss.js';
 import { createRonin, updateRonin, slashRonin, drawRonin, roninLights, drawRoninBar, drawRoninLine, roninSandeOn, roninRealTime, roninFrozen, RONIN } from './game/ronin.js';
 
@@ -48,6 +48,7 @@ const game = {
   floor: null, zone: null, roomId: null, props: null, boss: null, rewindT: 0, staggerT: 0, clearPop: 0, results: null,
   settings: loadSettings(),
 };
+setPropsUsed(game.used); // key glyphs (props.js) disappear once Kit has used their move
 window.__game = game;
 window.__audio = () => audio; // test hook: the music scene and track states (e2e-music)
 if (params.has('test')) { window.__menuItems = () => menuItems(); window.__startReplay = (segs) => startReplay(segs); window.__resetZone = (m) => resetZone(m); window.__goOn = (n) => goOnFrom(n); window.__killKit = (ev) => killKit(ev || { type: 'caught', by: 'laser' }); } // test hooks
@@ -1641,12 +1642,10 @@ function drawMeter() {
   const label = 'SANDEVISTAN', lw = textWidth(label);
   hud.rect(x0 - 4, y0 - 10, w + 8, 18, [8, 7, 12], 150);
   if (WORDS) drawText(hud, label, Math.floor((W - lw) / 2), y0 - 8, sl.lock && !sl.forced ? RED : sl.on ? [120, 255, 140] : DIM);
-  const lit = sl.meter * n;
-  for (let i = 0; i < n; i++) {
-    const full = i + 1 <= lit, part = !full && i < lit;
-    const c = sl.lock && !sl.forced ? [120, 40, 50] : full ? (sl.on ? [150, 255, 160] : [90, 220, 120]) : part ? [50, 130, 70] : [30, 40, 36];
-    hud.rect(x0 + i * cw, y0, cw - 1, 4, c);
-  }
+  // One long bar, no ticks (Justin, Dec 4: "dont show ticks. just show one long bar"), drawn like the boss bars.
+  const fw = Math.round(clamp(sl.meter, 0, 1) * w), locked = sl.lock && !sl.forced;
+  hud.rect(x0, y0, w, 4, [30, 40, 36]);
+  if (fw > 0) { hud.rect(x0, y0, fw, 4, locked ? [120, 40, 50] : sl.on ? [150, 255, 160] : [90, 220, 120]); hud.rect(x0, y0, fw, 1, locked ? [170, 80, 90] : [200, 255, 210]); }
 }
 // ??? finale HUD (Justin, Dec 4). The Sandevistan meter holds still with ??? over it (this isn't the real bar);
 // PRESS SHIFT big in the middle while his blade is up (long and forgiving: a ring shows the time left); then the
@@ -1654,8 +1653,8 @@ function drawMeter() {
 function drawFinaleHud(r, x0, y0, w, n, cw) {
   const pulse = 0.5 + 0.5 * Math.sin(game.time * 9), AQ = [120, 240, 255];
   hud.rect(x0 - 4, y0 - 10, w + 8, 18, [8, 7, 12], 150);
-  const lit = game.slow.meter * n;
-  for (let i = 0; i < n; i++) hud.rect(x0 + i * cw, y0, cw - 1, 4, i < lit ? [60, 150, 160] : [30, 40, 36]);
+  const fw = Math.round(clamp(game.slow.meter, 0, 1) * w); // one long bar, like the live one
+  hud.rect(x0, y0, w, 4, [30, 40, 36]); if (fw > 0) hud.rect(x0, y0, fw, 4, [60, 150, 160]);
   const q = '???'; drawText(hud, q, Math.floor((W - textWidth(q)) / 2), y0 - 8, pulse > 0.5 ? AQ : [235, 255, 255]); // not the real bar: ??? over it
   if (r.state === 'finQte' || r.state === 'finRaise') {
     const show = r.state === 'finQte' ? 1 : clamp(r.t / RONIN.FIN_RAISE, 0, 1), left = r.state === 'finQte' ? 1 - r.t / RONIN.QTE_T : 1;
