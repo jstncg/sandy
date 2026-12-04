@@ -11,7 +11,8 @@ import { createBlood, dropAttempt as bloodDrop, keepAttempt as bloodKeep, enterR
 import { T } from './game/tuning.js';
 import { updateDoors } from './game/blockout.js';
 import { getFloor, zoneIndex, FLOORS, TEAL, counted, aliveCount, closeGate, openGate, gateRect, gateCells, inRect, clampCam, fmtTime, slashBlockedBy } from './game/zones.js';
-import { createProps, resetProps, updateProps, slashProps, losBlocked, drawProps, propLights } from './game/props.js';
+import { updateCorridors } from './game/corridors.js';
+import { createProps, resetProps, updateProps, slashProps, losBlocked, drawProps, drawCorridors, propLights } from './game/props.js';
 import { createBoss, resetBossPhase, updateBoss, slashBoss, drawBoss, bossLights, drawBossBar } from './game/boss.js';
 import { createRonin, updateRonin, slashRonin, drawRonin, roninLights, drawRoninBar, drawRoninLine, roninSandeOn, roninRealTime, RONIN } from './game/ronin.js';
 
@@ -400,7 +401,7 @@ function resetZone(mode) {
 function checkClear(silent) {
   const zs = game.zone;
   if (!zs || zs.cleared) return;
-  if (aliveCount(game.enemies, zs.id) > 0 || (game.boss && !game.boss.dead) || (game.ronin && !game.ronin.gone)) return;
+  if ((!zs.def.free && aliveCount(game.enemies, zs.id) > 0) || (game.boss && !game.boss.dead) || (game.ronin && !game.ronin.gone)) return;
   if (zs.pending && zs.pending.length) { // next wave: alarm flash, they come in already hunting
     for (const d of zs.pending) { const e = createEnemy({ ...d }); e.zone = zs.id; e.state = 'notice'; e.timer = 0.25; e.hunt = true; game.enemies.push(e); }
     zs.pending = []; game.flash = Math.max(game.flash, 0.35); game.flashCol = [1, 0.15, 0.2];  game.shake = Math.max(game.shake, 3);
@@ -415,7 +416,9 @@ function checkClear(silent) {
 }
 // Justin, Dec 3: every cleared scene plays its replay (any key skips). Off in ?test runs unless &replays is set.
 // Justin, Dec 3 (later): no per-scene replays; the whole stage plays back once it is cleared (stageReplay below).
-const SCENE_REPLAYS = false;
+// Justin, Dec 4 (Katana Zero again): each section's replay plays the moment its exit is reached, before the next
+// section loads. The results screen still offers the whole stage on R; it no longer auto-plays at the end.
+const SCENE_REPLAYS = !params.has('test') || params.has('replays');
 function nextZone() {
   const f = game.floor.def, i = game.zone.idx + 1, rec = game.rec;
   if (rec && rec.frames.length) game.floor.replays.push(rec);
@@ -433,7 +436,7 @@ function advanceZone(i) {
     const fl = game.floor, kills = game.kills - fl.kills0;
     game.results = { name: f.name, n: fl.n, time: fl.t, deaths: fl.deaths, kills, score: fl.score, combo: fl.bestCombo, rank: floorRank(fl, kills) };
     game.slow.on = false; game.slow.vis = 0; game.titleCard = null; game.msgT = 0; game.clearPop = 0;
-    if (STAGE_REPLAYS && hasReplay()) { const n = fl.n; startReplay(null, () => goOnFrom(n)); if (audio.tvOn) audio.tvOn(); }
+    if (STAGE_REPLAYS && !SCENE_REPLAYS && hasReplay()) { const n = fl.n; startReplay(null, () => goOnFrom(n)); if (audio.tvOn) audio.tvOn(); }
     return;
   }
   if (roomFor(f.zones[i].room) === game.roomId) enterZone(i, false);
@@ -715,7 +718,7 @@ function drawLastEnemy(cam) {
   }
   const arrows = game.gateHintT > 0 || (list.length >= 2 && live.length === 1);
   if (!arrows) return;
-  for (const e of live) drawEnemyMarker(e, cam, live.length === 1);
+  for (const e of live) if (!e.hidden) drawEnemyMarker(e, cam, live.length === 1);
 }
 function drawEnemyMarker(e, cam, chevron) {
   const red = [255, 80, 90], a = Math.round(170 + 85 * Math.sin(game.time * 6));
@@ -1168,7 +1171,7 @@ function update(dt) {
   else if (game.staggerT > 0) { game.staggerT -= dt; updatePlayer(p, NOINPUT, room, pdt, events, game.cam); } // parried
   else updatePlayer(p, game.readyKeys && game.readyKeys.size ? GATED : input, room, pdt, events, game.cam);
   // one hit point: a zap or a fall is death, straight back to the start of the scene
-  if (!p.caught && room.hazards && room.hazards.some((z) => !(z.arc && p.roll > 0) && p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - p.h < z.y + z.h))
+  if (!p.caught && room.hazards && room.hazards.some((z) => !(z.arc && !z.fence && p.roll > 0) && !z.off && p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - p.h < z.y + z.h))
     zapKill(p, events);
   else if (!p.caught && p.y > room.h + 12) events.push({ type: 'die', why: '' });
   // cracked grates and shutters break under a slash or a roll
@@ -1225,7 +1228,9 @@ function update(dt) {
     }
   }
 
+  if (game.floor && game.props) updateCorridors(game.props, game.enemies, p, wdt, events, game.zone.id); // alerted men change storeys
   for (const e of game.enemies) {
+    if (e.hidden) continue; // inside a corridor
     if (game.floor && !e.dead && e.zone !== game.zone.id) continue; // only the current zone's enemies act
     e.offscreen = e.x < game.cam.x + 24 || e.x > game.cam.x + W - 24 || e.y - e.h < game.cam.y + 8 || e.y > game.cam.y + H - 8; // shooters fire only once clearly in frame
     updateEnemy(e, p, room, wdt, events, game.wtime, game.bullets);
@@ -1557,16 +1562,16 @@ function drawMeter() {
     hud.rect(x0 + i * cw, y0, cw - 1, 4, c);
   }
 }
-// Crosshair at the mouse: the slash, the lunge and throws all go this way.
+// Crosshair at the mouse: the slash, the lunge and throws all go this way. Justin, Dec 4: smaller and tighter, plain
+// white, no dot in the middle (a 1 px drop shadow keeps it readable on bright neon).
 function drawCrosshair(p) {
   const mx = Math.round(input.mouse.x), my = Math.round(input.mouse.y);
   if (!input.mouse.seen) return;
   const c = p && p.held ? YEL : [245, 240, 250], sh = [10, 8, 14];
   const arms = [];
-  for (let k = 3; k <= 6; k++) arms.push([-k, 0], [k, 0], [0, -k], [0, k]);
-  for (const [dx, dy] of arms) for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) hud.px(mx + dx + ox, my + dy + oy, sh);
+  for (let k = 2; k <= 4; k++) arms.push([-k, 0], [k, 0], [0, -k], [0, k]);
+  for (const [dx, dy] of arms) hud.px(mx + dx + 1, my + dy + 1, sh, 160);
   for (const [dx, dy] of arms) hud.px(mx + dx, my + dy, c);
-  hud.px(mx, my, MAG);
 }
 const CONTROLS = [
   [['A', 'D'], 'MOVE  (OR ARROWS)'],
@@ -1742,7 +1747,8 @@ function render() {
   const cam = { x: Math.round(game.cam.x), y: Math.round(game.cam.y) };
   for (const k of game.pickups) if (!k.taken) drawPickup(k);
   for (const it of game.items) drawItem(dyn, it, it.x - cam.x, it.y - cam.y, game.time);
-  for (const e of game.enemies) drawEnemy(dynKeep, e, e.x - cam.x, e.y - cam.y, game.wtime); // keep-hue: enemies stay readable in the green
+  if (game.props) drawCorridors(game.props, dyn, cam, game.wtime);
+  for (const e of game.enemies) if (!e.hidden) drawEnemy(dynKeep, e, e.x - cam.x, e.y - cam.y, game.wtime); // keep-hue: enemies stay readable in the green
   if (game.props) drawProps(game.props, dyn, cam, game.wtime);
   if (game.boss && game.floor) drawBoss(game.boss, dyn, cam, game.wtime);
   if (game.ronin && game.floor) drawRonin(game.ronin, dynKeep, cam, game.wtime);

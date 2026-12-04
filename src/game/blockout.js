@@ -1,6 +1,6 @@
 // Blockout baker: turns a docs/blockouts/<room>.txt ASCII grid into a room's gameplay data. District builders call
 // bakeBlockout(text) and add the art layers (far, mid, play, front, lights) on top. One char = one 8 px tile.
-// Legend: # solid  = one-way  . air  ^ hazard  z live arcs (only a roll passes)  S grapple sign point  P start  C checkpoint  E enforcer  L lookout
+// Legend: # solid  = one-way  . air  ^ hazard  z live arcs (only a roll passes)  Z switchable fence (kills even a roll; a breaker linked to 'fence' turns it off)  S grapple sign point  P start  C checkpoint  E enforcer  L lookout
 // B Dash Boots  G Grip Gloves  H Kite Hook  $ coin bag  ~ puddle  0-9 exit zones  D ability door (header: doors).
 import { TILE } from '../engine/core.js';
 import { parseTiles } from './world.js';
@@ -67,6 +67,7 @@ export function bakeBlockout(text) {
     else if (c === 'S') room.grapplePoints.push({ x: px, y: y * TILE + TILE / 2, w: 10, h: 10 });
     else if (c === '^') room.hazards.push({ x: x * TILE, y: y * TILE + 3, w: TILE, h: TILE - 3 });
     else if (c === 'z') room.hazards.push({ x: x * TILE, y: y * TILE, w: TILE, h: TILE, arc: true }); // live arcs (Dec 4): a roll gets through
+    else if (c === 'Z') room.hazards.push({ x: x * TILE, y: y * TILE, w: TILE, h: TILE, arc: true, fence: 'fence' }); // an electric wall (Dec 4): off only when its breaker is slashed
     else if (c === '~') room.puddles.push([x * TILE, (x + 1) * TILE]);
     else if (c === 'D' && !seen.has(x + ',' + y)) {
       // one door = one connected block of D tiles

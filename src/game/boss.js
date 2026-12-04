@@ -824,22 +824,22 @@ export function drawBossGun(D, item, sx, sy, t) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// HUD: the name and 9 segments at the top, grouped by phase.
-
+// HUD: the name and one plain bar at the top that drains as he's hurt (Justin, Dec 4: no segments, so the player can't
+// count the hits left).
 export function drawBossBar(b, hud) {
   if (!b || b.state === 'dead' && b.barFlash <= 0) return;
-  const name = 'THE COLLECTOR', W = 480;
-  const segW = 14, gap = 2, phaseGap = 6, total = 9 * segW + 6 * gap + 2 * phaseGap;
-  const x0 = Math.floor((W - total) / 2), y = 16;
-  hud.rect(x0 - 4, 4, total + 8, 20, [8, 7, 12], 190);
-  drawText(hud, name, Math.floor((W - textWidth(name)) / 2), 7, b.barFlash > 0 ? [255, 230, 220] : [235, 200, 200]);
-  let x = x0;
-  for (let i = 0; i < 9; i++) {
-    const left = i >= b.hits;
-    const ph = Math.floor(i / 3), cur = ph === b.phase;
-    const c = left ? (cur ? [230, 50, 60] : [150, 40, 48]) : [40, 30, 36];
-    hud.rect(x, y, segW, 4, c);
-    if (left) hud.rect(x, y, segW, 1, [255, 140, 140]);
-    x += segW + gap + (i % 3 === 2 ? phaseGap : 0);
-  }
+  drawHealthBar(hud, b, 'THE COLLECTOR', 1 - b.hits / 9, [230, 50, 60], [255, 150, 150], b.barFlash > 0 ? [255, 230, 220] : [235, 200, 200]);
+}
+// A smooth bar: the bright part snaps to the new value, a pale chunk behind it drains after (shown on the object).
+export function drawHealthBar(hud, o, name, frac, col, hi, nameCol) {
+  const W = 480, w = 180, x0 = Math.floor((W - w) / 2), y = 16;
+  frac = Math.max(0, Math.min(1, frac));
+  if (o.barTrail == null || o.barTrail < frac) o.barTrail = frac;
+  o.barTrail += (frac - o.barTrail) * 0.06;
+  hud.rect(x0 - 4, 4, w + 8, 20, [8, 7, 12], 190);
+  drawText(hud, name, Math.floor((W - textWidth(name)) / 2), 7, nameCol);
+  hud.rect(x0, y, w, 4, [40, 30, 36]);
+  hud.rect(x0, y, Math.round(w * o.barTrail), 4, [240, 225, 220]);
+  const fw = Math.round(w * frac);
+  if (fw > 0) { hud.rect(x0, y, fw, 4, col); hud.rect(x0, y, fw, 1, hi); }
 }

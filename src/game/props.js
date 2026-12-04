@@ -11,6 +11,8 @@
 //   puddle  { x0, x1, y }               rain water on the floor top y.
 //   sign    { x, y, w, h, color? }      a neon sign, box top-left x, y, hung from a bracket just above it. Slash the
 //                                       bracket (or the sign): it drops and kills enemies it lands on. noise r 160.
+//   corridor { id, x, y, to }          a dark doorway in the back wall (centre x, floor top y) linked to corridor `to`;
+//                                       alerted men use it to change storeys (corridors.js). Drawn behind everyone.
 //   steam   { x, y, w, h, on, off, phase? }  food-stall steam, rect top-left x, y. On for `on` s, off for `off` s
 //                                       (phase = start offset, s). Blocks sight and aim lines while on.
 // Everything runs on WORLD dt (updateProps), so time slow slows it. Deterministic: no Math.random.
@@ -34,6 +36,7 @@ export function createProps(defs, room) {
 
 export function resetProps(state) {
   const room = state.room;
+  for (const z of room.hazards || []) if (z.fence) z.off = false; // electric walls come back on with a restart
   // reopen tiles of doors from the previous run first (a door def may move between resets in tests)
   for (const p of state.list) if (p.kind === 'door') setDoorTiles(room, p, EMPTY);
   state.cut = new Set(); state.t = 0;
@@ -50,6 +53,7 @@ function build(d, i) {
     case 'breaker': Object.assign(p, { on: true, flick: 0 }); break;
     case 'cable': Object.assign(p, { live: true, cutAt: null, strands: [] }); break;
     case 'zap': Object.assign(p, { live: true }); break;
+    case 'corridor': Object.assign(p, { flash: 0 }); break;
     case 'puddle': Object.assign(p, { liveT: 0 }); break;
     case 'sign': Object.assign(p, { hanging: true, dy: 0, vy: 0, rest: false, brokenT: 0, col: colorOf(d) }); break;
     case 'steam': { // starts already at its phase's density, so a zone restart is identical from frame one
@@ -177,6 +181,7 @@ export function updateProps(state, ctx, dt, events) {
         break;
       }
       case 'breaker': if (p.flick > 0) p.flick -= dt; break;
+      case 'corridor': if (p.flash > 0) p.flash -= dt; break;
       case 'cable': {
         if (p.cutAt) for (const s of p.strands) stepStrand(s, room, dt, state, p, events);
         if (!p.live) break;
@@ -268,6 +273,7 @@ export function slashProps(state, hitFn, dx, dy, events) {
         p.on = false; p.flick = 0.3;
         for (const id of p.links || []) state.cut.add(id);
         for (const q of state.list) if ((q.kind === 'cable' || q.kind === 'zap') && q.id != null && state.cut.has(q.id)) q.live = false;
+        for (const z of state.room.hazards || []) if (z.fence && state.cut.has(z.fence)) z.off = true; // an electric wall (Z tiles) dies with its breaker
         events.push({ type: 'spark', x: p.x, y: p.y }, { type: 'breaker', x: p.x, y: p.y });
         any = true; break;
       }
@@ -329,6 +335,27 @@ export function drawProps(state, D, cam, t) {
     else if (p.kind === 'sign') drawSign(p, P, t);
   }
   for (const p of state.list) if (p.kind === 'steam') drawSteam(p, P, t);
+}
+
+// Corridors sit in the back wall, so main draws them before the people (drawCorridors), not with the other props.
+export function drawCorridors(state, D, cam, t) {
+  const P = (x, y, c, em = 0) => {
+    x = Math.round(x - cam.x); y = Math.round(y - cam.y);
+    if (x < -2 || y < -2 || x > W + 2 || y > H + 2) return;
+    D.px(x, y, c); if (em) D.aux(x, y, 0, em);
+  };
+  for (const p of state.list) if (p.kind === 'corridor') drawCorridor(p, P, t);
+}
+function drawCorridor(p, P, t) {
+  const x0 = Math.round(p.x) - 6, y1 = Math.round(p.y), y0 = y1 - 22;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x0 + 12; x++) {
+    const edge = x === x0 || x === x0 + 11 || y === y0;
+    const depth = Math.min(1, (y - y0) / 22);
+    P(x, y, edge ? [92, 94, 110] : [Math.round(6 + 6 * depth), Math.round(6 + 5 * depth), Math.round(10 + 8 * depth)]);
+  }
+  // a dim lamp over the doorway; it flares when someone comes through
+  const lit = p.flash > 0 ? 255 : 110, c = p.flash > 0 ? [255, 120, 120] : [200, 190, 150];
+  for (let x = x0 + 3; x < x0 + 9; x++) P(x, y0 - 2, c, lit);
 }
 
 function drawDoor(p, P, t) {

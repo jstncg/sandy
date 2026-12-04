@@ -47,7 +47,7 @@ for (const f of files) {
     let r = rooms.find((q) => q.id === z.room);
     if (!r) {
       console.log = console.warn = () => {}; const room = ROOMS[z.room](); console.log = log;
-      r = { id: z.room, name: room.name || z.room, tw: room.tw, th: room.th, tiles: Array.from(room.tiles), hazards: (room.hazards || []).map((h) => ({ x: h.x, y: h.y, w: h.w, h: h.h, arc: !!h.arc })), zones: [], x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 };
+      r = { id: z.room, name: room.name || z.room, tw: room.tw, th: room.th, tiles: Array.from(room.tiles), hazards: (room.hazards || []).map((h) => ({ x: h.x, y: h.y, w: h.w, h: h.h, arc: !!h.arc, fence: !!h.fence })), zones: [], x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 };
       rooms.push(r);
     }
     r.x0 = Math.min(r.x0, z.box.x0); r.y0 = Math.min(r.y0, z.box.y0); r.x1 = Math.max(r.x1, z.box.x1); r.y1 = Math.max(r.y1, z.box.y1);
@@ -100,7 +100,7 @@ window.draw = (pg) => {
     // hazards: live floor wires (blue line) and live arcs (blue zigzag block: only a roll gets through)
     for (const h of r.hazards) {
       const hx = ox + h.x * S, hy = oy + h.y * S;
-      if (h.arc) { g.fillStyle = 'rgba(80,150,255,.35)'; g.fillRect(hx, hy, h.w * S, h.h * S); g.strokeStyle = '#7fb8ff'; g.lineWidth = 2; g.beginPath(); for (let k = 0; k <= 4; k++) g.lineTo(hx + (k % 2 ? h.w * S * 0.75 : h.w * S * 0.25), hy + k * h.h * S / 4); g.stroke(); }
+      if (h.arc) { g.fillStyle = h.fence ? 'rgba(80,150,255,.7)' : 'rgba(80,150,255,.35)'; g.fillRect(hx, hy, h.w * S, h.h * S); g.strokeStyle = h.fence ? '#ffd84a' : '#7fb8ff'; g.lineWidth = 2; g.beginPath(); for (let k = 0; k <= 4; k++) g.lineTo(hx + (k % 2 ? h.w * S * 0.75 : h.w * S * 0.25), hy + k * h.h * S / 4); g.stroke(); }
       else { g.fillStyle = '#5aa0ff'; g.fillRect(hx, hy, h.w * S, Math.max(3, S)); }
     }
     // zones on top
@@ -111,7 +111,15 @@ window.draw = (pg) => {
       g.fillText(z.id + (z.boss ? ' BOSS' : z.ronin ? ' RONIN' : ''), bx + 10, by + 25);
       if (z.gate) { g.fillStyle = 'rgba(170,110,255,.45)'; g.fillRect(ox + z.gate.tx * 8 * S, oy + z.gate.ty * 8 * S, z.gate.tw * 8 * S, z.gate.th * 8 * S); }
       if (z.next) { g.fillStyle = 'rgba(255,220,60,.35)'; g.fillRect(ox + z.next.x0 * S, oy + z.next.y0 * S, (z.next.x1 - z.next.x0) * S, (z.next.y1 - z.next.y0) * S); g.fillStyle = '#ffdc3c'; g.font = 'bold 14px monospace'; g.fillText('EXIT ' + z.id, ox + z.next.x0 * S + 2, oy + z.next.y0 * S + 16); }
-      for (const q of z.props) { g.strokeStyle = '#8fa0b8'; g.lineWidth = 2; g.strokeRect(ox + q.x * S, oy + q.y * S - (q.k === 'door' ? q.h * S : 0), Math.max(q.w, 4) * S, (q.k === 'door' ? q.h : Math.min(q.h, 30)) * S); g.fillStyle = '#c9d1e0'; g.font = '13px monospace'; g.fillText(q.k, ox + q.x * S, oy + q.y * S - 4); }
+      for (const q of z.props) { // doors: light bar (slash to open); corridors: black doorway; switch: orange box
+        let x = q.x, y = q.y, w = Math.max(q.w, 4), h = Math.min(q.h, 30), fill = null, label = q.k;
+        if (q.k === 'door') { h = q.h; fill = '#b8c4d8'; }
+        else if (q.k === 'corridor') { x = q.x - 6; y = q.y - 22; w = 12; h = 22; fill = '#000000'; }
+        else if (q.k === 'breaker') { x = q.x - 5; y = q.y - 6; w = 10; h = 12; fill = '#ff9a2a'; label = 'SWITCH'; }
+        if (fill) { g.fillStyle = fill; g.fillRect(ox + x * S, oy + y * S, w * S, h * S); }
+        g.strokeStyle = '#8fa0b8'; g.lineWidth = 2; g.strokeRect(ox + x * S, oy + y * S, w * S, h * S);
+        g.fillStyle = q.k === 'breaker' ? '#ffb060' : '#c9d1e0'; g.font = '13px monospace'; g.fillText(label, ox + x * S, oy + y * S - 4);
+      }
       for (const it of z.items) { g.fillStyle = '#7dffb0'; g.beginPath(); g.arc(ox + it.x * S, oy + it.y * S - 4 * S, 3 * S, 0, 7); g.fill(); g.fillStyle = '#d8ffe8'; g.font = '13px monospace'; g.fillText(it.k, ox + it.x * S + 8, oy + it.y * S - 10); }
       for (const e of z.enemies) {
         const [l, col] = KIND[e.k] || [e.k.slice(0, 2).toUpperCase(), '#ff5a5a'], ex = ox + e.x * S, ey = oy + e.y * S;

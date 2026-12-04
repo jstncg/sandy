@@ -11,6 +11,7 @@
 import { clamp, sign } from '../engine/core.js';
 import { drawText, textWidth } from '../engine/painter.js';
 import { moveX, moveY, onGround } from './world.js';
+import { drawHealthBar } from './boss.js';
 import { RONIN_PAL, RONIN_ANIMS, RONIN_EM, RONIN_EYE } from './ronin-sprites.js';
 
 export const RONIN = {
@@ -450,13 +451,11 @@ export function roninLights(r) {
   return out;
 }
 
-// HUD: his name and 5 segments; his line in a small box over his head (screen space).
+// HUD: '???' and one plain bar; his line in a small box over his head (screen space).
 export function drawRoninBar(r, hud) {
   if (!r || r.gone || r.state === 'leave' && !r.line) return;
-  const name = 'THE RONIN', W = 480, segW = 22, gap = 3, total = K.HITS * segW + (K.HITS - 1) * gap, x0 = Math.floor((W - total) / 2);
-  hud.rect(x0 - 4, 4, total + 8, 20, [8, 7, 12], 190);
-  drawText(hud, name, Math.floor((W - textWidth(name)) / 2), 7, r.barFlash > 0 ? [230, 255, 255] : [190, 235, 245]);
-  for (let i = 0; i < K.HITS; i++) { const left = i >= r.hits; hud.rect(x0 + i * (segW + gap), 16, segW, 4, left ? [70, 210, 240] : [30, 40, 48]); if (left) hud.rect(x0 + i * (segW + gap), 16, segW, 1, [190, 250, 255]); }
+  // Justin, Dec 4: one plain bar (no segments) and no name: he is '???'
+  drawHealthBar(hud, r, '???', 1 - r.hits / K.HITS, [70, 210, 240], [190, 250, 255], r.barFlash > 0 ? [230, 255, 255] : [190, 235, 245]);
 }
 export function drawRoninLine(r, hud, cam) {
   if (!r || !r.line) return;

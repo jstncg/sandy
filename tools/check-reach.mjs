@@ -6,6 +6,7 @@
 // A "platform" = a run of tiles Kit can stand on (solid or one-way top, 2 tiles of headroom) inside the zone's box.
 // Every platform must be reached from the zone's entry (gate open). Exit 1 if any platform is out of reach.
 // Usage: node tools/check-reach.mjs [floor ...] [--rooms] [--nowall] [--json out.json]
+// Zone flag wallHop: true = that zone is meant to be climbed with wall jumps (Justin's call), so --nowall keeps them there.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -50,9 +51,10 @@ function scripts(onWall, side) {
   return out;
 }
 
-const hazardHit = (room, p) => (room.hazards || []).some((z) => !(z.arc && p.roll > 0) && p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - p.h < z.y + z.h);
+// fence hazards (Z, an electric wall) count as switched off here; the switch itself must be reachable (checked below)
+const hazardHit = (room, p) => (room.hazards || []).some((z) => !z.fence && !(z.arc && p.roll > 0) && p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - p.h < z.y + z.h);
 
-function search(room, start, inBox, next) {
+function search(room, start, inBox, next, plainOnly = noWall) {
   let exit = false; const inNext = (p) => next && p.x >= next.x0 && p.x <= next.x1 && p.y - 7 >= next.y0 && p.y - 7 <= next.y1;
   const seenG = new Set(), seenW = new Set(), queue = [], landed = new Set();
   const gKey = (x, y) => Math.round(x / 4) + ',' + Math.round(y);
@@ -82,7 +84,7 @@ function search(room, start, inBox, next) {
         if (!p.grounded) left = true;
         if (left && p.grounded) { push({ x: p.x, y: p.y, wall: 0 }); break; }
         if (sc.roll && !left && f > 3 && p.roll <= 0 && p.grounded) { push({ x: p.x, y: p.y, wall: 0 }); break; } // a roll ends on the ground
-        if (!p.grounded && p.wallDir && p.vy >= 0) { if (++wallFrames === 3 && !noWall) push({ x: p.x, y: p.y, wall: p.wallDir }); } else wallFrames = 0;
+        if (!p.grounded && p.wallDir && p.vy >= 0) { if (++wallFrames === 3 && !plainOnly) push({ x: p.x, y: p.y, wall: p.wallDir }); } else wallFrames = 0;
         if (!left && f > 40) break; // never left the ground
       }
     }
@@ -100,16 +102,17 @@ for (const f of fs.readdirSync(dir).filter((f) => /^floor\d+\.js$/.test(f)).sort
     if (!ROOMS[z.room]) continue;
     console.log = console.warn = () => {}; const room = ROOMS[z.room](); console.log = log;
     const b = wholeRoom ? { x0: 0, y0: 0, x1: room.w, y1: room.h } : z.box, inBox = (x, y, m = 0) => x >= b.x0 - m && x <= b.x1 + m && y >= b.y0 - m && y <= b.y1 + m;
-    const { landed, sims, exit } = search(room, z.entry, inBox, z.next);
+    const { landed, sims, exit } = search(room, z.entry, inBox, z.next, noWall && !z.wallHop); // a zone Justin built around wall hops (wallHop: true) keeps them even with --nowall
     const exitBad = z.next && !noWall && !wholeRoom && !exit; // the way out may need wall jumps (1-3's shaft), so it's checked with every move
     // platforms inside the box
     const t = (x, y) => (x < 0 || y < 0 || x >= room.tw || y >= room.th ? SOLID : room.tiles[y * room.tw + x]);
     const missing = [];
+    const deadly = new Set((room.hazards || []).filter((h) => !h.arc).map((h) => Math.floor(h.x / TILE) + ',' + Math.floor(h.y / TILE)));
     let n = 0;
     for (let ty = 2; ty < room.th; ty++) {
       let x = 0;
       while (x < room.tw) {
-        const ok = (tx) => (t(tx, ty) === SOLID || t(tx, ty) === ONEWAY) && t(tx, ty - 1) !== SOLID && t(tx, ty - 2) !== SOLID && inBox(tx * TILE + 4, ty * TILE);
+        const ok = (tx) => (t(tx, ty) === SOLID || t(tx, ty) === ONEWAY) && t(tx, ty - 1) !== SOLID && t(tx, ty - 2) !== SOLID && inBox(tx * TILE + 4, ty * TILE) && !deadly.has(tx + ',' + (ty - 1)); // the floor of an electric pit isn't a platform
         if (!ok(x)) { x++; continue; }
         let x2 = x; while (x2 + 1 < room.tw && ok(x2 + 1)) x2++;
         if (x2 - x + 1 >= MIN_W) {
@@ -120,6 +123,10 @@ for (const f of fs.readdirSync(dir).filter((f) => /^floor\d+\.js$/.test(f)).sort
         x = x2 + 1;
       }
     }
+    // every breaker (switch) must be in slash reach (28 px) of a spot Kit can stand on
+    const switches = (z.props || []).filter((q) => q.kind === 'breaker');
+    const deadSwitch = switches.filter((q) => ![...landed].some((k) => { const [tx, ty] = k.split(',').map(Number); return Math.hypot(tx * TILE + 4 - q.x, ty * TILE - 7 - q.y) <= 28; }));
+    for (const q of deadSwitch) missing.push({ x0: q.x, x1: q.x, y: q.y, kind: 'SWITCH out of reach' });
     total += n; bad += missing.length + (exitBad ? 1 : 0); report[z.id] = { room: z.room, missing };
     console.log(`${missing.length || exitBad ? 'FAIL' : 'ok  '} ${z.id} ${z.room}: ${n - missing.length}/${n} platforms reached${z.next && !noWall && !wholeRoom ? (exit ? ', exit reached' : ', EXIT UNREACHABLE') : ''} (${sims} jumps simulated)`);
     for (const m of missing) console.log(`      unreachable ${m.kind} x ${m.x0}..${m.x1} y ${m.y}`);

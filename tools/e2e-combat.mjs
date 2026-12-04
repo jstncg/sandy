@@ -170,7 +170,7 @@ async function open(q = 'room=m1') {
 }
 { // 7. every room has far more enemies and some items now
   const { page, ev } = await open();
-  const ids = fs.readdirSync(path.join(root, 'docs/blockouts')).map((f) => f.replace('.txt', '')).sort();
+  const ids = fs.readdirSync(path.join(root, 'docs/blockouts')).map((f) => f.replace('.txt', '')).filter((id) => /^(m[1-3]|s[1-4]|k[1-3]|t[1-4])$/.test(id)).sort(); // the free-roam world; Justin's stage rooms (m4+, s5+, k4+, t5+) are hand-placed only
   const counts = await ev(async (ids) => {
     const { ROOMS } = await import('/src/game/rooms/index.js'); const E = await import('/src/game/enemies.js');
     const o = {}; for (const id of ids) { const r = ROOMS[id](); o[id] = [r.enemies.length, E.populate(r, 1).length, E.populateItems(r, 2).length]; } return o;
