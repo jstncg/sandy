@@ -549,7 +549,7 @@ export function createAudio() {
       .then((b) => new Promise((res, rej) => ctx.decodeAudioData(b, res, rej)))
       .then((buf) => {
         t.buf = buf; t.state = 'ready';
-        if (name === 'main') { for (const n of Object.keys(TRACKS)) if (n !== 'main') fetchTrack(n); } // prefetch the fight tracks
+        if (name === 'main') for (const n of wanted) fetchTrack(n); // fight tracks asked for before the theme was in
         if (scene === name || (name === 'main' && tr[scene] && tr[scene].state === 'missing')) playTrack(name); // a fight with no track of its own keeps the theme
       })
       .catch(() => { t.state = 'missing'; if (name === 'main' && trackState !== 'playing') trackState = 'missing'; if (name !== 'main' && scene === name) playTrack('main'); }); // no fight track: the theme carries on
@@ -573,6 +573,14 @@ export function createAudio() {
     const now0 = ctx.currentTime;
     t.g.gain.cancelScheduledValues(now0); t.g.gain.setTargetAtTime(0, now0, FADE);
     if (name !== 'main') { const src = t.src, g = t.g; src.stop(now0 + 5 * FADE); src.onended = () => g.disconnect(); t.src = null; t.g = null; }
+  }
+  // A decoded track is raw PCM: the three are 11 min, about 250 MB at 48 kHz. So a fight track is fetched only when
+  // the game says its fight is near (prefetch, from the floor before it) or its scene starts, not with the theme.
+  const wanted = new Set();
+  function prefetch(name) {
+    if (!TRACKS[name] || name === 'main') return;
+    wanted.add(name);
+    if (tr.main && tr.main.state !== 'none' && tr.main.state !== 'loading') fetchTrack(name);
   }
   function loadTrack() { fetchTrack('main'); }
   function setScene(name) {
@@ -656,6 +664,8 @@ export function createAudio() {
     music(on = true) { setMusic(on); return musicOn; },
     // Which track plays: 'main', 'boss' or 'ronin' (crossfades; cheap to call every frame)
     musicScene(name) { setScene(name); },
+    // Fetch and decode a fight track ahead of its fight ('boss' or 'ronin'); cheap to call again
+    prefetchMusic(name) { prefetch(name); },
     toggleMute() { setMuted(!muted); return muted; },
     get volume() { return volume; },
     get muted() { return muted; },

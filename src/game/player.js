@@ -704,6 +704,39 @@ function blitKit(D, sx, sy, f, tint) {
   }
 }
 
+// the built rig's covered art px as (dx, dy) pairs from the feet, already mirrored by f
+function kitMask(f) {
+  let n = 0;
+  for (let y = y0b; y <= y1b; y++) for (let x = x0b; x <= x1b; x++) if (bM[y * BW + x]) n++;
+  const out = new Int16Array(n * 2);
+  let i = 0;
+  for (let y = y0b; y <= y1b; y++) for (let x = x0b; x <= x1b; x++) if (bM[y * BW + x]) { out[i++] = (x - OX) * f; out[i++] = y - OY; }
+  return out;
+}
+function blitMask(D, sx, sy, mask, col, emit, skip, lvl, gi) {
+  const hi = !!D.hp && (D.s || 1) === RS, SX = sx * RS, SY = sy * RS;
+  if (hi && D.albedo && D.auxBuf && D.mark && !D.noGhosts) { // straight into the layer's buffers: the same rule as skip, without a call per art px
+    const A = D.albedo, X4 = D.auxBuf, bw = D.bw, bh = D.bh, r = col[0], g = col[1], b = col[2];
+    let k0 = Infinity, k1 = -1;
+    for (let i = 0; i < mask.length; i += 2) {
+      const X = SX + mask[i], Y = SY + mask[i + 1];
+      if (X < 0 || Y < 0 || X >= bw || Y >= bh) continue;
+      if ((lvl === 1 && ((X + Y + gi) & 1) === 1) || (lvl === 2 && (((X + gi) & 1) === 1 || (Y & 1) === 1))) continue;
+      const k = (Y * bw + X) * 4;
+      if (A[k + 3] > 0) continue; // a newer afterimage (or anything drawn first) already owns this px
+      A[k] = r; A[k + 1] = g; A[k + 2] = b; A[k + 3] = 255; X4[k] = emit;
+      if (k < k0) k0 = k; if (k > k1) k1 = k;
+    }
+    if (k1 >= 0 && D.mark) D.mark(k0, k1);
+    return;
+  }
+  for (let i = 0; i < mask.length; i += 2) {
+    const X = SX + mask[i], Y = SY + mask[i + 1];
+    if (skip(X, Y)) continue;
+    if (hi) { D.hp(X, Y, col); D.haux(X, Y, 0, emit); } else { const x = Math.floor(X / RS), y = Math.floor(Y / RS); D.px(x, y, col); D.aux(x, y, 0, emit); }
+  }
+}
+
 const GHOST_STOPS = [[0, [150, 255, 125]], [0.3, [60, 240, 232]], [0.65, [255, 70, 220]], [1, [125, 40, 205]]]; // Sandevistan green (Justin, Dec 3: keep the green)
 function ghostColor(a) {
   for (let i = 1; i < GHOST_STOPS.length; i++) {
@@ -739,10 +772,10 @@ export function drawPlayer(D, p, sx, sy, time) {
     const getA = D.hgetA && (D.s || 1) === RS ? D.hgetA : D.getA ? (x, y) => D.getA(Math.floor(x / RS), Math.floor(y / RS)) : null;
     const skip = (x, y) => (getA && getA(x, y) > 0)
       || (lvl === 1 && ((x + y + i) & 1) === 1) || (lvl === 2 && (((x + i) & 1) === 1 || (y & 1) === 1));
-    const tint = { col: ghostColor(age), emit: Math.round(120 * (1 - age) ** 1.3), skip };
-    const gf = drawFacing(g);
-    buildKit(g, gf, time, false);
-    blitKit(D, Math.round(sx + g.x - p.x), Math.round(sy + g.y - p.y), gf, tint);
+    // an afterimage is a frozen pose: its silhouette is rasterised once and kept on the ghost (rebuilding up to
+    // TRAIL_MAX rigs every frame made slow time the slowest frames in the game, and the crosshair lagged with them)
+    if (!g.mask) { const gf = drawFacing(g); buildKit(g, gf, time, false); g.mask = kitMask(gf); }
+    blitMask(D, Math.round(sx + g.x - p.x), Math.round(sy + g.y - p.y), g.mask, ghostColor(age), Math.round(120 * (1 - age) ** 1.3), skip, lvl, i);
   }
   const f = drawFacing(p);
   buildKit(p, f, time, !!p.slash);

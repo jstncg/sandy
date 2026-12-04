@@ -30,7 +30,12 @@ for (const [label, q, want] of [['the theme', '?play&test&zone=1-1', 'main'], ['
   }, want);
   const st = r.tracks[want] || 'none';
   level[want] = r.db;
-  if (want === 'main') { check('the theme plays in 1-1', String(r.tracks.main).includes('+playing'), r); await page.close(); continue; }
+  if (want === 'main') {
+    check('the theme plays in 1-1', String(r.tracks.main).includes('+playing'), r);
+    // decoded tracks are raw PCM (~90 MB each): the fight tracks load from the floor before their fight, not on floor 1
+    check('floor 1 decodes only the theme (no boss or ??? track yet)', !r.tracks.boss && !r.tracks.ronin, r.tracks);
+    await page.close(); continue;
+  }
   if (st.startsWith('missing')) console.log(`WARN  ${label}: music/${want}.mp3 is missing, the main theme carries on  ${JSON.stringify(r)}`);
   check(`${label}: the fight asks for its own track (${want})`, r.scene === want, r);
   if (!st.startsWith('missing')) check(`${label}: music/${want}.mp3 is the track playing`, st === 'ready+playing' && !String(r.tracks.main || '').includes('+playing') || st === 'ready+playing', r);

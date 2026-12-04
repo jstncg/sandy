@@ -603,7 +603,8 @@ function program(gl, fs) {
 }
 
 export function createRenderer(canvas) {
-  const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: true });
+  // no preserveDrawingBuffer: keeping it makes the browser copy the whole backbuffer every frame instead of swapping (nothing reads the canvas back; screenshots read the composited page)
+  const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
   if (!gl) throw new Error('WebGL2 is not available in this browser.');
   const floatOK = !!gl.getExtension('EXT_color_buffer_float');
   gl.getExtension('OES_texture_float_linear');
@@ -687,9 +688,23 @@ export function createRenderer(canvas) {
       frontT: texture(bw(r.front), bh(r.front), r.front.albedo), frontXT: texture(bw(r.front), bh(r.front), r.front.auxBuf),
     };
   }
+  // Per-frame layers upload only the row bands drawn this frame plus the bands drawn last frame (now cleared to zero);
+  // the rest of the texture is already zero. A layer without dirty bands uploads whole.
   function updateLayerTexture(t, layer, which = 'albedo') {
     gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, bw(layer), bh(layer), gl.RGBA, gl.UNSIGNED_BYTE, layer[which]);
+    const W2 = bw(layer), H2 = bh(layer), cur = layer.bands;
+    if (!cur) { gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W2, H2, gl.RGBA, gl.UNSIGNED_BYTE, layer[which]); return; }
+    const B = layer.bandRows, n = cur.length;
+    if (!t.prev) { t.prev = new Uint8Array(n).fill(1); }
+    const prev = t.prev;
+    for (let b = 0; b < n; b++) {
+      if (!cur[b] && !prev[b]) continue;
+      let e = b; while (e + 1 < n && (cur[e + 1] || prev[e + 1])) e++;
+      const y0 = b * B, y1 = Math.min(H2, (e + 1) * B);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y0, W2, y1 - y0, gl.RGBA, gl.UNSIGNED_BYTE, layer[which], y0 * W2 * 4);
+      b = e;
+    }
+    prev.set(cur);
   }
 
   function bindTex(prog, name, unit, t) {
