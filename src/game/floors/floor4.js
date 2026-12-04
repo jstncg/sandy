@@ -59,9 +59,11 @@ export const FLOOR = {
         T(152, 416, -1),
         E('shotgunner', 520, 480, 1),
         E('brute', 672, 480, -1), T(800, 480, 1, [760, 880]), E('parry', 1000, 480, -1),
-        // S15 (Dec 4 slow-time pass): the vault. Three gunmen notice together the moment Kit is through the shutter and
-        // fire from three distances: one slow-time window, three bullets, three targets.
-        { ...E('gunman', 1060, 352, 1, null, 0), group: 'vault' }, { ...E('gunman', 1110, 480, 1, null, 0), group: 'vault' },
+        // The vault (Dec 4 slow-time pass): three gunmen in a row at the top of the stairwell, facing it. A gunman never
+        // fires through an ally, so they shoot one at a time down the row: send each shot back, one by one, or roll
+        // under and cut. (Tried as a three-bullets-at-once puzzle; in a row they can't all shoot at once, so it is a
+        // hard gunfight, not a slow-time puzzle.)
+        { ...E('gunman', 960, 352, 1, null, 0), group: 'vault' }, { ...E('gunman', 1040, 352, 1, null, 0), group: 'vault' }, { ...E('gunman', 1110, 352, 1, null, 0), group: 'vault' },
         E('brute', 520, 352, 1), T(400, 352, 1, null, 4),
         T(136, 224, 1), T(224, 224, -1, [176, 232]), E('gunman', 184, 160, 1, null, 3),
         E('shotgunner', 640, 224, -1),

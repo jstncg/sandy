@@ -90,8 +90,9 @@ export const FLOOR = {
       next: { x0: 1192, y0: 0, x1: 1208, y1: 64 },
       // Dec 4 slow-time pass. S7: the ground-floor gunman is a lookout facing away; if he sees Kit, three alarm shutters
       // roll down along the floor one after another. Roll under each in slow time, or get sealed in with that pocket's
-      // men (a shutter rolls back up once the men on Kit's side of it are dead). S8: both wall lasers watch the middle
-      // floor from either end, one a beat after the other: in slow time, send each shot home. B2: the roof stays an
+      // men (a shutter rolls back up once the men on Kit's side of it are dead). S8: the wall laser at the west end and
+      // the ceiling laser over the middle both cover the middle floor, the second 0.15 s behind: their shots land inside one
+      // slash cooldown, so only slow time sends both home (e2e-solve proves both ways). B2: the roof stays an
       // open fight, the stage's brawl.
       pockets: {
         g1: { x0: 0, x1: 320, y0: 300, y1: 360 }, g2: { x0: 328, x1: 600, y0: 300, y1: 360 },
@@ -103,7 +104,7 @@ export const FLOOR = {
         { ...G(700, 352, 1), pocket: 'g3', alarm: 'lookout-2-3', turnEvery: 3.2 }, { ...T(860, 352, -1, [800, 880]), pocket: 'g3' },
         { ...T(1150, 352, -1), pocket: 'g4' }, { ...G(1030, 288, -1), pocket: 'g4' },
         { kind: 'turret', id: 'laser-2-3a', x: 372, y: 200, face: 1, mount: 'wall', mustKill: true, patrol: null, turnEvery: 0 },
-        { kind: 'turret', id: 'laser-2-3b', x: 872, y: 104, face: -1, mount: 'ceiling', mustKill: true, patrol: null, turnEvery: 0, lag: 0.15 },
+        { kind: 'turret', id: 'laser-2-3b', x: 700, y: 104, face: -1, mount: 'ceiling', mustKill: true, patrol: null, turnEvery: 0, lag: 0.15 },
         T(150, 224, 1, [80, 300]), T(640, 224, 1, [600, 760]), G(870, 224, -1),
         G(344, 160, 1),
         { ...T(150, 96, 1, [80, 220]), pocket: 'roof' },
