@@ -56,8 +56,18 @@ export function createBoss(room) {
     waveSent: false, hurtT: 0, flashT: 0, barFlash: 0, gunOut: false, gunT: 0, bulletsRef: null, dead: false,
     shot: 0, aimT: 0, aimDir: null, dir: 1, minesLeft: 0, mineT: 0, blocked: 0, sparks: [], lastSlash: null,
   };
+  // The entrance (Justin's drawing, Dec 4): Kit starts on the skylight's last grate; it gives way and he drops down the
+  // shaft to the middle of the floor; then the Collector walks out of the freight door on the right. After a death
+  // (room.bossMet) Kit still drops in, but the Collector is already standing there.
+  if (ar.grate) {
+    for (let tx = ar.grate.tx0; tx < ar.grate.tx1; tx++) room.tiles[ar.grate.ty * room.tw + tx] = ONEWAY; // whole again
+    b.state = 'enter'; b.gapT = 999; b.walkIn = !!(ar.enter && !room.bossMet); b.grateT = room.bossMet ? ENTER.REBREAK : ENTER.BREAK;
+    if (b.walkIn) { b.x = ar.enter.x; b.facing = -1; }
+  }
   return b;
 }
+// Entrance timing (world s, px/s): the grate holds through the 0.5 s ready beat, then breaks; he walks in at WALK_IN.
+export const ENTER = { BREAK: 0.75, REBREAK: 0.55, LAND: 0.25, WALK_IN: 85 };
 
 // Restart the current phase (Kit died): his spot, the attack list from the top, and he gets back ONE hit, never past
 // the phase start (fun check: losing the whole phase to a shot in the back 'made me want to stop').
@@ -92,7 +102,7 @@ function killKit(p, events, by) {
   if (!events.some((e) => e.type === 'killPlayer')) events.push({ type: 'killPlayer', by });
 }
 const alive = (b) => !['downed', 'dead'].includes(b.state);
-const vulnerableState = (b) => !['hurt', 'shift', 'downed', 'dead'].includes(b.state);
+const vulnerableState = (b) => !['hurt', 'shift', 'downed', 'dead', 'enter'].includes(b.state);
 
 function setState(b, s, t = 0) { b.state = s; b.t = t; }
 function nextAttack(b) {
@@ -132,6 +142,31 @@ export function updateBoss(b, ctx, dt, events) {
   const dx = p.x - b.x;
 
   switch (b.state) {
+    case 'enter': { // see createBoss: the grate breaks, Kit lands, the Collector walks in (or is already there)
+      b.vx = 0;
+      const gr = ar.grate;
+      if (!b.broke && b.t >= b.grateT) {
+        b.broke = true; b.landT = 0;
+        for (let tx = gr.tx0; tx < gr.tx1; tx++) room.tiles[gr.ty * room.tw + tx] = 0;
+        events.push({ type: 'shake', k: 2.5 }); events.push({ type: 'spark', x: (gr.tx0 + gr.tx1) * 4, y: gr.ty * 8 + 4 });
+        events.push({ type: 'noise', x: (gr.tx0 + gr.tx1) * 4, y: ar.floorY, r: 60 });
+      }
+      if (!b.broke) break;
+      if (p.grounded && !p.caught) b.landT += dt; // Kit is down: give him a beat, then the door
+      if (b.landT < ENTER.LAND) break;
+      if (b.walkIn) {
+        b.doorOpen = Math.min(1, (b.doorOpen || 0) + dt * 3);
+        if (b.doorOpen < 1) break;
+        b.vx = -ENTER.WALK_IN; b.x = Math.max(ar.bossStart.x, b.x + b.vx * dt); b.facing = -1;
+        if (b.x > ar.bossStart.x) break;
+        b.vx = 0; b.walkIn = false; room.bossMet = true;
+      }
+      b.doorOpen = 0; room.bossMet = true;
+      if (Math.abs(dx) > 2) b.facing = sign(dx);
+      toIdle(b); b.gapT = K.INTRO;
+      events.push({ type: 'bossIntro' });
+      break;
+    }
     case 'idle': {
       // keep a working distance from Kit, face him, then start the next attack in the list
       if (Math.abs(dx) > 2) b.facing = sign(dx);
@@ -476,7 +511,7 @@ export function slashBoss(b, hitFn, dx, dy, player, events) {
     m.state = 'boom'; m.t = 0; m.dud = true; // a slash pops it where it is, harmlessly (mines are danger, not damage)
     events.push({ type: 'spark', x: m.x, y: m.y });
   }
-  if (b.state === 'dead' || (slash && b.lastSlash === slash)) return false;
+  if (b.state === 'dead' || b.state === 'enter' || (slash && b.lastSlash === slash)) return false; // not in the fight until he's in the room
   const box = bodyBox(b);
   let touched = false;
   for (const k of [0.1, 0.35, 0.6, 0.85]) {
@@ -697,6 +732,13 @@ export function drawBoss(b, D, cam, t) {
   const sx = Math.round(b.x - cam.x), sy = Math.round(b.y - cam.y), f = b.facing;
   const P = paint(b, t);
   const shake = b.state === 'chargeTell' || b.state === 'stompTell' ? Math.round(Math.sin(b.clock * 70)) : 0;
+  const door = b.ar.enter && b.ar.enter.door;
+  if (b.state === 'enter' && door && b.doorOpen > 0) { // the freight door rolled up: black behind it, a warm spill on the floor
+    const h = Math.round((door.y1 - door.y0) * b.doorOpen);
+    for (let y = door.y1 - h; y < door.y1; y++) for (let x = door.x0; x < door.x1; x++) D.px(Math.round(x - cam.x), Math.round(y - cam.y), [8, 6, 9]);
+    for (let i = 0; i < 40; i++) { const x = Math.round(door.x0 - i - cam.x), y = Math.round(door.y1 - 1 - cam.y), a = Math.round(140 * b.doorOpen * (1 - i / 40)); D.px(x, y, [255, 190, 120], a); D.aux(x, y, 0, a); }
+  }
+  if (b.state === 'enter' && b.walkIn && !(b.doorOpen >= 1)) return; // still behind the door
   outlineAndBlit(D, b, sx + shake, sy, b.flashT > 0.06);
   void P;
   // stun stars, shift roar rings, the hold's steam

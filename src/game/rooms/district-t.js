@@ -7,6 +7,8 @@ import { TILE, W, H, rng, hash2 } from '../../engine/core.js';
 import { createLayer, hex, shade, mix, bayer, drawText } from '../../engine/painter.js';
 import { C, hanzi, hangulSyllable, scribble, window_, acBox, drainPipe, meterBox, poster, laundry, streak, crate, sign as bladeSign, plasticCrate, cardboard, plant, slatCrate } from './market.js';
 
+import { dressRoom } from './dress.js';
+
 const px = (t) => t * TILE;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1019,6 +1021,7 @@ export function dress(room, id) {
   if (id === 't2') return dressT2(room);
   if (id === 't3') return dressT3(room);
   if (id === 't4') return dressT4(room);
+  if (id === 't5' || id === 't6' || id === 't7') return dressRoom(room, id === 't6' ? 'block' : 'rooftop', { seed: id.charCodeAt(1) * 13 });
   return room;
 }
 

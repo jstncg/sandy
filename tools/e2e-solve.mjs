@@ -252,7 +252,7 @@ if (false) { // 3-7: falling into the electric pit below the walkway ends the tr
 { // 5-1: a death restarts the whole fight (Justin, Dec 3)
   const { page, ev } = await open('5-1');
   const r = await ev(() => {
-    const g = __game, p = g.player, B = g.boss; __step(30); B.hits = 4; B.phase = 1; B.waveSent = true; p.graceT = 0; p.invuln = 0;
+    const g = __game, p = g.player, B = g.boss; __step(30); while (B.state === 'enter') __step(1); B.hits = 4; B.phase = 1; B.waveSent = true; p.graceT = 0; p.invuln = 0;
     let f = 0; while (f++ < 900 && g.floor.deaths === 0) __step(1);
     __step(80); return { deaths: g.floor.deaths, hits: g.boss.hits, phase: g.boss.phase, fresh: g.boss !== B };
   });
@@ -262,7 +262,7 @@ if (false) { // 3-7: falling into the electric pit below the walkway ends the tr
 { // 5-1: a roll into the Collector passes through him and leaves Kit at his back
   const { page, ev } = await open('5-1');
   const r = await ev(() => {
-    const g = __game, p = g.player, B = g.boss; __step(30);
+    const g = __game, p = g.player, B = g.boss; __step(30); while (B.state === 'enter') __step(1);
     const side0 = Math.sign(p.x - B.x), key = side0 < 0 ? 'KeyD' : 'KeyA';
     p.x = B.x + side0 * 30; __step(1);
     __key(key, true); __key('KeyS', true); __step(1); __key('KeyS', false); __step(30); __key(key, false); __step(2);

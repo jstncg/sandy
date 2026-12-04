@@ -1,162 +1,93 @@
-// Floor 4, Triad Tower: everything at once, the densest floor (study sections 14.4 and 15, recs 17 and 19).
-// t1 Tower Face (one climb zone), t2 Tower Stairs (one zone per storey, template A: the way up alternates sides so
-// Kit crosses every floor), the lift shaft breather, then t3 Jade Hall (tables, then the vault).
-// New this floor: the parry thug (4-2) and doors as weapons (4-3). Everything else is a known tool in harder mixes.
+// Floor 4, Triad Tower: Justin's own layout (Dec 4), from his three drawings, each section one room 2-2.5 screens
+// wide (t5, t6, t7; geometry in src/game/rooms/t-geo.js). Every enemy kind, parry thugs included: the last stage
+// before the Collector is the hardest. Plain climbs are 4 tiles or less; 4-1 is climbed with wall hops (his call:
+// "climb up 3 flights with wall hop"), so it carries wallHop: true. tools/check-reach.mjs proves both.
+// The old eight zones over t1-t3 are in git history (before Dec 4).
+const T = (x, y, face, patrol = null, turnEvery = 0) => ({ kind: 'thug', x, y, face, patrol, turnEvery });
+const E = (kind, x, y, face, patrol = null, turnEvery = 0) => ({ kind, x, y, face, patrol, turnEvery });
+const door = (tx, ty, th, face = -1) => ({ kind: 'door', tx, ty, th, face });
+const corridor = (id, x, y, to) => ({ kind: 'corridor', id, x, y, to });
+
 export const FLOOR = {
   id: 4, name: 'TRIAD TOWER', sub: 'EVERYTHING AT ONCE',
   zones: [
-    // 4-1 tower face climb, gunmen in the windows (Hotline Miami's window gunman): Kit starts on the pillar top; three
-    // gunmen hold the top ledge. Solution: climb the tower wall (or chain the two lanterns), slow time when the aim
-    // lines appear and deflect, pop over the lip and slash.
+    // 4-1 (his drawing 1, room t5): in from the street on the right. Two men out front (a shotgunner watching the
+    // arcade), the shutter under the neighbour with a brute right behind it (slash it into him), a parry thug at the
+    // foot of the light-well. Wall-hop up three flights: a thug on setback B, a gunman on setback A covering the well.
+    // Over the gantry (a thug) with a gunman up on the neighbour's roof, then the flat annex roof: a thug, a brute,
+    // the live arcs to roll under, a shotgunner and a thug at the service door. Every man down, then in the door.
     {
-      id: '4-1', room: 't1',
-      box: { x0: 232, y0: 8, x1: 720, y1: 1088 },
-      entry: { x: 412, y: 416 },
-      gate: { tx: 88, ty: 1, tw: 1, th: 9 },
-      next: { x0: 712, y0: 40, x1: 720, y1: 80 },
+      id: '4-1', room: 't5', wallHop: true,
+      box: { x0: 0, y0: 0, x1: 1200, y1: 512 },
+      entry: { x: 1160, y: 464 },
+      gate: { tx: 3, ty: 14, tw: 1, th: 4 },
+      next: { x0: 0, y0: 112, x1: 16, y1: 144 },
       enemies: [
-        { kind: 'gunman', x: 504, y: 80, face: 1, patrol: null, turnEvery: 3 },
-        { kind: 'gunman', x: 584, y: 80, face: 1, patrol: null, turnEvery: 5 }, // backs to the lip: the climb ends in a choice, not a shot
-        { kind: 'gunman', x: 656, y: 80, face: 1, patrol: [632, 680], turnEvery: 0 },
+        T(1040, 464, -1, [1000, 1084]),
+        E('shotgunner', 912, 464, -1, null, 0),
+        E('brute', 760, 464, 1), T(704, 464, -1, [680, 760]),
+        E('parry', 624, 464, 1),
+        T(540, 352, 1, [520, 568]),
+        E('gunman', 476, 240, 1, null, 3),
+        T(600, 144, -1, [560, 660]),
+        E('gunman', 780, 112, -1, null, 3),
+        T(380, 144, 1, [340, 430]), E('brute', 300, 144, 1),
+        E('shotgunner', 152, 144, 1), T(72, 144, 1, [48, 120]),
       ],
       items: [],
-      props: [],
+      props: [door(98, 54, 4, -1)],
+      prompt: 'JUMP OFF THE WALLS TO CLIMB',
     },
-    // 4-2 storey 1, safe intro to the parry thug (new type, template A floor): he faces the entry, three thugs behind
-    // him. Solution: a frontal slash bounces, so roll through him (or wait out his swing) and slash his back, then
-    // the thugs; the way up is the ladder of ledges back at the entry.
+    // 4-2 (his drawing 2, room t6): the building. Down the back stairs (a thug on them) into the basement: a shotgunner,
+    // the shutter with a brute behind it, a thug, a parry thug, a thug by the stairwell. Up the stairwell to storey 1
+    // (a gunman, a thug, the shutter with a thug behind it, a brute, a thug), up through the hall floor: two thugs, the
+    // mezzanine gunman (step up on the safes), a thug, the live arcs to roll, a shotgunner and a thug. Drop into the
+    // atrium, climb its stair and the fire stairs to the top floor (a gunman, a thug), out the fire door top right.
+    // Corridors link the storeys: alerted men come up or down to Kit's floor through them.
     {
-      id: '4-2', room: 't2',
-      box: { x0: 0, y0: 440, x1: 784, y1: 640 },
-      entry: { x: 32, y: 632 },
-      gate: { tx: 1, ty: 61, tw: 21, th: 1 },
-      next: { x0: 8, y0: 440, x1: 176, y1: 486 },
+      id: '4-2', room: 't6',
+      box: { x0: 0, y0: 0, x1: 1280, y1: 512 },
+      entry: { x: 24, y: 352 },
+      gate: { tx: 158, ty: 6, tw: 1, th: 6 },
+      next: { x0: 1272, y0: 48, x1: 1288, y1: 96 },
       enemies: [
-        { kind: 'parry', x: 304, y: 632, face: -1, patrol: null, turnEvery: 0 },
-        { kind: 'thug', x: 440, y: 632, face: 1, patrol: null, turnEvery: 3 },
-        { kind: 'thug', x: 568, y: 632, face: -1, patrol: [520, 640], turnEvery: 0 },
-        { kind: 'thug', x: 704, y: 632, face: 1, patrol: null, turnEvery: 4 },
-      ],
-      items: [],
-      props: [],
-    },
-    // 4-3 storey 2, doors as weapons (template C with shop doors): a brute and a thug stand right behind two doors,
-    // a gunman between, a second brute and a gunman on the ledges up to storey 3. Solution: slash each door open into
-    // whoever is behind it, deflect the gunmen, bottle-free brute = get behind him.
-    {
-      id: '4-3', room: 't2',
-      box: { x0: 0, y0: 300, x1: 784, y1: 500 },
-      entry: { x: 196, y: 488 },
-      gate: { tx: 81, ty: 43, tw: 15, th: 1 },
-      next: { x0: 648, y0: 300, x1: 768, y1: 342 },
-      enemies: [
-        { kind: 'brute', x: 344, y: 488, face: -1, patrol: null, turnEvery: 0 },
-        { kind: 'gunman', x: 472, y: 488, face: 1, patrol: null, turnEvery: 3 },
-        { kind: 'thug', x: 584, y: 488, face: -1, patrol: null, turnEvery: 0 },
-        { kind: 'brute', x: 648, y: 488, face: -1, patrol: null, turnEvery: 0 },
-        { kind: 'gunman', x: 708, y: 448, face: -1, patrol: null, turnEvery: 0 },
-      ],
-      items: [],
-      props: [{ kind: 'sign', x: 460, y: 432, w: 26, h: 12 }, 
-        { kind: 'door', tx: 40, ty: 57, th: 4, face: 1 },
-        { kind: 'door', tx: 70, ty: 57, th: 4, face: 1 },
-      ],
-    },
-    // 4-4 storey 3, shotgunners and a turret: a ceiling turret covers the middle of the floor, two shotgunners, a
-    // thug, and a gunman on the ledge up to storey 4. Solution: slash the breaker by the entry to kill the turret (or
-    // roll its shot), roll the spreads, deflect the gunman.
-    {
-      id: '4-4', room: 't2',
-      box: { x0: 0, y0: 160, x1: 784, y1: 352 },
-      entry: { x: 632, y: 344 },
-      gate: { tx: 1, ty: 25, tw: 21, th: 1 },
-      next: { x0: 8, y0: 160, x1: 176, y1: 198 },
-      enemies: [
-        { kind: 'shotgunner', x: 520, y: 344, face: -1, patrol: null, turnEvery: 3 },
-        { kind: 'thug', x: 432, y: 344, face: -1, patrol: [400, 464], turnEvery: 0 },
-        { kind: 'shotgunner', x: 256, y: 344, face: 1, patrol: null, turnEvery: 0 },
-        { kind: 'gunman', x: 136, y: 264, face: 1, patrol: null, turnEvery: 3 },
-        { kind: 'thug', x: 56, y: 344, face: 1, patrol: null, turnEvery: 4 },
-        { kind: 'turret', id: 'tu44', x: 360, y: 216, face: -1 },
-      ],
-      items: [],
-      props: [{ kind: 'sign', x: 508, y: 292, w: 26, h: 12 },
-        { kind: 'breaker', x: 600, y: 344, links: ['tu44'] },
-      ],
-    },
-    // 4-5 storey 4, everyone, choose the order (combination): one of every enemy type along the top floor. Solution is
-    // the player's; the open ceiling gives room to jump the brute and the parry thug.
-    {
-      id: '4-5', room: 't2',
-      box: { x0: 0, y0: 24, x1: 840, y1: 216 },
-      entry: { x: 196, y: 200 },
-      gate: { tx: 96, ty: 20, tw: 2, th: 5 },
-      next: { x0: 784, y0: 120, x1: 832, y1: 200 },
-      enemies: [
-        { kind: 'thug', x: 304, y: 200, face: 1, patrol: null, turnEvery: 3 },
-        { kind: 'gunman', x: 384, y: 200, face: 1, patrol: null, turnEvery: 3.5 },
-        { kind: 'brute', x: 472, y: 200, face: -1, patrol: null, turnEvery: 0 },
-        { kind: 'shotgunner', x: 560, y: 200, face: -1, patrol: null, turnEvery: 0 },
-        { kind: 'parry', x: 648, y: 200, face: -1, patrol: [624, 704], turnEvery: 0 },
-        { kind: 'gunman', x: 744, y: 200, face: -1, patrol: null, turnEvery: 0 },
-      ],
-      items: [],
-      props: [],
-    },
-    // 4-6 breather (template G): the lift shaft, no enemies, no gate. Wall-jump up the shaft to the top landing.
-    {
-      id: '4-6', room: 't2',
-      box: { x0: 600, y0: 24, x1: 960, y1: 640 },
-      entry: { x: 776, y: 200 },
-      next: { x0: 944, y0: 64, x1: 960, y1: 104 },
-      enemies: [],
-      items: [],
-      props: [],
-    },
-    // 4-7 Jade Hall, table hopping (template E, two routes: over the tables or along the floor): kitchen steam
-    // between the first two tables hides Kit from the table gunman. Solution: hop table to table under the steam's
-    // cover, deflect the far gunman, roll the shotgunner by the door.
-    {
-      id: '4-7', room: 't3',
-      box: { x0: 0, y0: 32, x1: 560, y1: 264 },
-      entry: { x: 32, y: 256 },
-      gate: { tx: 69, ty: 4, tw: 1, th: 28 },
-      next: { x0: 560, y0: 32, x1: 600, y1: 256 },
-      enemies: [
-        { kind: 'thug', x: 192, y: 232, face: 1, patrol: null, turnEvery: 3 },
-        { kind: 'thug', x: 272, y: 256, face: -1, patrol: [240, 304], turnEvery: 0 },
-        { kind: 'gunman', x: 352, y: 232, face: -1, patrol: null, turnEvery: 0 },
-        { kind: 'brute', x: 432, y: 256, face: -1, patrol: null, turnEvery: 0 },
-        { kind: 'gunman', x: 512, y: 232, face: -1, patrol: null, turnEvery: 3 },
-        { kind: 'shotgunner', x: 548, y: 256, face: -1, patrol: null, turnEvery: 0 },
-      ],
-      items: [{ kind: 'bottle', x: 56, y: 256 }],
-      props: [
-        { kind: 'steam', x: 288, y: 176, w: 24, h: 80, on: 2, off: 1.5 },
-      ],
-    },
-    // 4-8 set piece, the vault alarm (template F door arena, one per floor): two lookouts on the balcony, a thug and a
-    // brute on the floor, and the vault door at the far end with a parry thug and a thug behind it (`wave: 2`: if the
-    // engine supports waves they wait behind the door until the first four are down). Solution: deflect the balcony,
-    // get behind the brute, then slash the vault door into the pair behind it.
-    {
-      id: '4-8', room: 't3', alarm: true,
-      box: { x0: 552, y0: 32, x1: 1040, y1: 264 },
-      entry: { x: 576, y: 256 },
-      gate: { tx: 129, ty: 4, tw: 1, th: 28 },
-      next: { x0: 1040, y0: 32, x1: 1128, y1: 96 },
-      enemies: [
-        { kind: 'thug', x: 696, y: 256, face: 1, patrol: [672, 744], turnEvery: 0 },
-        { kind: 'gunman', x: 760, y: 160, face: 1, patrol: null, turnEvery: 3 },
-        { kind: 'gunman', x: 904, y: 160, face: 1, patrol: null, turnEvery: 0 },
-        { kind: 'brute', x: 840, y: 256, face: -1, patrol: null, turnEvery: 0 },
-        { kind: 'parry', x: 992, y: 256, face: -1, patrol: null, turnEvery: 0, wave: 2 },
-        { kind: 'thug', x: 1016, y: 256, face: -1, patrol: null, turnEvery: 0, wave: 2 },
+        T(152, 416, -1),
+        E('shotgunner', 520, 480, 1),
+        E('brute', 672, 480, -1), T(800, 480, 1, [760, 880]), E('parry', 1000, 480, -1), T(1120, 480, 1, null, 3),
+        E('gunman', 1080, 352, -1, null, 3), T(900, 352, -1, [860, 960]), T(648, 352, 1), E('brute', 520, 352, 1), T(400, 352, 1, null, 4),
+        T(136, 224, 1), T(224, 224, -1, [176, 232]), E('gunman', 184, 160, 1, null, 3), T(400, 224, -1, [376, 440]),
+        E('shotgunner', 640, 224, -1), T(760, 224, 1, [720, 792]),
+        E('gunman', 700, 96, -1, null, 3), T(1000, 96, 1, [940, 1080]),
       ],
       items: [],
       props: [
-        { kind: 'door', tx: 121, ty: 28, th: 4, face: 1 },
+        door(80, 55, 5, 1), door(84, 39, 5, 1),
+        corridor('B1', 416, 480, 'S1'), corridor('S1', 560, 352, 'B1'),
+        corridor('S2', 1000, 352, 'B2'), corridor('B2', 1104, 480, 'S2'),
+        corridor('S3', 600, 352, 'H1'), corridor('H1', 704, 224, 'S3'),
       ],
+      prompt: 'ROLL THROUGH THE LIVE WIRES',
+    },
+    // 4-3 (his drawing 3, room t7), the stage finale: on the den block's roof (a thug, the live arcs to roll under, a
+    // gunman, a thug). Into the den from the scaffold (a shotgunner, a brute and a parry thug waiting inside), the
+    // scaffold's boards (a thug up top, a thug mid), the street (a thug), up to the sign tower (a gunman), over the
+    // electric pit to the last block (a thug, a shotgunner), its steps (a gunman, then a brute), out top right.
+    {
+      id: '4-3', room: 't7',
+      box: { x0: 0, y0: 0, x1: 1360, y1: 448 },
+      entry: { x: 16, y: 160 },
+      gate: { tx: 168, ty: 5, tw: 1, th: 6 },
+      next: { x0: 1352, y0: 40, x1: 1368, y1: 88 },
+      enemies: [
+        T(120, 160, 1, null, 3), E('gunman', 264, 160, 1, null, 3), T(330, 160, -1, [296, 350]),
+        E('shotgunner', 90, 288, 1), E('brute', 180, 288, 1), E('parry', 280, 288, 1),
+        T(600, 192, -1, [560, 660]), T(560, 352, 1, [456, 660]), T(680, 416, -1, [600, 728]),
+        E('gunman', 784, 160, -1, null, 3),
+        T(960, 152, 1, [912, 1040]), E('shotgunner', 1080, 152, -1),
+        E('gunman', 1216, 120, -1, null, 3), E('brute', 1320, 88, -1),
+      ],
+      items: [],
+      props: [],
     },
   ],
 };
