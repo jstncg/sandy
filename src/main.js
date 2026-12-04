@@ -15,6 +15,7 @@ import { getFloor, zoneIndex, FLOORS, TEAL, counted, aliveCount, closeGate, open
 import { updateCorridors } from './game/corridors.js';
 import { createProps, resetProps, updateProps, slashProps, shotProps, alarmProps, failsafeProps, losBlocked, drawProps, drawCorridors, propLights, setPropsUsed } from './game/props.js';
 import { createBoss, resetBossPhase, updateBoss, slashBoss, drawBoss, bossLights, drawBossBar } from './game/boss.js';
+import { createScores } from './game/scores.js';
 import { createRonin, updateRonin, slashRonin, drawRonin, roninLights, drawRoninBar, drawRoninLine, roninSandeOn, roninRealTime, roninFrozen, RONIN } from './game/ronin.js';
 
 const canvas = document.getElementById('game');
@@ -35,6 +36,8 @@ dynKeep.px = (x, y, c, a = 255) => { dyn.px(x, y, c, a); if (a > 120) dyn.aux(x,
 dynKeep.rect = (x, y, rw, rh, c, a = 255) => { for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) dynKeep.px(x + i, y + j, c, a); };
 const R = rng(99);
 const blood = createBlood(); window.__blood = blood;
+const scores = createScores(params); window.__scores = scores; // usernames + global leaderboard (src/game/scores.js, worker/index.js)
+const ui = { get hud() { return hud; }, drawText, textWidth, bigText: (...a) => bigText(...a), W, H };
 
 const game = {
   state: params.has('play') ? 'play' : 'title', time: 0, room: null, player: null, enemies: [], pickups: [],
@@ -52,7 +55,7 @@ const game = {
 setPropsUsed(game.used); // key glyphs (props.js) disappear once Kit has used their move
 window.__game = game;
 window.__audio = () => audio; // test hook: the music scene and track states (e2e-music)
-if (params.has('test')) { window.__menuItems = () => menuItems(); window.__startReplay = (segs) => startReplay(segs); window.__resetZone = (m) => resetZone(m); window.__goOn = (n) => goOnFrom(n); window.__killKit = (ev) => killKit(ev || { type: 'caught', by: 'laser' }); window.__enterZone = (i) => enterZone(i, true); } // test hooks
+if (params.has('test')) { window.__menuItems = () => menuItems(); window.__startReplay = (segs) => startReplay(segs); window.__resetZone = (m) => resetZone(m); window.__goOn = (n) => goOnFrom(n); window.__killKit = (ev) => killKit(ev || { type: 'caught', by: 'laser' }); window.__enterZone = (i) => enterZone(i, true); window.__advanceZone = (i) => advanceZone(i); } // test hooks
 function loadSettings() {
   const s = { shake: true, hitpause: true, master: 0.8, music: 1, sfx: 1, mute: false };
   try { Object.assign(s, JSON.parse(localStorage.getItem('small-change-settings') || '{}')); } catch (e) { /* storage off */ }
@@ -242,6 +245,7 @@ function startFloor(n, zoneId) {
   game.results = null; game.ended = false; game.msgT = 0;
   enterZone(zoneId ? zoneIndex(f, zoneId) : 0, true);
   game.titleCard = { s: f.name, sub: f.sub || '', t: 3.2, fast: true };
+  if (game.state !== 'title') scores.startRun(n); // the server notes when the stage began (its time check)
   if (game.state !== 'title' && (!params.has('test') || params.has('saves'))) try { localStorage.setItem('small-change-floor', String(n)); } catch (e) { /* storage off */ }
 }
 // The end (Justin, Dec 3): THANKS FOR PLAYING, then back to the menu. Dec 4 (Justin: "after the collector, it should say
@@ -251,7 +255,7 @@ const END_MENU = { id: 'menu', s: 'EXIT TO MAIN MENU' }, END_RONIN = { id: 'roni
 let END_BTNS = [END_MENU];
 const RONIN_FLOOR = 6;
 function startSecret() { startFloor(RONIN_FLOOR); game.state = 'play'; game.missQuietT = 0.4; game.roninEndT = 0; game.bossEndT = 0; }
-function endBtnRects() { return END_BTNS.map((b, i) => { const w = textWidth(b.s) + 16; return { ...b, x: Math.floor((W - w) / 2), y: 150 + i * 22, w, h: 15 }; }); }
+function endBtnRects() { return END_BTNS.map((b, i) => { const w = textWidth(b.s) + 16; return { ...b, x: Math.floor((W - w) / 2), y: 192 + i * 22, w, h: 15 }; }); }
 function updateEnd(dt) {
   game.endT = (game.endT || 0) + dt;
   const rs = endBtnRects(), mx = input.mouse.x, my = input.mouse.y;
@@ -269,7 +273,8 @@ function drawEnd() {
   const k = clamp((game.endT || 0) / 0.8, 0, 1);
   hud.rect(0, 0, W, H, [6, 4, 10], Math.round(200 * k));
   const t = 'THANKS FOR PLAYING', tw = textWidth(t) * 3;
-  bigText(hud, t, Math.floor((W - tw) / 2), 70, 3, [255, 150, 225].map((v) => Math.round(v * k)));
+  bigText(hud, t, Math.floor((W - tw) / 2), 30, 3, [255, 150, 225].map((v) => Math.round(v * k)));
+  if (k > 0.5) scores.drawOverall(ui, 160, 54, 160, 8);
   endBtnRects().forEach((r, i) => {
     const sel = (game.endSel || 0) === i, off = false;
     hud.rect(r.x, r.y, r.w, r.h, sel ? [40, 20, 46] : [16, 10, 20], Math.round(230 * k));
@@ -353,11 +358,13 @@ function menuItems() {
     { id: 'levels', s: 'LEVEL SELECT' },
     { id: 'settings', s: 'SETTINGS' },
     { id: 'controls', s: 'CONTROLS' },
+    { id: 'name', s: scores.S.me ? 'NAME: ' + scores.S.me.name : 'SIGN UP' }, // the scoreboard name (scores.js)
   ];
 }
 function menuRects(items) {
   const m = game.menu, top = m.page === 'controls' ? 228 : m.page === 'settings' ? 76 : 92, w = m.page === 'settings' ? 240 : 150;
-  return items.map((it, i) => ({ ...it, x: Math.floor((W - w) / 2), y: top + i * 19, w, h: 15 }));
+  const x = m.page === 'main' && !m.inPause ? 60 : Math.floor((W - w) / 2); // main page: the leaderboard sits to its right
+  return items.map((it, i) => ({ ...it, x, y: top + i * 19, w, h: 15 }));
 }
 function menuGo(page) { game.menu.page = page; game.menu.sel = page === 'main' ? 0 : 0; if (page === 'main') { const it = menuItems(); game.menu.sel = it[0].off ? 1 : 0; } }
 function ensureMenu() { if (!game.menu) { game.menu = { page: 'main', sel: 0 }; menuGo('main'); } }
@@ -387,6 +394,7 @@ function updateMenu() {
     case 'continue': playFrom(() => startFloor(savedFloor() || 1)); break;
     case 'new': try { localStorage.removeItem('small-change-floor'); } catch (e) { /* storage off */ } playFrom(() => startFloor(1)); break;
     case 'levels': case 'settings': case 'controls': menuGo(it.id); break;
+    case 'name': scores.openEntry(); break;
     case 'floor': playFrom(() => startFloor(it.n)); break;
     case 'secret': playFrom(() => startSecret()); break;
     case 'back': if (m.inPause) { game.menu = null; return; } menuGo('main'); break;
@@ -421,6 +429,8 @@ function drawMenu() {
 function endGame(offerRonin = false) {
   END_BTNS = offerRonin ? [END_MENU, END_RONIN] : [END_MENU];
   progress.endSeen = true; if (game.floor && game.floor.n === RONIN_FLOOR) progress.ronin = true; saveRun();
+  if (game.floor && game.floor.n === RONIN_FLOOR) scores.finishRun(RONIN_FLOOR, { timeMs: game.floor.t * 1000 }); // ??? has no results card
+  scores.refreshOverall();
   game.state = 'end'; game.endT = 0; game.endSel = 0; game.results = null; game.msgT = 0;
   if (!params.has('test')) try { localStorage.removeItem('small-change-floor'); } catch (e) { /* storage off */ }
   return;
@@ -575,6 +585,7 @@ function advanceZone(i) {
     game.state = 'results';
     const fl = game.floor, kills = game.kills - fl.kills0;
     game.results = { name: f.name, n: fl.n, time: fl.t, deaths: fl.deaths, kills, score: fl.score, combo: fl.bestCombo, rank: floorRank(fl, kills) };
+    scores.finishRun(fl.n, { timeMs: fl.t * 1000 });
     game.slow.on = false; game.slow.vis = 0; game.titleCard = null; game.msgT = 0; game.clearPop = 0;
     if (STAGE_REPLAYS && !SCENE_REPLAYS && hasReplay()) { const n = fl.n; startReplay(null, () => goOnFrom(n)); if (audio.tvOn) audio.tvOn(); }
     return;
@@ -1081,15 +1092,18 @@ function drawZoneHud() {
     bigText(hud, 'CLEAR', Math.floor((W - textWidth('CLEAR') * 3) / 2), 70, 3, c);
   }
 }
-function drawResults() { // no numbers (Justin, Dec 3): the floor's name, CLEAR, the replay and go on
+function drawResults() { // Dec 4 (Justin: "just a timer for speed"): the stage's time and the world's fastest; then go on
   const r = game.results;
-  hud.rect(110, 78, 260, 110, [8, 7, 12], 235);
+  hud.rect(120, 40, 240, 196, [8, 7, 12], 235);
   const title = r.name + ' CLEAR';
-  const sc = textWidth(title) * 2 > 240 ? 1 : 2;
-  bigText(hud, title, Math.floor((W - textWidth(title) * sc) / 2), 96, sc, TEAL);
-  if (hasReplay()) { const rp = 'R: WATCH THE REPLAY'; drawText(hud, rp, Math.floor((W - textWidth(rp)) / 2), 140, DIM); }
-  const s = 'PRESS SPACE', k = 0.65 + 0.35 * Math.sin(game.time * 3);
-  drawText(hud, s, Math.floor((W - textWidth(s)) / 2), 160, WHITE.map((v) => Math.round(v * k)));
+  const sc = textWidth(title) * 2 > 220 ? 1 : 2;
+  bigText(hud, title, Math.floor((W - textWidth(title) * sc) / 2), 50, sc, TEAL);
+  const t = scores.fmtClock(r.time * 1000);
+  bigText(hud, t, Math.floor((W - textWidth(t) * 3) / 2), 66, 3, WHITE);
+  scores.drawStage(ui, r.n, 140, 90);
+  const k = 0.65 + 0.35 * Math.sin(game.time * 3), s = 'PRESS SPACE';
+  if (hasReplay()) { const rp = 'R: WATCH THE REPLAY'; drawText(hud, rp, Math.floor((W - textWidth(rp)) / 2), 212, DIM); }
+  drawText(hud, s, Math.floor((W - textWidth(s)) / 2), 224, WHITE.map((v) => Math.round(v * k)));
 }
 
 function snapCamera() {
@@ -1268,7 +1282,7 @@ function update(dt) {
   game.time += dt;
   if (game.state === 'end') { updateEnd(dt); input.endStep(); return; }
   if (game.state === 'title') {
-    updateMenu();
+    if (!scores.updateEntry(input, dt)) updateMenu(); // the sign-up box, while open, takes the keys
     titleCam(dt);
     input.endStep();
     return;
@@ -1798,6 +1812,9 @@ function drawHud() {
     const s = 'A RAINY NIGHT. ONE SMALL BLADE. THE WHOLE TRIAD.';
     drawText(hud, s, Math.floor((W - textWidth(s)) / 2), 40, DIM);
     drawMenu();
+    if (game.menu && game.menu.page === 'main') scores.drawOverall(ui, 240, 70, 180);
+    scores.drawWelcome(ui);
+    scores.drawEntry(ui);
     drawCrosshair(null);
     return;
   }
@@ -2155,7 +2172,8 @@ function render() {
   if (game.room.hooks && game.room.hooks.drawDyn) game.room.hooks.drawDyn(api, dyn, cam);
   if (game.state !== 'replay') drawHud();
   if (game.state !== 'title' && game.room.hooks && game.room.hooks.drawHud) game.room.hooks.drawHud(api, hud);
-  if (game.state !== 'title' && game.state !== 'replay' && game.floor) { drawZoneHud(); drawRestartPrompt(); drawKitTag(cam); drawLastEnemy(cam); } // no score, combo or numbers anywhere (Justin, Dec 3)
+  if (game.state !== 'title' && game.state !== 'replay' && game.floor) { drawZoneHud(); drawRestartPrompt(); drawKitTag(cam); drawLastEnemy(cam); }
+  if ((game.state === 'play' || game.state === 'dead' || game.state === 'rewind' || game.state === 'door') && game.floor) scores.drawHud(ui, game.floor.t * 1000); // Dec 4: the stage clock (Justin: "just a timer for speed"); no score anywhere
   if (game.state === 'results' && game.results) drawResults();
   if (game.state === 'replay' && game.replay) drawReplay();
   if (rewindK > 0) drawRewind(rewindK);
