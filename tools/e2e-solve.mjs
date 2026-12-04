@@ -372,6 +372,9 @@ if (false) { // 3-7: falling into the electric pit below the walkway ends the tr
     while (f++ < 400 && B.state === 'enter') __step(1); // the drop-in entrance (Dec 4)
     p.x = 76; // Kit lands mid-floor now; this answer baits the charge from near the left wall (the old entry point)
     while (f++ < 1500 && B.state !== 'chargeTell') { p.invuln = 1; __step(1); }
+    // he chains now (boss2, Dec 4): a gun volley fired while the bot stood invulnerable can still be in the air when the
+    // charge tell starts. This answer is about the charge, so clear what he fired before it.
+    g.bullets.length = 0; for (const k of ['missiles', 'mines', 'waves']) if (Array.isArray(B[k])) B[k].length = 0;
     p.invuln = 0; const hits0 = B.hits, dir = B.dir; const dbg = []; const D = (t) => dbg.push([t, Math.round(p.x), Math.round(B.x), B.state, p.roll > 0]);
     D('tell');
     let g2 = 0; while (g2++ < 60 && B.state !== 'charge') __step(1);

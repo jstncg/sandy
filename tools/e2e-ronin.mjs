@@ -253,7 +253,9 @@ const r5 = await ev(() => {
   const { r, g } = __setup(120, null, 340, null, { sande: 0, actT: 0 }); r.hits = 4;
   __answer(9); for (let i = 0; i < 40 && r.state !== 'sandeWalk'; i++) __step(1);
   const c1 = __chaseCut(); __step(6); const c2 = __chaseCut();
-  __key('ShiftLeft', false); __step(60);
+  // 20 frames, not 60: since he is as fast as Kit (SLOWER 1.0) a Kit standing idle next to him in normal time is lunged
+  // within the second (his normal-time lunge kills, check 4), which isn't what this check is about
+  __key('ShiftLeft', false); __step(20);
   return { c1, c2, hits: r.hits, frac: +(1 - r.hits / __R.HITS).toFixed(3), state: r.state, alive: !__dead() };
 });
 check('5 rounds: after the 5th hit he is one hit from done (bar at 1/6) and the fight goes on', r5.hits === 5 && Math.abs(r5.frac - 1 / 6) < 0.01 && r5.alive && r5.state !== 'parting', r5);
