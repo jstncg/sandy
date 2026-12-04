@@ -9,7 +9,8 @@ const TP = (x, y, face, a, b) => T(x, y, face, [a, b]); // a thug walking a beat
 export const FLOOR = {
   id: 1, name: 'GOM MARKET', sub: 'LEARN THE BLADE',
   zones: [
-    // 1-1 (his drawing 1, room m4, 166x45): the market street. Two stall-canopy thugs and one on the street, a long open
+    // 1-1 (his drawing 1, room m4, 166x45): the market street. Kit starts inside a shop whose shutter is jammed over live
+    // arcs (roll out: the roll beat, before any fight). Two stall-canopy thugs and one on the street, a long open
     // stretch of street (Justin, Dec 4: more room before the arcs), the gate tower with live arcs under its jammed shutter
     // (roll through), then the climb. Justin (Dec 4): one thug a floor on the right side wasn't enough, so the street
     // under the car park, the car park deck, the gate tower walkway and the car park roof hold three each.
@@ -21,15 +22,20 @@ export const FLOOR = {
       next: { x0: 1320, y0: 104, x1: 1336, y1: 136 },
       enemies: [
         // Dec 4 cold play: three men converged on Kit within 1.2 s of the spawn. Now one at a time to learn the blade:
-        // a lone thug on the street with his back turned, then (out of his sight and shout) one on the block.
-        T(200, 328, 1), T(500, 296, -1),
+        // a lone thug on the street with his back turned. Then (out of his sight and shout, 400 px on) the Sandevistan
+        // beat: two men at the noodle bar facing each other just past the box truck. Kit comes off the truck between
+        // them; they're one group, so both wind up together and only slow time (Shift) cuts both before they land.
+        T(200, 328, 1),
+        { ...T(600, 328, 1), group: 'pincer' }, { ...T(680, 328, -1), group: 'pincer' },
         T(968, 328, -1), TP(1128, 328, -1, 1048, 1220), TP(1270, 328, 1, 1220, 1310),
         TP(1090, 232, -1, 1040, 1150), T(1200, 232, -1), TP(1280, 232, -1, 1230, 1310),
         T(800, 200, 1), TP(880, 200, -1, 840, 920), T(968, 200, -1),
         TP(1140, 136, 1, 1100, 1200), T(1228, 136, -1), T(1290, 136, -1),
       ],
-      items: [], props: [],
-      prompt: 'A D MOVE  W JUMP  CLICK SLASH  S ROLL',
+      items: [],
+      // no words (Justin, Dec 4): a pulsing keycap mark at each beat, gone once Kit first uses that move. S at the start
+      // shop's arced shutter (the roll), SHIFT at the box truck's east edge over the pincer (the Sandevistan).
+      props: [{ kind: 'glyph', x: 48, y: 328, key: 'S' }, { kind: 'glyph', x: 548, y: 296, key: 'SHIFT' }],
     },
     // 1-2 (his drawing 2, room m5, 150x40): two ways on. Over the top: the billboard walkway's two thugs, up onto the
     // market tower roof (thug). Or the street and the arcade passage through the tower (a thug inside). The wall laser

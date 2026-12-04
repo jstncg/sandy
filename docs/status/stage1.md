@@ -43,3 +43,18 @@ Retrospective
   with a thug on it and a fire-escape ladder (100..105) back up from the canal floor.
 - Checks: check-floors 0 errors; check-reach --nowall and full: all 41 platforms and exits; e2e-solve 21/21 (1-1 roll
   bots moved with the gate), e2e-zones 25/25; stage map unreachable 0.
+
+## 2026-12-04 (night): teaching beats, no words
+
+- Roll beat: Kit starts inside a dark noodle shop in 1-1. Its shutter (tiles 8..11) is jammed 2 tiles off the street and a
+  torn cable fills the gap with live arcs (9..11), so only a roll gets out, before any fight. An S keycap glyph sits
+  inside the shop. (A 1-tile crawl gap was the first idea; check-floors only models a standing body, so it used arcs.)
+- Sandevistan beat: past the lone thug, the box truck moved to 61..69; two thugs face each other at the noodle bar just
+  past it (600 and 680, group 'pincer', 400 px from the lone thug so his death doesn't wake them). Kit comes off the
+  truck between them. A SHIFT glyph sits on the truck's east end. The old thug on the truck roof is gone.
+- 1-1's word prompt is removed (the glyphs are the only text). 1-3 still has its wall-jump prompt.
+- Bots: roll out of the shop (on time and a tile early) plus a walk-in control that dies; the pincer cut in slow time
+  plus a no-slow control that dies. Stage 1 threat 33.0, RAMP OK; check-floors 0 errors; check-reach 41/41 both modes;
+  e2e-solve 55/55 and e2e-zones 27/27 (before the batch-av merge), e2e-solve 55/55 after it.
+- Retro: the bot first failed because a zone start gives Kit 1 s of grace (nobody notices him); bots that test noticing
+  must zero p.graceT. Worth a line in the e2e-solve header.
