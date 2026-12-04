@@ -24,7 +24,7 @@ const server = http.createServer((req, res) => { const p = path.join(root, decod
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 let fails = 0, checks = 0;
-const MIN_CHECKS = 32; // vacuous-truth guard
+const MIN_CHECKS = 34; // vacuous-truth guard
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 
 const HELPERS = () => {
@@ -47,7 +47,7 @@ const HELPERS = () => {
     __release();
     p.x = x; p.y = y ?? fy; p.vx = 0; p.vy = 0; p.graceT = 0; p.idleGrace = 0; p.invuln = o.invuln || 0; p.slashCD = 0; p.slash = null; p.roll = 0; p.rollCD = 0; p.facing = Math.sign(rx - x) || 1;
     r.x = rx; r.y = ry ?? fy; r.vx = 0; r.vy = 0; r.state = 'hunt'; r.t = 0; r.actT = o.actT ?? 0.4; r.sandeT = o.sande ?? 99; r.ghosts = []; r.opened = false; r.dropT = 0;
-    r.facing = Math.sign(x - rx) || -1; r.grounded = r.y === fy; r.airDashes = 0; r.climbT = 0; r.matched = false;
+    r.facing = Math.sign(x - rx) || -1; r.grounded = r.y === fy; r.airDashes = 0; r.climbT = 0; r.matched = false; r.stallT = 0; r.super = null;
     g.slow.on = false; g.slow.lock = false; g.slow.forced = false; g.slow.meter = 1; g.slow.k = 1; g.respawnFreeze = 0; g.hitstop = 0;
     __step(1); return { p, r, g };
   };
@@ -133,6 +133,24 @@ const down = await ev(() => {
   return { secs };
 });
 check('he drops through a catwalk to get back down to Kit', down.secs !== null && down.secs < 2, down);
+// Justin, Dec 4: camping the top platform. The Ronin is held on the floor (as if his climb failed); after STALL_T he
+// crouches (superTell), leaps all the way up (superJump), lands on Kit's perch and keeps hunting there.
+const camp = await ev(() => [['high catwalk', 240, 160, 120], ['left wall shelf', 40, 160, 150], ['right wall shelf', 440, 160, 330]].map(([name, x, y, rx]) => {
+  const { p, r } = __setup(x, y, rx, null, { invuln: 99 }); const fy = r.ar.floorY;
+  let tellAt = null, jumpAt = null, landAt = null, after = [];
+  for (let i = 0; i < 260; i++) {
+    p.x = x; p.y = y; p.vx = 0; p.vy = 0; p.invuln = 99; p.grounded = true;
+    if (r.state === 'hunt' && landAt === null) { r.x = rx; r.y = fy; r.vx = 0; r.vy = 0; r.climbT = 0; r.grounded = true; } // stuck below
+    __step(1);
+    if (r.state === 'superTell' && tellAt === null) tellAt = i;
+    if (r.state === 'superJump' && jumpAt === null) jumpAt = i;
+    if (jumpAt !== null && landAt === null && r.state === 'hunt') landAt = i;
+    if (landAt !== null) { after.push(r.state); if (after.length > 40) break; }
+  }
+  return { name, tell: tellAt && +(tellAt / 60).toFixed(2), jump: jumpAt && +(jumpAt / 60).toFixed(2), land: landAt && +(landAt / 60).toFixed(2), at: [Math.round(r.x), Math.round(r.y)], dx: Math.round(Math.abs(r.x - x)), states: [...new Set(after)] };
+}));
+check('Kit camping a high perch: after ~1.6 s the Ronin crouches, then leaps all the way up', camp.every((c) => c.tell >= 1.5 && c.tell <= 1.8 && c.jump - c.tell >= 0.3 && c.jump - c.tell <= 0.36), camp);
+check('he lands on Kit\'s perch beside him and keeps fighting there', camp.every((c) => c.land !== null && Math.abs(c.at[1] - 160) < 2 && c.dx <= 24 && c.states.length > 0 && !c.states.includes('superTell')), camp);
 
 // 3. normal time: Kit cannot hurt him
 const nt = await ev(() => {

@@ -4,7 +4,11 @@
 // One hit kills anyone, Kit included. Enemies patrol, notice Kit ("!") in 0.12 s, then fight. Every attack has a
 // tell (study rec 16). Dec 4 (Justin: "attack just a bit faster so im forced to use the sandevistan"), every tell
 // is 20% shorter: thug wind-up 0.16 s (was 0.2), parry 0.24 (0.3), brute 0.48 (0.6), gunman aim 0.18 (0.22), shotgunner
-// pump 0.24 (0.3), turret laser 0.32 (0.4). A slash kill cuts the body in two (upper half flies, both bleed); other kills knock out whole.
+// pump 0.24 (0.3), turret laser 0.32 (0.4). Dec 4 late (Justin: "make enemies much more aware ... swing faster and
+// shoot faster ... but dont speed it up too much"): about 18% quicker again: thug wind-up 0.13, parry 0.2, brute 0.4,
+// gunman aim 0.15 and 0.34 between shots, shotgunner pump 0.2, turret 0.27; recoveries and cooldowns likewise; notice
+// 0.06; a man feels Kit 48 px behind him (was 40). Bullet speeds are unchanged, so every deflect window is the same
+// (tools/check-enemy-tune.mjs). A slash kill cuts the body in two (upper half flies, both bleed); other kills knock out whole.
 // All updates take WORLD dt, so time slow slows them down. Deterministic: nothing here uses Math.random.
 import { approach, clamp, sign, rng, hash2, TILE, ART, W, H } from '../engine/core.js';
 import { moveX, moveY, onGround, lineOfSight, overlapsSolid, solidAtPx, tileAt, SOLID, ONEWAY, EMPTY } from './world.js';
@@ -14,19 +18,19 @@ import { NAV, plan, runAt, runBelow } from './nav.js';
 // ---------------------------------------------------------------------------------------------------------------
 // Tuning
 export const ENEMY_KINDS = {
-  thug: { w: 8, h: 30, walk: 34, run: 150, windup: 0.16, swing: 0.1, recover: 0.16, reach: 28, swingReach: 26, lunge: 150, hop: 250 },
-  gunman: { w: 8, h: 30, walk: 30, run: 95, aim: 0.18, lock: 0.08, cool: 0.42, near: 90, far: 190, range: 260, bullet: 500, hop: 250 },
-  brute: { w: 12, h: 38, walk: 24, run: 80, windup: 0.48, swing: 0.14, recover: 0.42, reach: 20, swingReach: 24, lunge: 40, hop: 230, block: true, stagger: 0.6, seeBack: 24 }, // slow and heavy: feels Kit only at his shoulder, so sneaking up behind him works
+  thug: { w: 8, h: 30, walk: 34, run: 150, windup: 0.13, swing: 0.1, recover: 0.13, reach: 28, swingReach: 26, lunge: 150, hop: 250 },
+  gunman: { w: 8, h: 30, walk: 30, run: 95, aim: 0.15, lock: 0.08, cool: 0.34, near: 90, far: 190, range: 260, bullet: 500, hop: 250 },
+  brute: { w: 12, h: 38, walk: 24, run: 80, windup: 0.4, swing: 0.14, recover: 0.35, reach: 20, swingReach: 24, lunge: 40, hop: 230, block: true, stagger: 0.6, seeBack: 24 }, // slow and heavy: feels Kit only at his shoulder, so sneaking up behind him works
   // pump 0.3 s (aim tracks, the last `lock` it holds still), then 5 pellets in a fan. Short range.
-  shotgunner: { w: 8, h: 30, walk: 28, run: 92, aim: 0.24, lock: 0.1, cool: 0.68, near: 36, far: 110, range: 150, bullet: 330, pellets: 5, spread: 0.13, pelletLife: 0.45, hop: 250 },
+  shotgunner: { w: 8, h: 30, walk: 28, run: 92, aim: 0.2, lock: 0.1, cool: 0.56, near: 36, far: 110, range: 150, bullet: 330, pellets: 5, spread: 0.13, pelletLife: 0.45, hop: 250 },
   // swings like a thug; parries a frontal slash; `guard` = the beat after a parry before he winds up
-  parry: { w: 8, h: 30, walk: 34, run: 125, windup: 0.24, swing: 0.1, recover: 0.45, reach: 20, swingReach: 23, lunge: 60, hop: 250, guard: 0.3 },
+  parry: { w: 8, h: 30, walk: 34, run: 125, windup: 0.2, swing: 0.1, recover: 0.37, reach: 20, swingReach: 23, lunge: 60, hop: 250, guard: 0.3 },
   // fixed mount: laser `aim` 0.4 s (tracks, then locks for `lock`), one shot, `cool` 1.3 s
-  turret: { w: 10, h: 8, walk: 0, run: 0, aim: 0.32, lock: 0.1, cool: 1.3, range: 250, bullet: 380, hop: 0 },
+  turret: { w: 10, h: 8, walk: 0, run: 0, aim: 0.27, lock: 0.1, cool: 1.1, range: 250, bullet: 380, hop: 0 },
 };
 export const ENEMY_TUNE = {
-  SEE_FRONT: 320, SEE_BACK: 40, SEE_BACK_SNEAK: 24, SEE_DY: 130, // Dec 4 slow-time pass: blind backs (was 190), so a man on his own can be walked up on; Ctrl-walk gets closer
-  NOTICE: 0.07, // sharper eyes (Justin, Dec 3: 'completely clueless' up close)
+  SEE_FRONT: 320, SEE_BACK: 48, SEE_BACK_SNEAK: 24, SEE_DY: 130, // Dec 4 slow-time pass: blind backs (was 190), so a man on his own can be walked up on; Ctrl-walk gets closer
+  NOTICE: 0.06, // sharper eyes (0.07 until Dec 4 late) (Justin, Dec 3: 'completely clueless' up close)
   LOSE_DIST: 320, LOSE_TIME: 3, // Dec 4 fix: these sat inside the comment above, so ET.LOSE_DIST was undefined and no man ever gave up a chase
   GRAVITY: 830, MAX_FALL: 330, ACCEL: 700,
   KO_SPEED: 260, KO_UP: 120, KO_GRAVITY: 700, BULLET_LIFE: 3, THROW_LIFE: 4, THROW_GRAVITY: 300, THROW_STRAIGHT: 0.5, DEFLECT_MULT: 1.6,

@@ -28,6 +28,7 @@ export const RONIN = {
   SLOWER,
   ROUNDS: 5, HITS: 6, // 5 rounds of hits; the bar has a 6th sliver left for the finale, which he walks away from
   W: 8, H: 28, INTRO: 0.6,
+  STALL_T: 1.6, STALL_H: 60, SUPER_TELL: 0.32, SUPER_T: 0.5, SUPER_ARC: 18, // the anti-camping leap (stallCheck)
   // movement, derived from Kit's (tuning.js): every speed is Kit's x SLOWER (1.0 since Dec 4: "i want to make ??? as fast
   // as me"). Gravity is Kit's x SLOWER^2 so a jump always reaches Kit's height. Air dash and slide match Kit's roll.
   RUN: T.RUN * SLOWER, ACC: T.ACCEL * SLOWER, WALK: T.RUN * SLOWER * 0.4, // WALK: his walk at Kit in the slow (Dec 4 pm: a brisk walk, not a stroll)
@@ -154,6 +155,7 @@ export function updateRonin(r, ctx, dt, events) {
   switch (r.state) {
     case 'intro': { face(); r.vx = approach(r.vx, 0, K.ACC * dt); if (!calm && r.t >= K.INTRO) set(r, 'hunt'); break; }
     case 'hunt': r.now = now; hunt(r, p, dt, dx, dy, dist, calm, events); break;
+    case 'superTell': case 'superJump': superLeap(r, dt, events); return;
     case 'lungeTell': { // a crouch and a glint: his blade is about to dash along the aim
       if (r.grounded) r.vx = approach(r.vx, 0, K.ACC * 2 * dt); else { r.vy *= 0.8; grav = false; }
       face();
@@ -306,9 +308,38 @@ function climbGoal(r, p) {
   return { x: side, tol: 8, y: t.y, cx };
 }
 
+// No camping up high (Justin, Dec 4: "if the user is on that top platform for longer, the ronin just does a strong jump
+// all the way up there and continues to run around"). Kit standing on a perch STALL_H above the floor that the Ronin
+// isn't on, for STALL_T: a crouch with afterimages (superTell), then one scripted leap (superJump) that lands on Kit's
+// perch beside him, then back to hunting. tools/e2e-ronin.mjs camps the top and the corner shelves.
+function stallCheck(r, p, dt, calm) {
+  const ar = r.ar, kp = p.grounded && !p.caught ? perchAt(ar, p.x, p.y) : null;
+  const high = kp && kp.y <= ar.floorY - K.STALL_H && Math.abs(r.y - p.y) > 4;
+  r.stallT = high && !calm ? (r.stallT || 0) + dt : 0;
+  if (r.stallT < K.STALL_T || !r.grounded) return false;
+  const side = r.x < p.x ? -1 : 1, tx = clamp(p.x + side * 16, kp.x0 + 5, kp.x1 - 5);
+  r.super = { x0: r.x, y0: r.y, x1: tx, y1: kp.y, yA: Math.min(r.y, kp.y) - K.SUPER_ARC };
+  r.facing = sign(p.x - r.x) || r.facing; r.vx = 0; r.vy = 0; r.stallT = 0;
+  set(r, 'superTell');
+  return true;
+}
+function superLeap(r, dt, events) {
+  const S = r.super, ghost = (k) => r.ghosts.push({ x: r.x, y: r.y, f: r.facing, fr: frameOf(r), t: k, k });
+  if (r.state === 'superTell') {
+    r.vx = 0; if (r.t % 0.06 < dt) ghost(0.18);
+    if (r.t >= K.SUPER_TELL) { set(r, 'superJump'); r.grounded = false; events.push({ type: 'roninJump', x: r.x, y: r.y }); events.push({ type: 'shake', k: 3 }); }
+    return;
+  }
+  const k = Math.min(1, r.t / K.SUPER_T), cy = 2 * S.yA - (S.y0 + S.y1) / 2, u = 1 - k;
+  const px = r.x; r.x = S.x0 + (S.x1 - S.x0) * k; r.y = u * u * S.y0 + 2 * u * k * cy + k * k * S.y1;
+  r.vx = (r.x - px) / Math.max(dt, 1e-4); r.vy = 0; r.grounded = false; ghost(0.22);
+  if (k >= 1) { r.x = S.x1; r.y = S.y1; r.vx = 0; r.grounded = true; r.super = null; set(r, 'hunt'); r.actT = 0.12; events.push({ type: 'shake', k: 3 }); }
+}
+
 // Normal time: he never stops. He keeps a shifting gap, climbs to Kit, vaults him, kicks off walls, and every few
 // beats commits to a slash lunge. Every 4 to 6.5 s (SANDE_GAPS) he goes into his own time.
 function hunt(r, p, dt, dx, dy, dist, calm, events) {
+  if (stallCheck(r, p, dt, calm)) return;
   const ad = Math.abs(dx), want = K.SPACE[r.n % K.SPACE.length];
   if (Math.abs(dx) > 2) r.facing = sign(dx);
   // run to his gap: toward Kit if too far, away if too close (he circles instead of standing in front)
@@ -543,7 +574,7 @@ export function slashRonin(r, hitFn, p, events, slowOn) {
 // ---------------------------------------------------------------------------------------------------------------
 // Art: Justin's Ronin frames (tools/ronin-from-png.py), flipped by facing; afterimages in aqua; the tell ring; sparks.
 
-const ANIM = { intro: 'idle', hunt: 'dash', vault: 'jump', airDash: 'dash', blink: 'slash', slide: 'roll', counter: 'slash', lungeTell: 'slash', lunge: 'slash', lungeEnd: 'slash', clash: 'slash', block: 'slash', roll: 'roll', kick: 'jump', sandeTell: 'slash', sandeWalk: 'dash', sandeWind: 'slash', sandeStrike: 'slash', sandeRecover: 'slash', daze: 'idle', shove: 'slash', parting: 'idle', leave: 'dash', finWalk: 'dash', finTwirl: 'roll', finRetry: 'idle', finRaise: 'slash', finQte: 'slash', finLock: 'slash', finMash: 'slash' };
+const ANIM = { intro: 'idle', hunt: 'dash', superTell: 'roll', superJump: 'jump', vault: 'jump', airDash: 'dash', blink: 'slash', slide: 'roll', counter: 'slash', lungeTell: 'slash', lunge: 'slash', lungeEnd: 'slash', clash: 'slash', block: 'slash', roll: 'roll', kick: 'jump', sandeTell: 'slash', sandeWalk: 'dash', sandeWind: 'slash', sandeStrike: 'slash', sandeRecover: 'slash', daze: 'idle', shove: 'slash', parting: 'idle', leave: 'dash', finWalk: 'dash', finTwirl: 'roll', finRetry: 'idle', finRaise: 'slash', finQte: 'slash', finLock: 'slash', finMash: 'slash' };
 function frameOf(r) {
   let a = ANIM[r.state] || 'idle';
   if ((r.state === 'hunt' || r.state === 'sandeWalk' || r.state === 'daze') && !r.grounded) a = 'jump';

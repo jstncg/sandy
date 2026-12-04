@@ -55,7 +55,7 @@ const game = {
 setPropsUsed(game.used); // key glyphs (props.js) disappear once Kit has used their move
 window.__game = game; window.__art = ART; // the art scale this load runs at (QUALITY LOW = 1)
 window.__audio = () => audio; // test hook: the music scene and track states (e2e-music)
-if (params.has('test')) { window.__menuItems = () => menuItems(); window.__startReplay = (segs) => startReplay(segs); window.__resetZone = (m) => resetZone(m); window.__goOn = (n) => goOnFrom(n); window.__killKit = (ev) => killKit(ev || { type: 'caught', by: 'laser' }); window.__enterZone = (i) => enterZone(i, true); window.__advanceZone = (i) => advanceZone(i); } // test hooks
+if (params.has('test')) { window.__hud = hud; window.__enemiesLeft = () => enemiesLeft(); window.__menuItems = () => menuItems(); window.__startReplay = (segs) => startReplay(segs); window.__resetZone = (m) => resetZone(m); window.__goOn = (n) => goOnFrom(n); window.__killKit = (ev) => killKit(ev || { type: 'caught', by: 'laser' }); window.__enterZone = (i) => enterZone(i, true); window.__advanceZone = (i) => advanceZone(i); } // test hooks
 function loadSettings() {
   const s = { shake: true, hitpause: true, master: 0.8, music: 1, sfx: 1, mute: false };
   try { Object.assign(s, JSON.parse(localStorage.getItem('small-change-settings') || '{}')); } catch (e) { /* storage off */ }
@@ -1902,6 +1902,7 @@ function drawHud() {
     return;
   }
   drawMeter();
+  drawEnemiesLeft();
   if (WORDS) for (const q of game.prompts) drawPrompt(q);
   if (WORDS) for (const q of game.popups) drawText(hud, q.s, Math.round(q.x - game.cam.x - textWidth(q.s) / 2), Math.round(q.y - game.cam.y), q.c || YEL, Math.min(255, q.t * 400));
   if (WORDS && game.titleCard) { // area title card: fades in and out near the top
@@ -1950,17 +1951,27 @@ function drawPrompt(q) {
     x += widths[i];
   });
 }
-// The Sandevistan meter, top centre so it's always in view (Justin, Dec 3); under the boss bar in the boss fight.
-// A fixed bar: it drains while held and recharges only after release (no refills from kills, lanterns or phases).
+// The Sandevistan meter, always top centre (Justin, Dec 4 late: "the sandy bar should always be at the top. the boss
+// at the bottom so it doesnt confuse users"). A fixed bar: it drains while held and recharges only after release.
+// No label any more ("remove the sandevistan text entirely"): the SHIFT key that runs it sits at the bar's right end.
+// Top right (Justin, Dec 4: "in the top right corner, it should say x enemies left"): every man in the section that
+// holds its exit, until the last one is down. Clear of the clock (top left) and the meter (top centre).
+function enemiesLeft() { return game.floor && game.zone && !game.zone.cleared ? aliveCount(game.enemies, game.zone.id) : 0; }
+function drawEnemiesLeft() {
+  const n = enemiesLeft(); if (!n || game.state !== 'play') return;
+  const s = n + (n === 1 ? ' ENEMY LEFT' : ' ENEMIES LEFT'), tw = textWidth(s), x = W - 8 - tw;
+  hud.rect(x - 4, 6, tw + 8, 13, [8, 7, 12], 175); drawText(hud, s, x, 9, [255, 120, 130]);
+}
+const METER_Y = 8; // tools/e2e-hud.mjs reads where the bars sit
 function drawMeter() {
-  // Justin, Dec 4 pm: "make the sandevistan bar much much bigger". 200 x 10 px (was 83 x 4) with a 2x label, a light
-  // frame round the whole track so empty reads as empty, and a red frame while it's locked out after running dry.
-  const sl = game.slow, n = 12, cw = 7, w = 200, h = 10, x0 = Math.floor((W - w) / 2), y0 = (game.boss || game.ronin) && game.floor ? 46 : 22;
+  // Justin, Dec 4 pm: "make the sandevistan bar much much bigger". 200 x 10 px with a light frame round the whole track
+  // so empty reads as empty, and a red frame while it's locked out after running dry.
+  const sl = game.slow, n = 12, cw = 7, w = 200, h = 10, x0 = Math.floor((W - w) / 2), y0 = METER_Y;
   if (game.ronin && game.floor && roninFrozen(game.ronin)) { drawFinaleHud(game.ronin, x0, y0, w, n, cw); return; }
-  const label = 'SANDEVISTAN', lw = textWidth(label) * 2, locked = sl.lock && !sl.forced;
+  const locked = sl.lock && !sl.forced, kw = textWidth('SHIFT') + 4;
   const fw = Math.round(clamp(sl.meter, 0, 1) * w), pulse = Math.floor(game.time * 6) % 2 === 0;
-  hud.rect(x0 - 6, y0 - 17, w + 12, h + 23, [8, 7, 12], 175);
-  bigText(hud, label, Math.floor((W - lw) / 2), y0 - 14, 2, locked ? RED : sl.on ? [140, 255, 160] : [225, 235, 230]);
+  hud.rect(x0 - 6, y0 - 5, w + 12 + kw + 4, h + 10, [8, 7, 12], 175);
+  keycap('SHIFT', x0 + w + 5, y0);
   const frame = locked ? (pulse ? [255, 70, 80] : [140, 30, 40]) : sl.on ? [190, 255, 200] : [170, 180, 190];
   hud.rect(x0 - 2, y0 - 2, w + 4, h + 4, frame); hud.rect(x0 - 1, y0 - 1, w + 2, h + 2, [6, 6, 10]);
   hud.rect(x0, y0, w, h, [28, 34, 34]); // the empty track

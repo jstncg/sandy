@@ -116,8 +116,7 @@ async function open() {
 }
 const shot = (page, name) => page.screenshot({ path: path.join(out, name + '.png') });
 
-// ---- the entrance (Justin's drawing, Dec 4): Kit drops down the skylight shaft to mid-floor, then the Collector
-// walks out of the freight door on the right; after a death he is already standing there
+// ---- the entrance: Kit drops down the skylight shaft to mid-floor, the Collector already waiting; the fight starts on landing
 {
   const { page, errors, ev } = await open();
   const r = await ev(() => {
@@ -130,8 +129,9 @@ const shot = (page, name) => page.screenshot({ path: path.join(out, name + '.png
     let a = 0; while (a++ < 240 && B.state === 'idle') __step(1); out.attack = B.state; out.alive = g.state === 'play';
     return out;
   });
-  check('entrance: Kit starts up the shaft, the grate gives way, he lands mid-floor', r.startY < 40 && r.startState === 'enter' && Math.abs(r.landX - 240) < 12 && r.landY === 240 && r.landSecs < 2.2 && r.stillEntering, r);
-  check('entrance: the Collector walks in from the right door to his mark, untouchable, then the fight starts', r.bossX0 > 440 && r.walked && r.state !== 'enter' && r.bossX === r.start && !r.hitDuringEntrance && r.attack !== 'idle' && r.alive, r);
+  // Justin, Dec 4 late: "u immediately drop down and the boss fight starts. right now u need to walk down in"
+  check('entrance: Kit starts up the shaft, the grate gives way at once, he lands mid-floor within 1.2 s', r.startY < 40 && r.startState === 'enter' && Math.abs(r.landX - 240) < 12 && r.landY === 240 && r.landSecs < 1.2 && r.stillEntering, r);
+  check('entrance: the Collector is already on his mark (no walk-in) and the fight starts within 0.3 s of landing', r.bossX0 === r.start && !r.walked && r.state !== 'enter' && r.secs - r.landSecs <= 0.3 && r.bossX === r.start && !r.hitDuringEntrance && r.attack !== 'idle' && r.alive, r);
   const d = await ev(() => {
     const g = __game, p = g.player; p.graceT = 0; p.idleGrace = 0; p.invuln = 0;
     let f = 0; while (f++ < 900 && g.floor.deaths === 0) __step(1);

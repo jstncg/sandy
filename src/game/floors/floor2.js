@@ -53,9 +53,10 @@ export const FLOOR = {
     // platform in the cable trench, one by the electric wall. Only the switch holds the exit (Justin: "the orange is a
     // switch that users need to hit").
     {
-      id: '2-2', room: 's6', free: true,
+      id: '2-2', room: 's6', // no longer free (Justin, Dec 4: "dont let players progress until they kill all enemies")
       box: { x0: 0, y0: 0, x1: 1200, y1: 368 },
       entry: { x: 16, y: 208 },
+      gate: { tx: 149, ty: 30, tw: 1, th: 6 }, // the east exit, shut until every man is down
       next: { x0: 1192, y0: 240, x1: 1208, y1: 288 },
       // Dec 4 pm (Justin: "just remove all those big electric walls and lever stages ... way too hard"): no electric
       // wall and no lever any more; the east end is open and its guard is a plain fight. Doors split both floors into

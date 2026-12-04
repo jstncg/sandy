@@ -91,13 +91,13 @@ export function createBoss(room) {
   // (room.bossMet) Kit still drops in, but the Collector is already standing there.
   if (ar.grate) {
     for (let tx = ar.grate.tx0; tx < ar.grate.tx1; tx++) room.tiles[ar.grate.ty * room.tw + tx] = ONEWAY; // whole again
-    b.state = 'enter'; b.gapT = 999; b.walkIn = !!(ar.enter && !room.bossMet); b.grateT = room.bossMet ? ENTER.REBREAK : ENTER.BREAK;
+    b.state = 'enter'; b.gapT = 999; b.walkIn = false; b.grateT = ENTER.BREAK; // Justin, Dec 4 late: "u immediately drop down and the boss fight starts": no walk-in, he's already there
     if (b.walkIn) { b.x = ar.enter.x; b.facing = -1; }
   }
   return b;
 }
 // Entrance timing (world s, px/s): the grate holds through the 0.5 s ready beat, then breaks; he walks in at WALK_IN.
-export const ENTER = { BREAK: 0.75, REBREAK: 0.55, LAND: 0.25, WALK_IN: 85 };
+export const ENTER = { BREAK: 0.05, REBREAK: 0.05, LAND: 0.1, WALK_IN: 85 }; // were 0.75 / 0.55 / 0.25 with a walk-in from the door
 
 // Restart the current phase (Kit died): his spot, the attack list from the top, and he gets back ONE hit, never past
 // the phase start (fun check: losing the whole phase to a shot in the back 'made me want to stop').
@@ -1058,13 +1058,16 @@ export function drawBossBar(b, hud) {
   drawHealthBar(hud, b, 'THE COLLECTOR', 1 - b.hits / 9, [230, 50, 60], [255, 150, 150], b.barFlash > 0 ? [255, 230, 220] : [235, 200, 200]);
 }
 // A smooth bar: the bright part snaps to the new value, a pale chunk behind it drains after (shown on the object).
+export const BAR_TOP = 246; // 270 - 24: the boss bar's panel top (tools/e2e-hud.mjs)
 export function drawHealthBar(hud, o, name, frac, col, hi, nameCol) {
-  const W = 480, w = 180, x0 = Math.floor((W - w) / 2), y = 16;
+  // always at the bottom of the screen, over the floor under the arena (Justin, Dec 4: "the boss hp bars should always
+  // sit at the bottom of the screen ... under the floor"); the Sandevistan meter owns the top
+  const W = 480, w = 180, x0 = Math.floor((W - w) / 2), top = BAR_TOP, y = top + 12;
   frac = Math.max(0, Math.min(1, frac));
   if (o.barTrail == null || o.barTrail < frac) o.barTrail = frac;
   o.barTrail += (frac - o.barTrail) * 0.06;
-  hud.rect(x0 - 4, 4, w + 8, 20, [8, 7, 12], 190);
-  drawText(hud, name, Math.floor((W - textWidth(name)) / 2), 7, nameCol);
+  hud.rect(x0 - 4, top, w + 8, 20, [8, 7, 12], 190);
+  drawText(hud, name, Math.floor((W - textWidth(name)) / 2), top + 3, nameCol);
   hud.rect(x0, y, w, 4, [40, 30, 36]);
   hud.rect(x0, y, Math.round(w * o.barTrail), 4, [240, 225, 220]);
   const fw = Math.round(w * frac);
