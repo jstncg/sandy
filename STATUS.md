@@ -3,6 +3,24 @@
 The global tracking file from `PROMPT.md`. Every agent reads it before work and adds to it after: round number, what
 changed, who changed it, why, what the critics found, what was reverted.
 
+## Dec 4, 08:45 UTC: art scale, 3x pixel density (Justin's 07:56 ask; branch claude/project-thread-e2b34f)
+
+- Engine renders 1440x810 art px over the unchanged 480x270 world (`ART=3` in core.js; `?art=1` for A/B). Hitboxes,
+  tiles and timing are untouched. Step-driven tests (`&test`) default to art 1 (art 3 ran them ~9x slower); visual
+  tools (snap, shots-*, light-meter, zone-smoke, lever-shots, world-smoke) pass `&art=3`. `?norefine` turns the refine
+  pass off; `?fps` shows a frame meter (mean, p95, worst, frames over 18 ms).
+- Hand-made art-res materials (src/game/rooms/hires.js and per-district hi paths): stage 1 brick/tile/plaster/
+  concrete/asphalt/shutters, windows, neon tubes, pipes, AC grilles, truck, canopies; stage 2 concrete pours, mosaic and
+  wall tiles, cinder blocks, timber; sewer brick; stage 3 tenement faces. Every other room paints at 3x natively, then
+  `refineLegacy` (Scale3x on flat blocks, bevels, 2 art px grain).
+- Actors and life: Kit rasterised at art res; rain in 4 depths with splashes; slash crescent and spark beads; glossy
+  rimmed blood; falling bodies rotate at art res; enemies Scale3x with a 1 art px ink contour (contrast vs m4-m6 and
+  the red awnings). Background shader: windows switch on and off, TV flicker, beacons, drifting cloud banks.
+- Fixed on the way: one-way lips and several bakes indexed buffers by world px (dark boss catwalk lips, 2-1 crash).
+  Rule: on a scale-layer, only use accessors (get/getAux/auxMax/remap/fill), never `albedo[...]` by world px.
+- Before/after per stage: /mnt/project-files/sandy/pixel/. Honest gap: stages 3-4 are dark, so finer surfaces barely
+  show at full frame; enemies are upscaled, not redrawn. Real-GPU frame time not measured yet.
+
 ## Dec 4, 08:05 UTC: enemy AI, fights, feel (integrator, Justin's 06:00-06:52 notes)
 
 - Enemy AI (enemies.js, new nav.js): a nav graph per zone (floor runs; hop, drop and corridor links; shut doors count as
