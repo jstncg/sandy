@@ -1,7 +1,7 @@
 // Every game-feel number in one place (the critics tune these, not the code).
 export const T = {
   HIT_W: 6, HIT_H: 14, SLIDE_H: 6, // SLIDE_H = the low (rolling) hitbox height
-  RUN: 160, WALK: 46, SNEAK: 46, ACCEL: 3000, DECEL: 4200, TURN: 4500, // Dec 4: Kit outruns everyone and stops on a dime: full run in 0.05 s, stop in 0.04 s (was RUN 128, ACCEL 1400, DECEL 1700, TURN 2400)
+  RUN: 180, WALK: 46, SNEAK: 46, ACCEL: 3400, DECEL: 4700, TURN: 5000, // Dec 4: Kit outruns everyone (thugs run 150, the Ronin is 90% of Kit) and stops on a dime: full run in 0.05 s, stop in 0.04 s (was RUN 128, ACCEL 1400, DECEL 1700, TURN 2400; then 160)
   AIR_MULT: 0.95,
   // jump (forgiving): higher jump, long coyote and buffer, strong apex hang while Jump is held
   GRAVITY: 860, MAX_FALL: 280, FAST_FALL: 430, FAST_FALL_G: 1.7,

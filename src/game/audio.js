@@ -132,6 +132,11 @@ export function createAudio() {
   // Gore: a wet squelch (low-mid noise with a sweeping band) then a spatter of short splats, like a body opening and
   // spilling. v scales it; the spatter is random so no two kills sound the same.
   function gore(t, v, pan) {
+    if (has('wet')) { // recorded: a wet splat and the spray after it
+      sample('wet', { t, vol: 0.85 * v, rate: rnd(0.9, 1.08), pan });
+      sample('squirt', { t: t + rnd(0.03, 0.07), vol: 0.5 * v, rate: rnd(0.92, 1.1), pan: pan + rnd(-0.2, 0.2) });
+      return;
+    }
     burst({ t, dur: 0.16, f0: 1300, f1: 260, Q: 2.2, vol: 0.32 * v, pan, attack: 0.004 });
     burst({ t, dur: 0.1, type: 'lowpass', f0: 900, f1: 300, vol: 0.22 * v, pan, attack: 0.003 });
     const n = 4 + ((Math.random() * 4) | 0);
@@ -145,6 +150,47 @@ export function createAudio() {
     tone({ t, f0: f, dur, vol, pan, attack: 0.002 });
     tone({ t, f0: f * 2.76, dur: dur * 0.45, vol: vol * 0.3, pan, attack: 0.001 });
     tone({ t, f0: f * 5.4, dur: dur * 0.2, vol: vol * 0.12, pan, attack: 0.001 });
+  }
+  // ---------- recorded one-shots (Justin, Dec 4: "far better sound effects") ----------
+  // Real CC0 recordings in sfx/ (sources and licences: sfx/SOURCES.md), fetched and decoded once at start. Each
+  // effect layers a random take of each layer with a little pitch and level jitter, so no two swings or kills sound the
+  // same. Until a file has loaded (or if it is missing) the old procedural sound plays instead.
+  const SAMPLE_SETS = {
+    bladeAir: ['blade-air-1', 'blade-air-2', 'blade-air-3'], // the swing through the air
+    bladeRing: ['blade-ring-1', 'blade-ring-2', 'blade-ring-3'], // the steel ringing
+    gun: ['gun-1', 'gun-2', 'gun-3'],
+    shotgun: ['shotgun-1', 'shotgun-2'],
+    flesh: ['flesh-1', 'flesh-2'], // the blade going in
+    wet: ['wet-1', 'wet-2', 'wet-3'], // the wet splat
+    squirt: ['squirt-1', 'squirt-2', 'squirt-3'], // the spray after it
+  };
+  const smp = {}; // file name -> AudioBuffer
+  let samplesState = 'none';
+  function loadSamples() {
+    if (!ctx || samplesState !== 'none') return;
+    samplesState = 'loading';
+    const names = [...new Set(Object.values(SAMPLE_SETS).flat())];
+    let left = names.length;
+    for (const n of names) {
+      fetch('sfx/' + n + '.mp3').then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+        .then((b) => new Promise((res, rej) => ctx.decodeAudioData(b, res, rej)))
+        .then((buf) => { smp[n] = buf; })
+        .catch(() => { /* missing: the synth fallback covers it */ })
+        .finally(() => { if (--left === 0) samplesState = Object.keys(smp).length ? 'ready' : 'missing'; });
+    }
+  }
+  const has = (set) => SAMPLE_SETS[set].some((n) => smp[n]);
+  // Play one random loaded take from a set. vol is linear gain (files are normalised to about -14 dBFS over their
+  // loudest 100 ms), rate is the pitch factor. On the sfx bus the take follows time slow (pitch and length drop by tk).
+  function sample(set, { t = now(), vol = 1, rate = 1, pan = 0, out = sfx || master } = {}) {
+    if (!ctx) return false;
+    const takes = SAMPLE_SETS[set].filter((n) => smp[n]);
+    if (!takes.length) return false;
+    const s = ctx.createBufferSource(); s.buffer = smp[takes[(Math.random() * takes.length) | 0]];
+    s.playbackRate.value = rate * (out === sfx ? tk() : 1);
+    chain(s, gain(vol), panner(pan), out);
+    s.start(t);
+    return true;
   }
   function drop(t, vol, rate, pan, out = amb) {
     const s = ctx.createBufferSource(); s.buffer = drops[(Math.random() * drops.length) | 0]; s.playbackRate.value = rate;
@@ -229,6 +275,7 @@ export function createAudio() {
 
     buildMusic();
     loadTrack(); // music/main.mp3 (then boss.mp3 and ronin.mp3): replace the synth loop when present
+    loadSamples(); // sfx/*.mp3: real recordings for the blade, guns and gore (the synth versions play until they land)
 
     const t = ctx.currentTime;
     nextDrop = t + 0.2; nextCrackle = t + 1; nextBeat = t + 0.1; nextStep = t + 0.25; mStep = 0;
@@ -683,6 +730,12 @@ export function createAudio() {
     slash() {
       if (!ctx) return;
       const t = now(), p = rnd(-0.25, 0.25), up = rnd(0.96, 1.08);
+      if (has('bladeAir')) { // recorded (Dec 4): steel cutting the air, with the blade's ring on top
+        sample('bladeAir', { t, vol: 0.8, rate: up, pan: p });
+        sample('bladeRing', { t: t + 0.015, vol: 0.32, rate: rnd(0.97, 1.05), pan: p });
+        burst({ t, dur: 0.012, type: 'highpass', f0: 6000, vol: 0.14, pan: p, attack: 0.0005 }); // the edge tick, kept
+        return;
+      }
       burst({ t, dur: 0.012, type: 'highpass', f0: 6000, vol: 0.3, pan: p, attack: 0.0005 }); // the edge: a hard tick
       burst({ t, dur: 0.09, f0: 2200 * up, f1: 7800 * up, Q: 6, vol: 0.28, pan: p, attack: 0.002 }); // the scrape out of the sheath
       burst({ t: t + 0.01, dur: 0.12, type: 'highpass', f0: 5200, vol: 0.12, pan: -p, attack: 0.004 }); // air
@@ -696,6 +749,11 @@ export function createAudio() {
     kill() {
       if (!ctx) return;
       const t = now(), p = rnd(-0.2, 0.2);
+      if (has('flesh')) { // recorded (Dec 4): the blade going in, then the squirt
+        sample('flesh', { t, vol: 0.75, rate: rnd(0.95, 1.1), pan: p });
+        gore(t + 0.02, 1.1, p);
+        return;
+      }
       burst({ t, dur: 0.045, type: 'highpass', f0: 3800, vol: 0.34, pan: p, attack: 0.001 }); // the slice
       burst({ t, dur: 0.07, f0: 6000, f1: 2600, Q: 3, vol: 0.12, pan: p, attack: 0.001 });
       gore(t + 0.012, 1, p);
@@ -712,9 +770,16 @@ export function createAudio() {
     },
     // Gunshot: loud and hard (Justin: "I should hear them"). A crack, a clipped blast through the crunch bus and a room
     // tail. A world sound, so it pitches down in time slow.
-    gunshot() {
+    // ev: the 'shoot' event (ev.pellets = a shotgunner). Recorded takes since Dec 4 ("gunshots should sound like guns").
+    gunshot(ev) {
       if (!ctx) return;
       const t = now(), q = tk(), L = 1 / Math.sqrt(q), p = rnd(-0.3, 0.3);
+      const set = ev && ev.pellets && has('shotgun') ? 'shotgun' : 'gun';
+      if (has(set)) {
+        sample(set, { t, vol: set === 'shotgun' ? 1.0 : 0.9, rate: rnd(0.95, 1.05), pan: p });
+        tone({ t, f0: 110 * q, f1: 45 * q, dur: 0.12 * L, vol: 0.18, pan: p }); // a little chest thump under the take
+        return;
+      }
       burst({ t, dur: 0.035 * L, type: 'highpass', f0: 3000 * q, vol: 0.55, pan: p, attack: 0.0008 });
       burst({ t, dur: 0.07 * L, type: 'bandpass', f0: 1400 * q, Q: 0.8, vol: 0.5, pan: p, out: crunch, attack: 0.0008 });
       burst({ t, dur: 0.28 * L, type: 'lowpass', f0: 2400 * q, f1: 220 * q, vol: 0.42, pan: p, out: crunch, attack: 0.001 });
@@ -798,6 +863,23 @@ export function createAudio() {
       burst({ t, dur: d, f0: 600, f1: 4200, Q: 4, vol: 0.12, attack: 0.02, out: master });
       tone({ t, f0: 220, f1: 1300, dur: d, type: 'sawtooth', vol: 0.035, lp: 2500, out: master });
     },
+    // Glitch (Justin, Dec 4): the replay jumping over a Sandevistan stretch, like a CRT tape skipping. A hard digital
+    // click, a stutter of bit-crushed buzz chopped into 12-30 ms slices at random pitches, a falling square chirp and a
+    // short burst of hiss. d is roughly how long it lasts (s). Not on the sfx bus: it never slows or reverbs.
+    glitch(d = 0.28) {
+      if (!ctx) return;
+      const t = now();
+      burst({ t, dur: 0.01, type: 'highpass', f0: 2500, vol: 0.3, attack: 0.0004, out: master }); // the cut
+      let x = 0.012;
+      while (x < d) {
+        const sl = rnd(0.012, 0.03), f = [110, 220, 440, 880, 1760, 3520][(Math.random() * 6) | 0] * rnd(0.97, 1.03);
+        if (Math.random() < 0.75) tone({ t: t + x, f0: f, dur: sl, type: 'square', vol: rnd(0.04, 0.08), lp: 6000, attack: 0.0008, out: master });
+        if (Math.random() < 0.5) burst({ t: t + x, dur: sl, f0: rnd(1500, 6000), Q: 3, vol: rnd(0.05, 0.12), attack: 0.0008, out: master });
+        x += sl + (Math.random() < 0.3 ? rnd(0.008, 0.02) : 0); // a few dropouts
+      }
+      tone({ t, f0: 1400, f1: 90, dur: d, type: 'square', vol: 0.035, lp: 3000, out: master }); // the tape slewing
+      burst({ t: t + d * 0.6, dur: d * 0.6, type: 'highpass', f0: 4000, vol: 0.07, attack: 0.004, out: master }); // static
+    },
     // Dash: a short burst of air.
     dash() {
       if (!ctx) return;
@@ -825,7 +907,7 @@ export function createAudio() {
     debug() {
       return {
         ctx: ctx ? ctx.state : 'none', room: room.id, chase, chaseLive, muted, volume, hum: currentHum(), muffle: room.muffle,
-        music: musicOn, track: trackState, scene, tracks: Object.fromEntries(Object.entries(tr).map(([k, v]) => [k, v.state + (v.src ? '+playing' : '')])), slowWet: slowSend ? slowSend.gain.value : 0, musicStep: mStep, timeScale: kTarget, tape: kS, lowpass: tapeLP ? tapeLP.frequency.value : 0,
+        music: musicOn, track: trackState, samples: samplesState, sampleCount: Object.keys(smp).length, scene, tracks: Object.fromEntries(Object.entries(tr).map(([k, v]) => [k, v.state + (v.src ? '+playing' : '')])), slowWet: slowSend ? slowSend.gain.value : 0, musicStep: mStep, timeScale: kTarget, tape: kS, lowpass: tapeLP ? tapeLP.frequency.value : 0,
       };
     },
     meter() {
@@ -836,6 +918,22 @@ export function createAudio() {
       return Math.sqrt(s / d.length);
     },
   };
+  // Replays (Justin, Dec 4: "make sure that i can hear all sound effects, except for the sandevistan one"): every
+  // one-shot below reports itself to audio.onSfx(name, args, time) when one is set, so the replay can record the
+  // calls and fire them again with audio[name](...args) in sync. The Sandevistan in/out sounds are left out on purpose.
+  // While the replay re-fires sounds it should clear onSfx (or ignore what comes back) so they aren't recorded twice.
+  audio.sfxNames = ['step', 'splash', 'jump', 'land', 'slide', 'coin', 'pickup', 'tvOn', 'tvOff', 'clear', 'suspicious',
+    'lockOn', 'alert', 'slash', 'kill', 'splat', 'zap', 'gunshot', 'deflect', 'death', 'roninTell', 'missile', 'boom',
+    'dash', 'emptyMeter', 'caught'];
+  audio.onSfx = null;
+  for (const name of audio.sfxNames) {
+    const fn = audio[name];
+    if (typeof fn !== 'function') continue;
+    audio[name] = function (...args) {
+      if (audio.onSfx) { try { audio.onSfx(name, args.map((a) => (a && typeof a === 'object' ? { pellets: a.pellets } : a)), ctx ? ctx.currentTime : 0); } catch (e) { /* a bad hook never breaks the sound */ } }
+      return fn.apply(audio, args);
+    };
+  }
   window.__audio = audio;
   return audio;
 }

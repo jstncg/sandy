@@ -1154,7 +1154,7 @@ function endingCard(api, hud, t) {
   if (t < 0.25) return;
   const ta = Math.min(255, Math.floor((t - 0.25) * 500));
   const center = (s, y, c, al = ta) => drawText(hud, s, Math.floor((W - textWidth(s)) / 2), y, c, al);
-  const title = 'SMALL CHANGE';
+  const title = 'SANDY';
   bigText(api, hud, title, Math.floor((W - textWidth(title) * 3) / 2), 58, 3, [255, 150, 225], ta);
   center('KIT GOT AWAY.', 92, [200, 195, 210]);
   // red envelope with a gold seal

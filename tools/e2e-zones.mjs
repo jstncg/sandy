@@ -12,7 +12,7 @@ const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 let fails = 0;
 let checks = 0; // vacuous-truth guard: a run that checks less than MIN_CHECKS things is a failure, not a green
-const MIN_CHECKS = 19;
+const MIN_CHECKS = 21;
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 
 const HELPERS = () => {
@@ -78,6 +78,20 @@ async function open(q) {
   check('restart (auto in test mode) rewinds the tape to control within 1.5 s', r1.died && r1.ms < 1500 && !r1.caught, { ms: r1.ms });
   check('restart puts Kit at the entry and respawns the zone enemies at their def positions', r1.at[0] === r1.entry[0] && r1.at[1] === r1.entry[1]
     && r1.enemies.length === r1.defs.length && r1.enemies.every((e, i) => e[0] === r1.defs[i][0] && e[1] === r1.defs[i][1] && !e[2]) && r1.bullets === 0 && r1.meter === 1 && r1.grace > 0.9, r1);
+  // Justin, Dec 4: a death resets the section so it looks like nobody has died yet, even after the zone's CLEAR
+  const rg = await ev(() => {
+    const g = __game, B = __blood; __step(70);
+    const base = B.stains.size;
+    for (const e of __zoneEnemies()) __slashKill(e);
+    for (let i = 0; i < 60; i++) __step(1); // the blood lands, the bodies settle
+    const after = { stains: B.stains.size, dead: __zoneEnemies().filter((e) => e.dead).length, cleared: g.zone.cleared };
+    for (const q of g.particles) q.fromTry = true;
+    __killKit({ type: 'caught', by: { kind: 'thug', x: g.player.x + 10, y: g.player.y } });
+    let n = 0; while (g.state !== 'play' && n < 400) { __step(1); n++; }
+    const es = __zoneEnemies();
+    return { base, after, stains: B.stains.size, drops: B.drops.length, pending: B.attempt.size, dead: es.filter((e) => e.dead || e.ko).length, n: es.length, kitDeath: !!g.kitDeath, particles: g.particles.filter((q) => q.fromTry).length, mark: !!g.deathMark, state: g.state };
+  });
+  check('a death wipes every stain, droplet, body and Kit’s pieces from the try, even after CLEAR', rg.after.stains > rg.base && rg.after.dead >= 1 && rg.stains === rg.base && rg.drops === 0 && rg.pending === 0 && rg.dead === 0 && !rg.kitDeath && rg.particles === 0 && !rg.mark && rg.state === 'play', rg);
 
   // meter: +0.2 per kill, 0.05 per activation, engages the frame Shift goes down
   const r2 = await ev(() => {
@@ -145,7 +159,8 @@ async function open(q) {
     let i = 0, held = false, maxFlash = 0; while (g.replay && !(g.replay.cuts >= 1) && i++ < 4000) { __step(1); held = held || g.replay.hold > 0; maxFlash = Math.max(maxFlash, g.hitFlash); }
     const fi0 = g.replay && g.replay.fi; __step(12); const moved = g.replay ? g.replay.fi !== fi0 || g.replay.si > 0 : true;
     held = held || (g.replay && g.replay.hold > 0);
-    return { st, frames, cuts: g.replay && g.replay.cuts, held, flash: +maxFlash.toFixed(2), moved, before };
+    const heard = g.replay && g.replay.heard ? [...new Set(g.replay.heard)] : [];
+    return { st, frames, cuts: g.replay && g.replay.cuts, held, flash: +maxFlash.toFixed(2), moved, before, heard };
   });
   await page.screenshot({ path: path.join(out, '2b-replay-kill.png') });
   const rp2 = await ev((before) => {
@@ -154,6 +169,7 @@ async function open(q) {
     return { closing, st: g.state, back: g.roomId === before.room && g.player.x === before.x && g.enemies.length === before.n, ghost: !!__blood.ghost };
   }, rp.before);
   check('R on the results card plays the replay straight through a kill (no impact frame, no freeze)', rp.st === 'replay' && rp.frames > 10 && rp.cuts >= 1 && rp.flash < 0.5 && !rp.held && rp.moved, rp);
+  check('the replay plays the real try\'s recorded sounds (the slash and the kill)', rp.heard.includes('slash') && rp.heard.includes('kill'), rp.heard);
   check('a key after the first beat switches the replay off (TV close) and goes back to the untouched results card', rp2.closing && rp2.st === 'results' && rp2.back && !rp2.ghost, rp2);
   const rp3 = await ev(() => { // an early key (still slashing from the fight) does not skip it
     const g = __game; __tap('KeyR'); __step(3); __tap('KeyX'); g.player && __step(10); const st = g.state, loops0 = g.replay && g.replay.loops;

@@ -19,7 +19,7 @@ const server = http.createServer((req, res) => { const p = path.join(root, decod
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 let fails = 0, checks = 0;
-const MIN_CHECKS = 14; // vacuous-truth guard
+const MIN_CHECKS = 16; // vacuous-truth guard
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 
 const HELPERS = () => {
@@ -223,6 +223,17 @@ const fin = await ev(() => {
 });
 check('the 5th cut: they part, he says his line, leaves up the manhole, and the game ends', fin.hits === 5 && fin.parting === 'parting' && fin.line === 'WE CAN CONTINUE THIS ANOTHER TIME..' && fin.gone && fin.state === 'end', fin);
 check('no page errors', !errors.length, errors.slice(0, 3));
+// movement ratios (Justin, Dec 4): Kit is faster than every enemy, and the ??? is exactly 10% slower than Kit in every stat
+{
+  const { T } = await import(path.join(root, 'src/game/tuning.js'));
+  const { RONIN, SLOWER } = await import(path.join(root, 'src/game/ronin.js'));
+  const pairs = { RUN: T.RUN, ACC: T.ACCEL, WJ_VX: T.WALL_JUMP_AWAY_VX, ROLL: T.ROLL_SPEED, SLIDE: T.ROLL_SPEED, LUNGE: T.ROLL_SPEED, AIR_DASH: T.ROLL_SPEED, SANDE_LUNGE: T.ROLL_SPEED, SANDE_RUN: T.RUN };
+  const off = Object.entries(pairs).filter(([k, v]) => Math.abs(RONIN[k] - 0.9 * v) > 1e-9).map(([k, v]) => ({ k, ronin: RONIN[k], kit: v }));
+  check('??? moves at exactly 90% of Kit in every speed stat, and jumps exactly as high', SLOWER === 0.9 && off.length === 0 && RONIN.JUMP === T.JUMP && RONIN.WJ_VY === T.WALL_JUMP_VY && RONIN.G === T.GRAVITY, { SLOWER, off });
+  const src = fs.readFileSync(path.join(root, 'src/game/enemies.js'), 'utf8');
+  const runs = [...src.matchAll(/(\w+): \{[^}]*\brun: (\d+)/g)].map((m) => ({ kind: m[1], run: +m[2] }));
+  check('Kit outruns every enemy kind, and ??? outruns them too', runs.length >= 5 && runs.every((e) => e.run < RONIN.RUN && RONIN.RUN < T.RUN), { kit: T.RUN, ronin: RONIN.RUN, fastest: runs.sort((a, b) => b.run - a.run)[0] });
+}
 await browser.close(); server.close();
 if (checks < MIN_CHECKS) { fails++; console.log(`FAIL  vacuous run: only ${checks} of ${MIN_CHECKS} checks ran`); }
 console.log(fails ? `${fails} FAILED` : `ALL PASS (${checks} checks)`);

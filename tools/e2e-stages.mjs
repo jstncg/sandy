@@ -19,24 +19,30 @@ for (const n of [1, 2, 3, 4, 5]) {
   await page.goto(`http://localhost:${server.address().port}/dist/index.html?play&test&replays&zone=${n}-${n === 5 ? 0 : 1}`);
   await page.waitForFunction(() => window.__game && window.__step && __game.zone);
   const r = await page.evaluate(() => {
-    const g = __game, n0 = g.floor.n, seen = [];
+    // Justin, Dec 4 (Katana Zero): each section's replay plays the moment its exit is reached, then the next section
+    const g = __game, n0 = g.floor.n, seen = []; let replays = 0;
+    const press = (code) => { window.dispatchEvent(new KeyboardEvent('keydown', { code })); __step(1); window.dispatchEvent(new KeyboardEvent('keyup', { code })); };
+    const sitThrough = () => { // let a replay run, then switch it off
+      if (g.state !== 'replay' && !g.sceneReplay) return; replays++;
+      for (let i = 0; i < 1500 && (g.state === 'replay' || g.sceneReplay); i++) { __step(1); if (i % 100 === 99) press('Space'); }
+    };
     for (let k = 0; k < 40 && g.state === 'play'; k++) {
       const z = g.zone; if (!z) break; seen.push(z.id);
+      __step(25); // a real section takes longer than the 20 frames a replay needs
       for (const e of g.enemies) if (e.zone === z.id) e.dead = true;
       if (g.boss && !g.boss.dead) { g.boss.dead = true; g.bossEndT = 0.05; }
       __step(3);
       const nx = z.def.next; if (nx) { const p = g.player; p.x = (nx.x0 + nx.x1) / 2; p.y = nx.y1 - 2; p.vx = 0; p.vy = 0; }
-      for (let i = 0; i < 90 && g.zone === z && g.state === 'play'; i++) __step(1);
+      for (let i = 0; i < 90 && g.zone === z && g.state === 'play' && !g.sceneReplay; i++) __step(1);
+      sitThrough();
       for (let i = 0; i < 90 && g.state === 'door'; i++) __step(1);
     }
-    const replayed = g.state === 'replay';
-    const press = (code) => { window.dispatchEvent(new KeyboardEvent('keydown', { code })); __step(1); window.dispatchEvent(new KeyboardEvent('keyup', { code })); };
     for (let i = 0; i < 1500 && g.state !== 'play' && g.state !== 'end'; i++) { __step(1); if (i % 100 === 99) press('Space'); }
     for (let i = 0; i < 60; i++) __step(1);
-    return { from: n0, zones: seen.length, replayed, state: g.state, floor: g.floor && g.floor.n, room: g.room && g.room.id };
+    return { from: n0, zones: new Set(seen).size, replays, state: g.state, floor: g.floor && g.floor.n, room: g.room && g.room.id };
   });
   const want = n === 5 ? { state: 'play', floor: 6, room: 'sewer' } : { state: 'play', floor: n + 1 };
-  check(`stage ${n}: clear every zone, stage replay, then ${n === 5 ? 'the sewers' : 'stage ' + (n + 1)} starts, no errors`, r.replayed && r.state === want.state && r.floor === want.floor && (!want.room || r.room === want.room) && !errors.length, { ...r, errors: errors.slice(0, 2) });
+  check(`stage ${n}: every section plays its replay at its exit, then ${n === 5 ? 'the sewers' : 'stage ' + (n + 1)} starts, no errors`, r.replays >= r.zones - (n === 5 ? 1 : 0) && r.replays >= 1 && r.state === want.state && r.floor === want.floor && (!want.room || r.room === want.room) && !errors.length, { ...r, errors: errors.slice(0, 2) });
   await page.close();
 }
 await browser.close(); server.close();
