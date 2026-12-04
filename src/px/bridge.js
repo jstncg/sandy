@@ -147,6 +147,10 @@ export function createPxRenderer(canvas) {
     }
   }
 
+  // native bodies (?pcbody=1, the Kit/enemies thread): src/game/pcbody/index.js exports drawActorsPx(r, game, dt)
+  // → a Set of the game objects it drew; main.js leaves those out of `dyn` from the next frame on (window.__pxNative).
+  let bodies = null, lastT = null;
+  if (qs.has('pcbody')) import('../game/pcbody/index.js').then((m) => { bodies = m; }).catch((e) => console.error('pcbody', e));
   const camF = { x: 0, y: 0 };
   function render(frame) {
     if (!room) return;
@@ -167,6 +171,11 @@ export function createPxRenderer(canvas) {
       r.addLight(light);
     }
     for (const l of staticLights) r.addLight(l);
+    if (bodies && bodies.drawActorsPx && typeof window !== 'undefined' && window.__game) {
+      const dt = lastT == null ? 1 / 60 : Math.max(0, Math.min(0.1, frame.time - lastT));
+      window.__pxNative = bodies.drawActorsPx(r, window.__game, dt) || null;
+    }
+    lastT = frame.time;
     if (roomMod && roomMod.draw) roomMod.draw(r, frame.rainTime ?? frame.time);
     if (frame.hitRay) { // kill line: a thin additive streak through the screen point along its direction
       const hr = frame.hitRay, x = (hr.x * ART) + camF.x, y = (hr.y * ART) + camF.y, L = VW;

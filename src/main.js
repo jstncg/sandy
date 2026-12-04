@@ -1994,7 +1994,8 @@ function render() {
   for (const k of game.pickups) if (!k.taken) drawPickup(k);
   for (const it of game.items) drawItem(dyn, it, it.x - cam.x, it.y - cam.y, game.time);
   if (game.props) drawCorridors(game.props, dyn, cam, game.wtime);
-  for (const e of game.enemies) if (!e.hidden) drawEnemy(dynKeep, e, e.x - cam.x, e.y - cam.y, game.wtime); // keep-hue: enemies stay readable in the green
+  const nat = window.__pxNative; // ?px=1&pcbody=1: actors pixelcore drew as native bodies stay out of dyn
+  for (const e of game.enemies) if (!e.hidden && !(nat && nat.has(e))) drawEnemy(dynKeep, e, e.x - cam.x, e.y - cam.y, game.wtime); // keep-hue: enemies stay readable in the green
   if (game.props) drawProps(game.props, dyn, cam, game.wtime);
   if (game.boss && game.floor) drawBoss(game.boss, dyn, cam, game.wtime);
   if (game.ronin && game.floor) drawRonin(game.ronin, dynKeep, cam, game.wtime);
@@ -2007,7 +2008,7 @@ function render() {
     for (const [ox, oy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { dyn.hp(X + ox, Y + oy, q.c, 220); if (q.glow) dyn.haux(X + ox, Y + oy, 0, 200); }
     if (sp > 40) for (let j = 2; j < 2 + Math.min(4, sp / 60); j++) dyn.hp(Math.round(X + tx * j), Math.round(Y + ty * j), q.c, 140 - j * 20);
   } else for (const q of game.particles) { dyn.px(q.x - cam.x, q.y - cam.y, q.c, 200); if (q.glow) dyn.aux(Math.round(q.x - cam.x), Math.round(q.y - cam.y), 0, 200); }
-  if (game.state !== 'title') { drawSwings(cam); drawKit(cam); }
+  if (game.state !== 'title') { drawSwings(cam); if (!(nat && nat.has(game.player))) drawKit(cam); }
   drawBullets(dyn, game.bullets, cam);
   for (const r of game.rings) { // impact ring: expands fast, thins, white-blue
     const k = 1 - r.t / 0.22, rad = 4 + k * 22, n = Math.ceil(rad * 6.3);
