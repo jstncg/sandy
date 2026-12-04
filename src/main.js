@@ -1,5 +1,5 @@
 // Sandy (was Small Change): boot, game state, camera, particles, HUD.
-import { W, H, ART, startLoop, createInput, clamp, lerp, rng } from './engine/core.js';
+import { W, H, ART, QUALITY_SAVED, startLoop, createInput, clamp, lerp, rng } from './engine/core.js';
 import { createRenderer, MAX_LIGHTS } from './engine/renderer.js';
 import { createLayer, drawText, textWidth, hex } from './engine/painter.js';
 import { ROOMS } from './game/rooms/index.js';
@@ -53,13 +53,31 @@ const game = {
   settings: loadSettings(),
 };
 setPropsUsed(game.used); // key glyphs (props.js) disappear once Kit has used their move
-window.__game = game;
+window.__game = game; window.__art = ART; // the art scale this load runs at (QUALITY LOW = 1)
 window.__audio = () => audio; // test hook: the music scene and track states (e2e-music)
 if (params.has('test')) { window.__menuItems = () => menuItems(); window.__startReplay = (segs) => startReplay(segs); window.__resetZone = (m) => resetZone(m); window.__goOn = (n) => goOnFrom(n); window.__killKit = (ev) => killKit(ev || { type: 'caught', by: 'laser' }); window.__enterZone = (i) => enterZone(i, true); window.__advanceZone = (i) => advanceZone(i); } // test hooks
 function loadSettings() {
   const s = { shake: true, hitpause: true, master: 0.8, music: 1, sfx: 1, mute: false };
   try { Object.assign(s, JSON.parse(localStorage.getItem('small-change-settings') || '{}')); } catch (e) { /* storage off */ }
   return s;
+}
+// Quality (core.js reads it at load): 'high' | 'low' are the player's; 'auto-low' is the game's own call.
+function setQuality(q, reload) {
+  try { localStorage.setItem('sandy-quality', q); } catch (e) { /* storage off: nothing to keep */ }
+  if (reload && !params.has('test')) location.reload();
+}
+// A device that can't keep ~40 fps at HIGH drops to LOW once, by itself: after the first few seconds of frames (the
+// load hitch skipped), if the median frame is over 24 ms it saves 'auto-low' and reloads on the title screen (or keeps
+// it for the next visit mid-game). A choice the player made in SETTINGS is never overridden.
+if (!params.has('test') && !params.has('art') && !QUALITY_SAVED && ART > 1) {
+  const qt = setInterval(() => {
+    const ft = window.__perf && window.__perf.frameTimes;
+    if (!ft || ft.length < 240 || document.visibilityState !== 'visible') return;
+    clearInterval(qt);
+    const v = ft.slice(60).sort((a, b) => a - b), med = v[Math.floor(v.length / 2)], p10 = v[Math.floor(v.length * 0.1)], p90 = v[Math.floor(v.length * 0.9)];
+    const capped30 = p10 > 31 && p90 < 36; // a steady 30 Hz is a capped display or a battery saver, not a slow device
+    if (med > 24 && !capped30) setQuality('auto-low', game.state === 'title');
+  }, 1000);
 }
 function saveSettings() { try { localStorage.setItem('small-change-settings', JSON.stringify(game.settings)); } catch (e) { /* storage off */ } }
 
@@ -244,6 +262,7 @@ function startFloor(n, zoneId) {
   game.floor = { n, def: f, t: 0, deaths: 0, kills0: game.kills, replays: [], score: 0, zoneScore0: 0, bestCombo: 0 };
   game.results = null; game.ended = false; game.msgT = 0;
   enterZone(zoneId ? zoneIndex(f, zoneId) : 0, true);
+  if (audio.prefetchMusic) { if (n >= RONIN_FLOOR - 2) audio.prefetchMusic('boss'); if (n >= RONIN_FLOOR - 1) audio.prefetchMusic('ronin'); } // fight music from the floor before its fight
   game.titleCard = { s: f.name, sub: f.sub || '', t: 3.2, fast: true };
   if (game.state !== 'title') scores.startRun(n); // the server notes when the stage began (its time check)
   if (game.state !== 'title' && (!params.has('test') || params.has('saves'))) try { localStorage.setItem('small-change-floor', String(n)); } catch (e) { /* storage off */ }
@@ -348,6 +367,7 @@ function menuItems() {
     { id: 'mute', s: 'MUTE ALL       ' + onoff(S.mute) },
     { id: 'shake', s: 'SCREEN SHAKE   ' + onoff(S.shake) },
     ...(m.inPause ? [] : [{ id: 'fullscreen', s: 'FULLSCREEN     ' + onoff(!!document.fullscreenElement) }]),
+    ...(m.inPause ? [] : [{ id: 'quality', s: 'QUALITY        ' + (ART === 1 ? 'LOW' : 'HIGH') }]), // reloads the page, so title only
     { id: 'back', s: 'BACK' },
   ];
   if (m.page === 'controls') return [{ id: 'back', s: 'BACK' }];
@@ -400,6 +420,7 @@ function updateMenu() {
     case 'back': if (m.inPause) { game.menu = null; return; } menuGo('main'); break;
     case 'shake': S[it.id] = !S[it.id]; saveSettings(); break;
     case 'mute': S.mute = !S.mute; saveSettings(); audio.start(); applyMix(); break;
+    case 'quality': setQuality(ART === 1 ? 'high' : 'low', true); break;
     case 'fullscreen': try { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); } catch (e) { /* not allowed here */ } break;
     case 'master': case 'music': case 'sfx': break; // set by keys or the pointer above
     default: break;
@@ -498,6 +519,7 @@ function updateLesson(p, events) {
     L.done = true; L.deflected++; game.hints['lesson:' + L.kind] = true;
     game.flash = Math.max(game.flash, 0.25); game.flashCol = [0.6, 0.9, 1];
   }
+  if (!L.done && L.e && L.e.dead) L.done = true; // he went down some other way: never leave the street shut
   if (!L.done && p.x > L.wall) { p.x = L.wall; if (p.vx > 0) p.vx = 0; } // the street ends here until a shot goes back
 }
 // Over Kit while the lesson runs: the mouse, its left button flashing, brightest as the shot closes in.
@@ -626,7 +648,9 @@ function recFrame() {
   const r = game.rec;
   if (!r || !game.zone || r.zone !== game.zone.id) return;
   const zid = r.zone;
-  r.frames.push({ p: snap(game.player, 3), en: game.enemies.filter((e) => e.zone === zid).map((e) => snap(e, 2)),
+  // the tape never shows afterimages (replayApply drops them), so it doesn't copy up to 260 of them a frame
+  const P = game.player, gh = P.ghosts; P.ghosts = []; const ps = snap(P, 3); P.ghosts = gh;
+  r.frames.push({ p: ps, en: game.enemies.filter((e) => e.zone === zid).map((e) => snap(e, 2)),
     b: game.bullets.map((b) => snap(b, 1)), cam: { x: game.cam.x, y: game.cam.y }, boss: game.boss ? snap(game.boss, 2) : null,
     wt: game.wtime, sv: game.slow.vis, ev: r.ev.length ? r.ev : null, sx: r.sfx.length ? r.sfx : null });
   r.ev = []; r.sfx = [];
@@ -1824,9 +1848,9 @@ function drawHud() {
   if (WORDS && game.titleCard) { // area title card: fades in and out near the top
     const tc = game.titleCard, a = clamp(Math.min(tc.t, 3.2 - tc.t + (tc.small ? 1.4 : 0)) * 2, 0, 1);
     // fade by opacity over a dark band, not by darkening the colour (fun check: the first screen read dark-on-dark)
-    if (tc.small) drawText(hud, tc.s, Math.floor((W - textWidth(tc.s)) / 2), 22, DIM, Math.round(255 * a));
+    if (tc.small) drawText(hud, tc.s, Math.floor((W - textWidth(tc.s)) / 2), 44, DIM, Math.round(255 * a));
     else if (a > 0.05) {
-      const tw = textWidth(tc.s) * 2, oy = (game.boss || game.ronin) && game.floor ? 28 : 0; // under the boss bar and meter
+      const tw = textWidth(tc.s) * 2, oy = (game.boss || game.ronin) && game.floor ? 62 : 18; // under the boss bar and the big meter (Dec 4 pm)
       hud.rect(0, 25 + oy, W, 33, [6, 4, 12], Math.round(130 * a));
       hud.rect(Math.floor((W - tw) / 2) - 6, 57 + oy, tw + 12, 1, [255, 150, 225], Math.round(120 * a));
       bigText(hud, tc.s, Math.floor((W - tw) / 2), 30 + oy, 2, [255, 150, 225], Math.round(255 * a));
@@ -1870,15 +1894,23 @@ function drawPrompt(q) {
 // The Sandevistan meter, top centre so it's always in view (Justin, Dec 3); under the boss bar in the boss fight.
 // A fixed bar: it drains while held and recharges only after release (no refills from kills, lanterns or phases).
 function drawMeter() {
-  const sl = game.slow, n = 12, cw = 7, w = n * cw - 1, x0 = Math.floor((W - w) / 2), y0 = (game.boss || game.ronin) && game.floor ? 38 : 14;
+  // Justin, Dec 4 pm: "make the sandevistan bar much much bigger". 200 x 10 px (was 83 x 4) with a 2x label, a light
+  // frame round the whole track so empty reads as empty, and a red frame while it's locked out after running dry.
+  const sl = game.slow, n = 12, cw = 7, w = 200, h = 10, x0 = Math.floor((W - w) / 2), y0 = (game.boss || game.ronin) && game.floor ? 46 : 22;
   if (game.ronin && game.floor && roninFrozen(game.ronin)) { drawFinaleHud(game.ronin, x0, y0, w, n, cw); return; }
-  const label = 'SANDEVISTAN', lw = textWidth(label);
-  hud.rect(x0 - 4, y0 - 10, w + 8, 18, [8, 7, 12], 150);
-  drawText(hud, label, Math.floor((W - lw) / 2), y0 - 8, sl.lock && !sl.forced ? RED : sl.on ? [120, 255, 140] : DIM);
-  // One long bar, no ticks (Justin, Dec 4: "dont show ticks. just show one long bar"), drawn like the boss bars.
-  const fw = Math.round(clamp(sl.meter, 0, 1) * w), locked = sl.lock && !sl.forced;
-  hud.rect(x0, y0, w, 4, [30, 40, 36]);
-  if (fw > 0) { hud.rect(x0, y0, fw, 4, locked ? [120, 40, 50] : sl.on ? [150, 255, 160] : [90, 220, 120]); hud.rect(x0, y0, fw, 1, locked ? [170, 80, 90] : [200, 255, 210]); }
+  const label = 'SANDEVISTAN', lw = textWidth(label) * 2, locked = sl.lock && !sl.forced;
+  const fw = Math.round(clamp(sl.meter, 0, 1) * w), pulse = Math.floor(game.time * 6) % 2 === 0;
+  hud.rect(x0 - 6, y0 - 17, w + 12, h + 23, [8, 7, 12], 175);
+  bigText(hud, label, Math.floor((W - lw) / 2), y0 - 14, 2, locked ? RED : sl.on ? [140, 255, 160] : [225, 235, 230]);
+  const frame = locked ? (pulse ? [255, 70, 80] : [140, 30, 40]) : sl.on ? [190, 255, 200] : [170, 180, 190];
+  hud.rect(x0 - 2, y0 - 2, w + 4, h + 4, frame); hud.rect(x0 - 1, y0 - 1, w + 2, h + 2, [6, 6, 10]);
+  hud.rect(x0, y0, w, h, [28, 34, 34]); // the empty track
+  for (let x = x0 + 3; x < x0 + w; x += 6) hud.rect(x, y0 + 1, 1, h - 2, [40, 48, 48]); // faint hatching: what's left to fill
+  if (fw > 0) {
+    const c = locked ? [150, 50, 60] : sl.on ? [150, 255, 160] : [80, 225, 115];
+    hud.rect(x0, y0, fw, h, c); hud.rect(x0, y0, fw, 2, locked ? [190, 90, 100] : [210, 255, 220]); hud.rect(x0, y0 + h - 2, fw, 2, c.map((v) => Math.round(v * 0.65)));
+    if (fw < w) hud.rect(x0 + fw - 1, y0, 2, h, [255, 255, 255]); // the bright leading edge
+  }
 }
 // ??? finale HUD (Justin, Dec 4). The Sandevistan meter holds still with ??? over it (this isn't the real bar);
 // PRESS SHIFT big in the middle while his blade is up (long and forgiving: a ring shows the time left); then the
@@ -1928,14 +1960,47 @@ function drawMouse(x, y, lit, hit) {
 }
 // Crosshair at the mouse: the slash, the lunge and throws all go this way. Justin, Dec 4: smaller and tighter, plain
 // white, no dot in the middle (a 1 px drop shadow keeps it readable on bright neon).
-function drawCrosshair(p) {
-  const mx = Math.round(input.mouse.x), my = Math.round(input.mouse.y);
-  if (!input.mouse.seen) return;
-  const c = p && p.held ? YEL : [245, 240, 250], sh = [10, 8, 14];
-  const arms = [];
-  for (let k = 2; k <= 4; k++) arms.push([-k, 0], [k, 0], [0, -k], [0, k]);
-  for (const [dx, dy] of arms) hud.px(mx + dx + 1, my + dy + 1, sh, 160);
-  for (const [dx, dy] of arms) hud.px(mx + dx, my + dy, c);
+// It is the system cursor (a CSS cursor image of the same pixel crosshair), not pixels in the frame: the OS moves it on
+// every screen refresh, so it never waits for a game frame. Drawn in the frame it lagged a frame or more behind the
+// hand, and in slow time on a slow machine it stepped at the game's frame rate ("the mouse is laggy in slow mo").
+// ?swcursor draws it in the frame the old way (A/B).
+const SW_CURSOR = params.has('swcursor');
+const CROSS_ARMS = []; for (let k = 2; k <= 4; k++) CROSS_ARMS.push([-k, 0], [k, 0], [0, -k], [0, k]);
+const cursorCache = new Map();
+let cursorKey = '';
+function crosshairCursor(c, k) { // CSS cursor value for the crosshair at k CSS px per world px
+  const key = c.join() + '/' + k + '/' + (window.devicePixelRatio || 1);
+  if (cursorCache.has(key)) return cursorCache.get(key);
+  const img = (d) => { // d device px per world px
+    const cv = document.createElement('canvas'); cv.width = cv.height = 10 * d;
+    const x = cv.getContext('2d'), dot = (dx, dy) => x.fillRect((dx + 4) * d, (dy + 4) * d, d, d);
+    x.fillStyle = 'rgba(10,8,14,0.63)'; for (const [dx, dy] of CROSS_ARMS) dot(dx + 1, dy + 1);
+    x.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; for (const [dx, dy] of CROSS_ARMS) dot(dx, dy);
+    return cv.toDataURL();
+  };
+  const hot = Math.floor(4.5 * k), dpr = Math.min(window.devicePixelRatio || 1, 2), d2 = Math.round(k * dpr);
+  const v = [`url(${img(k)}) ${hot} ${hot}, none`, d2 !== k ? `image-set(url(${img(d2)}) ${d2 / k}x) ${hot} ${hot}, none` : null];
+  cursorCache.set(key, v);
+  return v;
+}
+function drawCrosshair(p, show = true) {
+  const c = p && p.held ? YEL : [245, 240, 250];
+  if (SW_CURSOR) {
+    if (!show || !input.mouse.seen) return;
+    const mx = Math.round(input.mouse.x), my = Math.round(input.mouse.y), sh = [10, 8, 14];
+    for (const [dx, dy] of CROSS_ARMS) hud.px(mx + dx + 1, my + dy + 1, sh, 160);
+    for (const [dx, dy] of CROSS_ARMS) hud.px(mx + dx, my + dy, c);
+    return;
+  }
+  // a world px is this many CSS px; whole px keep the crosshair crisp, and 10 world px stay within 32 CSS px (Chrome
+  // swaps a bigger custom cursor for the arrow near the browser's own UI)
+  const k = clamp(Math.round(Math.min(innerWidth / W, innerHeight / H)), 1, 3);
+  const key = show ? c.join() + '/' + k + '/' + (window.devicePixelRatio || 1) : 'none';
+  if (key === cursorKey) return;
+  cursorKey = key;
+  if (!show) { canvas.style.cursor = 'none'; return; }
+  const [v1, v2] = crosshairCursor(c, k);
+  canvas.style.cursor = v1; if (v2) canvas.style.cursor = v2; // a browser without image-set for cursors keeps v1
 }
 const CONTROLS = [
   [['A', 'D'], 'MOVE  (OR ARROWS)'],
@@ -2141,6 +2206,7 @@ function drawKit(cam) {
 }
 function render() {
   if (!game.room) return;
+  const paint0 = performance.now();
   // rewind glitch: the Sandevistan green grade plus a sideways tear, fading out as control comes back
   const rewindK = game.state === 'rewind' ? clamp(game.rewindT / (game.rewindDur || REWIND), 0, 1) : 0;
   const sk = game.settings.shake ? Math.min(game.shake, SHAKE.CAP) : 0;
@@ -2187,8 +2253,9 @@ function render() {
   if (game.state !== 'title') drawGuide(cam);
   if (game.miss) drawMiss(cam);
   if (game.state === 'end') drawEnd();
-  else if (game.state !== 'replay') drawCrosshair(game.state === 'title' ? null : game.player);
+  drawCrosshair(game.state === 'title' ? null : game.player, game.state !== 'end' && game.state !== 'replay');
   const frozen = !!(game.ronin && game.floor && roninFrozen(game.ronin)); // ??? finale: black and white but him
+  game.paintMs = performance.now() - paint0; // CPU ms spent drawing the frame's layers in JS, before the GPU part (tools/e2e-perf.mjs)
   renderer.render({
     cam, time: game.time, lights: game.lights.length ? game.lights : allLights(), dyn, hud,
     fade: game.state === 'title' ? 1 : game.fade, flash: game.flash, flashCol: game.flashCol || [0.55, 0.6, 0.6],

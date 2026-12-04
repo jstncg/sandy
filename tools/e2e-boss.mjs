@@ -37,6 +37,7 @@ const HELPERS = () => {
   window.__setup = (x, bx, face) => {
     const g = __game, p = g.player, b = g.boss;
     p.x = x; p.y = b.ar.floorY; p.vx = 0; p.vy = 0; p.graceT = 0; p.idleGrace = 0; p.invuln = 0; p.slashCD = 0;
+    b.lastMissile = -99; // a fresh setup: the missile gap (MISSILE_GAP) from an earlier check must not carry over
     b.x = bx; b.facing = face; b.state = 'idle'; b.t = 0; b.gapT = 999; b.aim = null; b.laser = null; b.mines = []; b.waves = []; b.missiles = []; b.salvo = 0; b.salvoT = 0; b.onLedge = null; b.chain = null; b.jump = null; b.y = b.ar.floorY;
     g.bullets.length = 0; g.slow.meter = 1; g.respawnFreeze = 0;
     __step(2); return { p, b, g };
@@ -242,7 +243,7 @@ const { page, errors, ev } = await open();
   const salvo = await ev(() => {
     const { p, b, g } = __setup(140, 330, -1); p.invuln = 99;
     b.state = 'missilesTell'; b.t = 0; let most = 0, fired = 0;
-    for (let i = 0; i < 200; i++) { most = Math.max(most, b.missiles.filter((m) => m.state === 'fly').length); fired = Math.max(fired, b.missiles.length); __step(1); }
+    for (let i = 0; i < 200; i++) { most = Math.max(most, b.missiles.filter((m) => m.state === 'fly').length); fired = Math.max(fired, b.missiles.length); __step(1); if (b.state === 'idle') b.gapT = 999; } // no next attack: a salvo is one missile now, and his stomp wave would kill Kit (invuln doesn't stop waves) and restart the fight
     p.invuln = 0; b.missiles = []; b.salvo = 0;
     return { fired, mostAtOnce: most };
   });

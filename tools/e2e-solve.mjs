@@ -110,26 +110,17 @@ const clearBut = (keep) => { for (const q of __game.enemies) if (!keep.includes(
     await page.close();
   }
 }
-{ // 2-2 (S6): the lever hangs behind the electric wall with a guard back there. Kit stands in front of the wall; as the
-  // guard's shot arrives, slow time and slash toward the lever: the shot goes into it, the wall dies, Kit walks out east
+{ // 2-2 (S6, Dec 4 pm): Justin removed the big electric wall and its lever ("way too hard"). With the men down, Kit walks
+  // straight out east along the plant floor into 2-3
   const { page, ev } = await open('2-2');
   const r = await ev((a) => {
-    const g = __game, p = g.player, guard = g.enemies.find((q) => q.zone === '2-2' && q.kind === 'gunman' && q.x === 1110);
-    eval(a)([guard]); p.x = 1010; p.y = 288; p.graceT = 0; p.idleGrace = 0; __step(2);
-    const br = g.props.list.find((q) => q.kind === 'breaker'); let f = 0, sent = false;
-    for (; f < 400 && !p.caught && br.on; f++) {
-      p.x = 1010; p.vx = 0;
-      const b = g.bullets.find((q) => q.owner === 'enemy' && Math.hypot(q.x - p.x, q.y - (p.y - 8)) < 34);
-      if (b && !sent) { __key('ShiftLeft', true); __step(1); __click(br.x, br.y); sent = true; }
-      __step(1);
-    }
-    __key('ShiftLeft', false); __step(10);
-    const off = g.room.hazards.filter((z) => z.fence).every((z) => z.off), lever = !br.on;
-    guard.dead = true; guard.x = -999; // the walk out is the next check, not a fight
-    p.x = 1000; p.y = 288; __step(2); __key('KeyD', true); f = 0; while (f++ < 300 && g.zone && g.zone.id === '2-2' && !p.caught) __step(1); __key('KeyD', false);
-    return { lever, off, zone: g.zone && g.zone.id, alive: !p.caught, deaths: g.floor.deaths, frames: f };
+    const g = __game, p = g.player;
+    eval(a)([]); p.x = 990; p.y = 288; p.graceT = 0; p.idleGrace = 0; __step(2);
+    const walls = g.room.hazards.filter((z) => z.fence).length, levers = g.props.list.filter((q) => q.kind === 'breaker').length;
+    __key('KeyD', true); let f = 0; while (f++ < 300 && g.zone && g.zone.id === '2-2' && !p.caught) __step(1); __key('KeyD', false);
+    return { walls, levers, zone: g.zone && g.zone.id, alive: !p.caught, deaths: g.floor.deaths, frames: f };
   }, clearBut.toString());
-  check('2-2 (S6): the guard\'s shot sent into the lever behind the wall kills the wall, and the east floor leads out to 2-3', r.off && r.zone === '2-3' && r.deaths === 0, r);
+  check('2-2 (S6): no electric wall and no lever; the east floor leads straight out to 2-3', r.walls === 0 && r.levers === 0 && r.zone === '2-3' && r.deaths === 0, r);
   await page.close();
 }
 // 2-3 (S8, Dec 4 slow-time pass): the wall laser at the west end and the ceiling laser over the middle both cover the
@@ -373,10 +364,15 @@ async function rollCutBot(zone, kind, pickX, from, lead) { // stop short of a pa
   await page.close(); return r;
 }
 {
-  let r = await arcsBot('4-1', [330, 144], -1, true);
-  check('4-1: a roll carries Kit under the dead sign mast\'s live arcs on the annex roof', r.passed && r.alive, r);
-  r = await arcsBot('4-1', [330, 144], -1, false);
-  check('4-1 control: walking into the mast\'s arcs kills Kit', !r.alive || r.deaths > 0, r);
+  // 4-1: the mast's live arcs on the annex roof are gone (Justin, Dec 4 pm): Kit just walks on past the mast
+  const o41 = await open('4-1');
+  let r = await o41.ev((iso) => {
+    const g = __game, p = g.player; eval(iso)([]); p.x = 330; p.y = 144; __step(30);
+    const arcs = g.room.hazards.length; __key('KeyA', true); let f = 0; while (f++ < 300 && !p.caught && p.x > 60) __step(1); __key('KeyA', false); __step(10);
+    return { arcs, x: Math.round(p.x), alive: !p.caught && g.state === 'play', deaths: g.floor.deaths, frames: f };
+  }, ISOLATE.toString());
+  await o41.page.close();
+  check('4-1: no arcs on the annex roof; walking (no roll) Kit crosses it to the service door alive', r.arcs === 0 && r.x <= 60 && r.alive && r.deaths === 0, r);
   r = await arcsBot('4-2', [460, 224], 1, true);
   check('4-2: a roll carries Kit through the live arcs in the counting hall', r.passed && r.alive, r);
   r = await arcsBot('4-2', [460, 224], 1, false);
@@ -618,14 +614,18 @@ for (const [zone, kx, ky] of [['1-2', 662, 272], ['1-3', 884, 352]]) {
   check('3-1: walking off the start roof into the gap is death within 4 s', r.deaths === 1 && r.secs <= 4, r);
   await page.close();
 }
-{ // 3-2: a drop into an electric pit is death (the pits in Justin's drawing 2)
+{ // 3-2: the pits in Justin's drawing 2 lost their live wire strips (Dec 4 pm: only the blue arcs hurt). A drop into the
+  // first one is safe now, and Kit jumps straight back out (no soft lock)
   const { page, ev } = await open('3-2');
   const r = await ev(() => {
-    const g = __game, p = g.player; __step(5); p.x = 400; p.y = 300; p.vx = 0; p.vy = 0; p.graceT = 0; p.invuln = 0; let f = 0;
-    for (; f < 240 && g.floor.deaths === 0; f++) __step(1);
-    return { secs: +(f / 60).toFixed(2), deaths: g.floor.deaths };
+    const g = __game, p = g.player; __step(5);
+    for (const q of g.enemies) { q.dead = true; q.x = -999; }
+    p.x = 400; p.y = 300; p.vx = 0; p.vy = 0; p.graceT = 0; p.invuln = 0; __step(60);
+    const bottom = Math.round(p.y), alive1 = !p.caught && g.floor.deaths === 0;
+    __key('KeyD', true); __key('Space', true); __step(18); __key('Space', false); let f = 0; while (f++ < 90 && p.x < 440) __step(1); __key('KeyD', false); __step(20);
+    return { bottom, alive1, out: Math.round(p.x), y: Math.round(p.y), deaths: g.floor.deaths };
   });
-  check('3-2: dropping into the first electric pit is death within 2 s', r.deaths === 1 && r.secs <= 2, r);
+  check('3-2: a drop into the first pit no longer kills, and Kit jumps back out', r.alive1 && r.bottom > 330 && r.out >= 440 && r.y <= 320 && r.deaths === 0, r);
   await page.close();
 }
 { // 3-2: the step to the elevated line (the sign bracket) and the line are a plain jump each from the high deck

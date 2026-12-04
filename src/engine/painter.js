@@ -23,8 +23,17 @@ export function createLayer(w, h, s = 1) {
   const albedo = new Uint8ClampedArray(bw * bh * 4);
   const aux = new Uint8ClampedArray(bw * bh * 4);
   const L = { w, h, s, bw, bh, albedo, auxBuf: aux };
+  // Dirty bands: which 8-row bands were written since the last clear (albedo and aux share the byte indexing), so
+  // clear() and the renderer's texture upload touch only those rows. A frame draws on 1-2% of dyn's pixels and about a
+  // third of its rows, but every frame used to clear and upload all of it (art x3: 2 x 4.7 MB). Code that writes
+  // albedo/auxBuf directly calls L.mark(firstByte, lastByte).
+  const BAND = 8, nb = Math.ceil(bh / BAND), inv = 1 / (4 * bw * BAND), bands = new Uint8Array(nb);
+  const mk = (i) => { bands[(i * inv) | 0] = 1; };
+  L.mark = (i0, i1) => { for (let b = (i0 * inv) | 0, e = (i1 * inv) | 0; b <= e; b++) bands[b] = 1; };
+  L.bands = bands; L.bandRows = BAND;
 
   const put = (i, c, a) => {
+    mk(i);
     if (a >= 255) { albedo[i] = c[0]; albedo[i + 1] = c[1]; albedo[i + 2] = c[2]; albedo[i + 3] = 255; return; }
     const t = a / 255, inv = 1 - t;
     albedo[i] = albedo[i] * inv + c[0] * t; albedo[i + 1] = albedo[i + 1] * inv + c[1] * t;
@@ -39,13 +48,14 @@ export function createLayer(w, h, s = 1) {
   L.hset = (X, Y, c, a = 255) => {
     X = Math.floor(X); Y = Math.floor(Y);
     if (X < 0 || Y < 0 || X >= bw || Y >= bh) return;
-    const i = (Y * bw + X) * 4;
+    const i = (Y * bw + X) * 4; mk(i);
     albedo[i] = c[0]; albedo[i + 1] = c[1]; albedo[i + 2] = c[2]; albedo[i + 3] = a;
   };
   L.haux = (X, Y, ch, v) => {
     X = Math.floor(X); Y = Math.floor(Y);
     if (X < 0 || Y < 0 || X >= bw || Y >= bh) return;
-    aux[(Y * bw + X) * 4 + ch] = v;
+    const i = (Y * bw + X) * 4; mk(i);
+    aux[i + ch] = v;
   };
   L.hgetA = (X, Y) => (X < 0 || Y < 0 || X >= bw || Y >= bh) ? 0 : albedo[((Y | 0) * bw + (X | 0)) * 4 + 3];
 
@@ -59,13 +69,14 @@ export function createLayer(w, h, s = 1) {
     L.set = (x, y, c, a = 255) => {
       x |= 0; y |= 0;
       if (x < 0 || y < 0 || x >= w || y >= h) return;
-      const i = (y * w + x) * 4;
+      const i = (y * w + x) * 4; mk(i);
       albedo[i] = c[0]; albedo[i + 1] = c[1]; albedo[i + 2] = c[2]; albedo[i + 3] = a;
     };
     L.aux = (x, y, ch, v) => {
       x |= 0; y |= 0;
       if (x < 0 || y < 0 || x >= w || y >= h) return;
-      aux[(y * w + x) * 4 + ch] = v;
+      const i = (y * w + x) * 4; mk(i);
+      aux[i + ch] = v;
     };
     L.getA = (x, y) => (x < 0 || y < 0 || x >= w || y >= h) ? 0 : albedo[((y | 0) * w + (x | 0)) * 4 + 3];
   } else {
@@ -77,11 +88,13 @@ export function createLayer(w, h, s = 1) {
     L.set = (x, y, c, a = 255) => {
       x |= 0; y |= 0;
       if (x < 0 || y < 0 || x >= w || y >= h) return;
+      mk(((y * s) * bw + x * s) * 4); mk(((y * s + s - 1) * bw + x * s) * 4);
       for (let j = 0; j < s; j++) { let i = ((y * s + j) * bw + x * s) * 4; for (let k = 0; k < s; k++, i += 4) { albedo[i] = c[0]; albedo[i + 1] = c[1]; albedo[i + 2] = c[2]; albedo[i + 3] = a; } }
     };
     L.aux = (x, y, ch, v) => {
       x |= 0; y |= 0;
       if (x < 0 || y < 0 || x >= w || y >= h) return;
+      mk(((y * s) * bw + x * s) * 4); mk(((y * s + s - 1) * bw + x * s) * 4);
       for (let j = 0; j < s; j++) { let i = ((y * s + j) * bw + x * s) * 4 + ch; for (let k = 0; k < s; k++, i += 4) aux[i] = v; }
     };
     L.getA = (x, y) => (x < 0 || y < 0 || x >= w || y >= h) ? 0 : albedo[((y | 0) * s * bw + (x | 0) * s) * 4 + 3];
@@ -183,7 +196,7 @@ export function createLayer(w, h, s = 1) {
       const i = (Y * bw + X) * 4;
       const c = fn([albedo[i], albedo[i + 1], albedo[i + 2], albedo[i + 3]], (X + 0.5) / s, (Y + 0.5) / s, X, Y);
       if (!c) continue;
-      albedo[i] = c[0]; albedo[i + 1] = c[1]; albedo[i + 2] = c[2]; if (c.length > 3) albedo[i + 3] = c[3];
+      mk(i); albedo[i] = c[0]; albedo[i + 1] = c[1]; albedo[i + 2] = c[2]; if (c.length > 3) albedo[i + 3] = c[3];
     }
   };
   // copy another layer of the same scale onto this one at a world offset: albedo blended, aux maxed (wet with its distance)
@@ -195,6 +208,7 @@ export function createLayer(w, h, s = 1) {
         const tx = Xx + ox; if (tx < 0 || tx >= bw) continue;
         const i = (Y * sb + Xx) * 4, k = (ty * bw + tx) * 4, a = A[i + 3];
         if (a) put(k, [A[i], A[i + 1], A[i + 2]], a);
+        mk(k);
         if (X[i] > aux[k]) aux[k] = X[i];
         if (X[i + 1] > aux[k + 1]) { aux[k + 1] = X[i + 1]; aux[k + 2] = X[i + 2]; }
         if (X[i + 3]) aux[k + 3] = X[i + 3];
@@ -217,7 +231,15 @@ export function createLayer(w, h, s = 1) {
     }
   };
   L.occlude = (x, y, rw, rh) => { for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) L.aux(x + i, y + j, 3, 255); };
-  L.clear = () => { albedo.fill(0); aux.fill(0); };
+  L.clear = () => {
+    const rowB = 4 * bw * BAND;
+    for (let b = 0; b < nb; b++) {
+      if (!bands[b]) continue;
+      let e = b; while (e + 1 < nb && bands[e + 1]) e++;
+      const a = b * rowB, z = Math.min(albedo.length, (e + 1) * rowB);
+      albedo.fill(0, a, z); aux.fill(0, a, z); bands.fill(0, b, e + 1); b = e;
+    }
+  };
   return L;
 }
 

@@ -14,17 +14,17 @@ const errors = [];
 const open = async (zone) => { const page = await browser.newPage(); page.on('pageerror', (e) => errors.push(String(e))); await page.goto(base + `index.html?play&test&deadwait&zone=${zone}&art=1`); await page.waitForFunction(() => window.__game && window.__tick, null, { timeout: 60000 }); return page; };
 const prep = `const g = __game, p = g.player; const fresh = () => { __resetZone('restart'); g.state = 'play'; g.enemies.length = 0; g.lesson = null; g.readyT = 0; g.respawnFreeze = 0; g.revealT = 0; g.titleCard = null; p.invuln = 0; p.graceT = 0; p.idleGrace = 0; p.vx = 0; p.vy = 0; p.rollCD = 0; p.dropThrough = 0; p.buffer = 0; };`;
 { // Justin, Dec 4 pm: "i dont want no enviornemtnal hazards aside from the normal blue electric thing". Every zone of
-  // every stage: the only things that hurt Kit are the blue arcs (z) and the blue electric walls (Z, off by a breaker).
-  // No live wire strips (^), no hanging cables, no live puddles, no zap strips, no red beams.
+  // every stage: the only things that hurt Kit are the small blue arcs (z). No big electric walls (Z) or levers (Justin,
+  // Dec 4 pm: "way too hard"), no live wire strips (^), no hanging cables, no live puddles, no zap strips, no red beams.
   const { ROOMS } = await import(root + '/src/game/rooms/index.js');
   const { FLOORS } = await import(root + '/src/game/floors/index.js');
   const bad = [], seen = [];
   for (const f of FLOORS) if (f) for (const z of f.zones) {
     const r = ROOMS[z.room](); seen.push(z.id);
-    for (const h of r.hazards || []) if (!h.arc) bad.push(`${z.id} wire strip at ${h.x},${h.y}`);
-    for (const q of [...(r.props || []), ...(z.props || [])]) if (['cable', 'zap', 'beam', 'puddle'].includes(q.kind)) bad.push(`${z.id} ${q.kind}`);
+    for (const h of r.hazards || []) if (!h.arc || h.fence) bad.push(`${z.id} ${h.fence ? 'electric wall' : 'wire strip'} at ${h.x},${h.y}`);
+    for (const q of [...(r.props || []), ...(z.props || [])]) if (['cable', 'zap', 'beam', 'puddle', 'breaker'].includes(q.kind)) bad.push(`${z.id} ${q.kind}`);
   }
-  check('every zone: no hazard but the blue arcs and electric walls (no wires, cables, puddles, zap strips, beams)', seen.length >= 14 && !bad.length, { zones: seen.length, bad: bad.slice(0, 6) });
+  check('every zone: no hazard but the small blue arcs (no electric walls, levers, wires, cables, puddles, zap strips, beams)', seen.length >= 14 && !bad.length, { zones: seen.length, bad: bad.slice(0, 6) });
 }
 { // 2-3: an alarm shutter rolling down pushes Kit out, alive
   const page = await open('2-3');

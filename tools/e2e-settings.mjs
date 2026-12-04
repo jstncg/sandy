@@ -1,6 +1,7 @@
 // Audio settings (Justin, Dec 4 pm: "in the settings, make an audio slider and all that"). Title SETTINGS and the pause
 // menu's SETTINGS both show master / music / sound-effect sliders and MUTE ALL; keys and the pointer move a slider; the
-// mix and mute reach the audio engine; the values survive a reload. Usage: node tools/e2e-settings.mjs
+// mix and mute reach the audio engine; the values survive a reload. Title SETTINGS also has QUALITY (art x3 / x1).
+// Usage: node tools/e2e-settings.mjs
 import { createRequire } from 'node:module';
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
 const { chromium } = createRequire(import.meta.url)(process.env.PW || 'playwright');
@@ -8,7 +9,7 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const server = http.createServer((req, res) => { const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(p)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(p).pipe(res); }).listen(0);
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
-let fails = 0, checks = 0; const MIN_CHECKS = 7; // vacuous-truth guard (tools/lint.mjs test-guard)
+let fails = 0, checks = 0; const MIN_CHECKS = 10; // vacuous-truth guard (tools/lint.mjs test-guard)
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 const ctx = await browser.newContext(); const page = await ctx.newPage();
 const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
@@ -54,6 +55,16 @@ const p = await page.evaluate(() => {
 });
 check('the saved music level is back after a reload', Math.abs(p.kept.music - mu) < 0.01, p.kept);
 check('pause > SETTINGS opens the audio settings; Esc returns to the pause menu', p.paused && p.page1 === 'settings' && p.inPause && p.rows.includes('master') && p.rows.includes('mute') && p.back.paused === true && p.back.menu === null, p);
+// QUALITY (Dec 4, low-end devices): a title-only row; LOW saved = the game loads at art x1, HIGH = art x3. Real loop (no
+// &test, which always runs art 1), so the saved choice is what decides.
+await page.goto(base + 'index.html?test&art=1');
+await page.waitForFunction(() => window.__game && window.__menuItems, null, { timeout: 60000 });
+const qRows = await page.evaluate(() => { __game.menu = { page: 'settings', sel: 0 }; const t = __menuItems().map((i) => i.id); __game.menu = { page: 'settings', sel: 0, inPause: true }; return { title: t, pause: __menuItems().map((i) => i.id) }; });
+check('title SETTINGS has QUALITY; the pause menu does not (it reloads the page)', qRows.title.includes('quality') && !qRows.pause.includes('quality'), qRows);
+const artAt = async (q) => { await page.evaluate((q) => localStorage.setItem('sandy-quality', q), q); await page.goto(base + 'index.html?play'); await page.waitForFunction(() => window.__game && window.__art, null, { timeout: 120000 }); return page.evaluate(() => window.__art); };
+const lo = await artAt('low'), hi = await artAt('high');
+check('QUALITY LOW loads at art x1 and HIGH at art x3', lo === 1 && hi === 3, { lo, hi });
+await page.evaluate(() => localStorage.removeItem('sandy-quality'));
 check('no page errors', errors.length === 0, errors.slice(0, 3));
 console.log(fails ? `${fails} FAILED` : `ALL PASS (${checks} checks)`);
 await browser.close(); server.close(); process.exitCode = fails ? 1 : 0;

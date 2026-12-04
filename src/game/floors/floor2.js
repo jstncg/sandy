@@ -57,9 +57,8 @@ export const FLOOR = {
       box: { x0: 0, y0: 0, x1: 1200, y1: 368 },
       entry: { x: 16, y: 208 },
       next: { x0: 1192, y0: 240, x1: 1208, y1: 288 },
-      // Dec 4 slow-time pass, S6: the lever now hangs BEHIND the electric wall, out of reach, with a guard back there.
-      // He shoots at Kit through the arcs: in slow time, send his bullet into the lever (a shot Kit sends back throws a
-      // lever like a slash). A knife lies by the wall for a throw if he goes down first. Doors split both floors into
+      // Dec 4 pm (Justin: "just remove all those big electric walls and lever stages ... way too hard"): no electric
+      // wall and no lever any more; the east end is open and its guard is a plain fight. Doors split both floors into
       // pockets of two.
       pockets: {
         a: { x0: 120, x1: 400, y0: 140, y1: 200 }, b: { x0: 408, x1: 700, y0: 140, y1: 200 },
@@ -75,8 +74,7 @@ export const FLOOR = {
         { ...G(1110, 288, -1), turnEvery: 0 }, // the guard behind the electric wall
       ],
       items: [{ kind: 'knife', x: 1000, y: 288 }],
-      props: [door(50, 18, 6), door(62, 30, 6), { kind: 'breaker', x: 1150, y: 258, links: ['fence'], failsafe: true }],
-      prompt: 'SLASH THE SWITCH TO KILL THE POWER',
+      props: [door(50, 18, 6), door(62, 30, 6)],
     },
     // 2-3 (his drawing 3, room s7, 150x48), the stage finale: in under the roof slab (the top floor), out to the loading
     // bay, up the fire escape past a laser on the slab's end, west along the roof, up the scaffold plank, the water

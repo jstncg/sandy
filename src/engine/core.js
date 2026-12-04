@@ -9,7 +9,12 @@ export const TILE = 8;
 // Step-driven tests (&test) default to art 1: game logic is all in world px, and SwiftShader renders 9x the pixels at
 // art 3 about 9x slower. Visual tools (snap, shots, light meter, zone smoke, maps) pass &art=3 explicitly.
 const qs = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
-const artParam = qs ? +qs.get('art') || (qs.has('test') ? 1 : 0) : 0;
+// QUALITY (Dec 4, low-end devices): the player's saved choice, or the one the game made for a device that couldn't hold
+// the frame rate (main.js autoQuality). LOW is art x1: 9x fewer pixels for the CPU to draw and the GPU to light.
+let savedQuality = null;
+try { savedQuality = typeof localStorage !== 'undefined' ? localStorage.getItem('sandy-quality') : null; } catch (e) { /* storage off */ }
+export const QUALITY_SAVED = savedQuality;
+const artParam = qs ? +qs.get('art') || (qs.has('test') ? 1 : savedQuality === 'low' || savedQuality === 'auto-low' ? 1 : 0) : 0;
 export const ART = artParam >= 1 && artParam <= 4 ? Math.round(artParam) : 3;
 
 export function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -81,9 +86,12 @@ export function createInput(canvas) {
   });
   addEventListener('keyup', (e) => { held.delete(map(e)); released.add(map(e)); });
   addEventListener('blur', () => held.clear());
+  // the canvas box, read once per resize instead of on every mouse event (a 1000 Hz mouse sent ~16 a frame)
+  let rect = null;
+  addEventListener('resize', () => { rect = null; });
   const toInternal = (e) => {
     // the view is fitted into the canvas (aspect kept, centred), so map through the same fit
-    const r = canvas.getBoundingClientRect();
+    const r = rect || (rect = canvas.getBoundingClientRect());
     const k = Math.min(r.width / W, r.height / H), ox = (r.width - W * k) / 2, oy = (r.height - H * k) / 2;
     mouse.x = (e.clientX - r.left - ox) / k;
     mouse.y = (e.clientY - r.top - oy) / k;

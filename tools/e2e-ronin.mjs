@@ -260,8 +260,8 @@ const r5 = await ev(() => {
 });
 check('5 rounds: after the 5th hit he is one hit from done (bar at 1/6) and the fight goes on', r5.hits === 5 && Math.abs(r5.frac - 1 / 6) < 0.01 && r5.alive && r5.state !== 'parting', r5);
 
-// 9. the finale window is tighter: his tell is 0.36 s and the window 0.42 s; Shift at 0.5 s misses (Kit dies) and the
-//    retry starts at the finale, not from the first round
+// 9. the finale window is tighter: his tell is 0.317 s and the window 0.37 s; Shift at 0.5 s misses (Kit dies) and the
+//    retry restarts the whole fight at full health (Justin, Dec 4 evening: "it should reset his hp all the time")
 const fw = await ev(() => {
   const { r } = __setup(140, null, 330, null, { sande: 0, actT: 0 });
   let tell = 0; for (let i = 0; i < 120 && r.state !== 'sandeTell'; i++) __step(1);
@@ -271,8 +271,8 @@ const fw = await ev(() => {
   __restart(); const g = __game; out.hitsAfter = g.ronin.hits; out.checkpoint = g.ronin.checkpoint; out.state = g.state;
   return out;
 });
-check('finale: a tighter window (0.36 s tell); Shift at 0.5 s is too late and Kit dies', !fw.matched && fw.tellSecs >= 0.33 && fw.tellSecs <= 0.4 && fw.diedAt >= 0.4 && fw.diedAt <= 0.48, fw);
-check('a death in the finale retries from the finale (he stays one hit from done)', fw.state === 'play' && fw.hitsAfter === 5 && fw.checkpoint, fw);
+check('finale: a tighter window (0.317 s tell, 0.37 s window); Shift at 0.5 s is too late and Kit dies', !fw.matched && fw.tellSecs >= 0.29 && fw.tellSecs <= 0.35 && fw.diedAt >= 0.34 && fw.diedAt <= 0.42, fw);
+check('a death in the finale restarts the whole fight with his health full (no finale checkpoint)', fw.state === 'play' && fw.hitsAfter === 0 && !fw.checkpoint, fw);
 
 // 10. the finale (Dec 4 pm): the round's daze, then Kit's swing freezes time and the screen goes black and white
 //     except him; he walks in front of Kit, holds, walks round behind him, twirls, winds up slowly; then PRESS SHIFT
@@ -305,7 +305,7 @@ check('the freeze: Kit, the world and the meter hold still, and the screen goes 
 check('he walks in front of Kit, then round behind him with his trail, twirls, and winds up slowly (about 6 s to the prompt)', cine.front && cine.behind && cine.flips >= 4 && cine.maxGhosts >= 12 && cine.seen.join() === 'finWalk,finTwirl,finRaise,finQte' && cine.secsToPrompt >= 5.6 && cine.secsToPrompt <= 6.6, cine);
 await shot('ronin-finale-qte');
 
-// 11. PRESS SHIFT lasts 1.5 s; missing it kills Kit and the retry starts at the cinematic (not the round)
+// 11. PRESS SHIFT lasts 1.5 s; missing it kills Kit and the retry is the whole fight again, his health full
 const qt = await ev(() => {
   const g = __game, r = g.ronin; let n = 0; for (let i = 0; i < 400 && r.state === 'finQte'; i++) { __step(1); n++; }
   const out = { qteSecs: +(n / 60).toFixed(2), dead: __dead() };
@@ -314,11 +314,19 @@ const qt = await ev(() => {
   return out;
 });
 check('PRESS SHIFT lasts about 1.5 s; ignoring it gets Kit cut', qt.qteSecs >= 1.4 && qt.qteSecs <= 1.6 && qt.dead, qt);
-check('the retry starts straight at the cinematic (he stays one hit from done)', qt.state === 'finRetry' && qt.hits === 5 && qt.frozen === 'finWalk' && qt.cineAfter <= 1, qt);
+check('the retry is the whole fight again at full health, not the cinematic', qt.state !== 'finRetry' && qt.state !== 'same' && qt.hits === 0 && qt.frozen !== 'finWalk', qt);
 
-// helper: play the (retry) cinematic to the prompt, press Shift, then mash at `rate` clicks a second
+// helper: win rounds to the finale's freeze (a retry now starts the fight over), play the cinematic to the prompt,
+// press Shift, then mash at `rate` clicks a second
 await ev(() => {
+  window.__toFinale = () => {
+    const { r } = __setup(140, null, 330, null, { sande: 0, actT: 0 }); r.hits = 5;
+    __answer(6); for (let i = 0; i < 40 && r.state !== 'sandeWalk'; i++) __step(1);
+    __chaseCut(); __step(3); __chaseCut(); __step(1);
+    return r.state;
+  };
   window.__mash = (every) => {
+    if (!String(__game.ronin.state).startsWith('fin')) __toFinale();
     const g = __game, p = g.player, r = g.ronin;
     for (let i = 0; i < 60 * 9 && r.state !== 'finQte'; i++) __step(1);
     __key('ShiftLeft', false); __step(10); __key('ShiftLeft', true); __step(1);
@@ -336,7 +344,7 @@ await ev(() => {
   };
 });
 const slow = await ev(() => { const out = __mash(12); __restart(); out.retry = __game.ronin.state; out.hits = __game.ronin.hits; return out; }); // 5 clicks/s
-check('the mash is hard: 5 clicks a second loses it (Kit is cut) and the retry starts at the cinematic', slow.locked && slow.dead && slow.mashSecs < 5.5 && slow.retry === 'finRetry' && slow.hits === 5, slow);
+check('the mash is hard: 5 clicks a second loses it (Kit is cut) and the retry is the whole fight at full health', slow.locked && slow.dead && slow.mashSecs < 5.5 && slow.retry !== 'finRetry' && slow.hits === 0, slow);
 const ms = await ev(() => __mash(8)); // 7.5 clicks/s
 check('Shift locks the blades: Kit turns into his cut', ms.locked && ms.faces, ms);
 check('7.5 clicks a second holds him for the full 5.5 s; the bar swings back and forth; the meter holds still', ms.after === 'parting' && !ms.dead && ms.mashSecs >= 5.4 && ms.mashSecs <= 5.6 && ms.dipAfterPeak && ms.hi - ms.lo >= 0.3 && ms.meterHeld, ms);

@@ -58,6 +58,11 @@ for (const f of files.sort((a, b) => parseInt(a.slice(5)) - parseInt(b.slice(5))
     const E = (m) => errs.push(m), W = (m) => warns.push(m);
     if (!ROOMS[z.room]) { console.log(`  ${z.id} SKIP: room '${z.room}' not registered yet`); return; }
     const warn = console.warn; console.log = console.warn = () => {}; const room = ROOMS[z.room](); console.log = log; console.warn = warn;
+    if (room.arena) { // the boss arena's side walls are straight and solid floor to ceiling: no alcove to hide in (Justin, Dec 4 pm)
+      const a = room.arena, holes = [];
+      for (let y = 0; y < a.floorY / TILE; y++) for (let x = 0; x < room.tw; x++) if ((x < a.x0 / TILE || x >= a.x1 / TILE) && room.tiles[y * room.tw + x] !== SOLID) holes.push(x + ',' + y);
+      if (holes.length) E(`boss arena side walls have ${holes.length} open tiles (${holes.slice(0, 4).join(' ')}): Kit can hide in them`);
+    }
     const counted = (z.enemies || []).filter((e) => e.kind !== 'turret').length;
     total += counted;
     checkZone(z, room, E, W, FLOOR.zones[i + 1]);

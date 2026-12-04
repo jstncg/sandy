@@ -49,8 +49,9 @@ function layoutRows() {
       else if (x < A.wallL || x >= A.wallR) c = '#';
       else if (y < A.overhang && (x < A.overhang + 1 || x >= TW - A.overhang - 1)) c = '#';
       else if (y < A.ceil) c = '#';
-      if (y >= A.doorRows[0] && y < A.doorRows[1] && (x === 1 || x === 2)) c = '.'; // door alcove (left)
-      if (y >= A.freightRows[0] && y < A.freightRows[1] && (x === TW - 2 || x === TW - 3)) c = '.'; // freight door (right): he walks in here
+      // no door alcoves in the side walls any more (Justin, Dec 4 pm: Kit could hide in them and slide through): both
+      // walls are straight and solid. The doors are painted on; the Collector's walk-in and the door gunmen don't
+      // need open tiles (boss.js moves him by x; the gunmen spawn just inside the walls).
       if (y < A.ceil && x >= A.sky0 && x < A.sky1) c = '.'; // skylight well: the shaft Kit drops down
       if (y === A.grateRow && x >= A.grate[0] && x < A.grate[1]) c = '='; // the skylight's last grate: Kit lands on it, it gives way
       if (y === A.ledgeRow && A.ledges.some(([a, b]) => x >= a && x < b)) c = '=';
@@ -327,7 +328,7 @@ export function buildBossArena() {
     arena: {
       floorY: FLOOR_Y, x0: A.wallL * TILE, x1: A.wallR * TILE, cx: w / 2, ledgeY: A.ledgeRow * TILE,
       ledges: A.ledges.map(([a, b]) => [a * TILE, b * TILE]),
-      doors: [{ x: 14, y: FLOOR_Y, face: 1 }, { x: w - 14, y: FLOOR_Y, face: -1 }],
+      doors: [{ x: A.wallL * TILE + 8, y: FLOOR_Y, face: 1 }, { x: A.wallR * TILE - 8, y: FLOOR_Y, face: -1 }],
       bossStart: { x: w - 120, y: FLOOR_Y, face: -1 },
       // the entrance (boss.js state 'enter'): the grate Kit starts on, and the freight door the Collector walks out of
       grate: { tx0: A.grate[0], tx1: A.grate[1], ty: A.grateRow },
