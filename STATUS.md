@@ -3,6 +3,16 @@
 The global tracking file from `PROMPT.md`. Every agent reads it before work and adds to it after: round number, what
 changed, who changed it, why, what the critics found, what was reverted.
 
+## Dec 4, 05:35 UTC: polish pass and cold play (integrator)
+
+- Measured: `tools/difficulty.mjs` stage threat 32 / 59 / 71.5 / 86.5 (RAMP OK); `tools/light-meter.mjs` every section
+  mean 20+ (old rooms 15-20). allLights() priority fix (room lights culled to view, hook lights before guide fill).
+- Cold play (tools/coldplay-driver.mjs, agent with no code access, ~20 min each): FAIL twice, never past 1-1.
+  Run 1: 3 men converged within 1.2 s; first kill woke all 15 (aggroAll was zone-wide). Fixed: lone opener thug,
+  aggroAll radius 360 px within the zone. Run 2: died ~8 times to one thug in melee ("keeps just out of reach, no
+  readable tell at normal speed"), Kit (yellow) hard to pick out vs a pale enemy, no whiff feedback on a missed
+  slash, green death rewind read as a replay. Not yet verified with a human: the tester has seconds of tool lag.
+
 ## Dec 4, 03:30 UTC: shared fixes (integrator thread)
 
 - The game is called Sandy (title, end screen, page title).
