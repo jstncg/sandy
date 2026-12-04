@@ -71,7 +71,7 @@ export const FLOOR = {
         G(860, 304, -1, 4), SG(1060, 208, -1),
         // S12 (Dec 4 slow-time pass): the two wall lasers face each other across the floating platform, the second a
         // beat after the first: stand between and send each shot home in slow time.
-        BR(700, 240, 1), G(820, 240, 1, 3), { ...laser('laser-3-3b', 612, 252, -1), firstShot: 0.85 },
+        BR(700, 240, 1), G(820, 240, 1, 3), { ...laser('laser-3-3b', 612, 252, -1), lag: 0.15 },
         laser('laser-3-3a', 420, 220, 1),
         // B3: the skybridge is the stage's brawl. Two men wait by the exit door and the whole bridge notices together.
         // A neon sign hangs over the brute (drop it on him), and the shotgunner behind him can do the rest.

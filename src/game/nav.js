@@ -13,6 +13,7 @@
 // looks, then steps off. Nothing else ever carries a man off a ledge (footingOK in enemies.js).
 import { TILE } from '../engine/core.js';
 import { tileAt, SOLID, ONEWAY } from './world.js';
+import { cablePoint } from './props.js';
 
 export const NAV = { BODY: 4, HOP_RISE: 32, HOP_GAP: 24, MAX_DROP: 120, COST_HOP: 30, COST_DROP: 40, COST_CORR: 140, REPLAN: 0.35 };
 
@@ -29,6 +30,8 @@ function propHazards(props) {
   const out = [];
   for (const p of (props && props.list) || []) {
     if (p.kind === 'zap' || p.kind === 'puddle') out.push({ x0: p.x0, x1: p.x1, y0: p.y - 8, y1: p.y + 1 });
+    // a live cable kills on touch: small boxes along it, so men neither stand in it nor drop through it (Dec 4)
+    if (p.kind === 'cable') for (let k = 0; k <= 12; k++) { const q = cablePoint(p, k / 12); out.push({ x0: q.x - 4, x1: q.x + 4, y0: q.y - 4, y1: q.y + 4 }); }
   }
   return out;
 }

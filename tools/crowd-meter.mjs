@@ -5,8 +5,9 @@
 //      aggroAll). For 5 s it counts the men ENGAGING Kit at once: alive, alerted, and either a melee man on Kit's storey
 //      within 100 px or a gunman with a clear line inside his range. The section's numbers: how many openers end in a
 //      fight with 3+ engaging at once, the mean and worst peak, and how many men get pulled into the fight at all.
-//   2. Approachable from behind. For each man, the spot 16 px behind him on his floor: can Kit stand there without any
-//      man in the zone seeing him (sees(), the real check)? That is the room the game gives for a quiet opener.
+//   2. Approachable from behind. For each man, the spot 26 px behind him on his floor (inside slash range, 30), with
+//      Kit Ctrl-walking: can Kit stand there without any man in the zone seeing him (sees(), the real check)? That is
+//      the room the game gives for a quiet opener.
 // It is a proxy for a player who opens on each man in turn and stands his ground, not a playtest.
 //   node tools/crowd-meter.mjs [floor] [--json out.json]
 import { createRequire } from 'node:module'; import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
@@ -65,7 +66,7 @@ for (const F of floors) {
       let back = 0; const seenBy = [];
       for (const o of men) {
         if (o.kind === 'turret') continue;
-        const spot = { x: o.x - o.facing * 16, y: o.y, caught: false };
+        const spot = { x: o.x - o.facing * 26, y: o.y, caught: false, sneaking: true };
         const who = men.filter((e) => e.kind !== 'turret' && E.sees(e, spot, g.room));
         if (!who.length) back++; else seenBy.push(who.length);
       }

@@ -30,11 +30,17 @@ export const FLOOR = {
         // Dec 4 slow-time pass (Justin: "not everyone surrounding you"): every deck held 3 men who all saw each other;
         // now 2 a deck, each its own small fight. The street: one man facing the tower, and two walking out of step
         // under a hanging neon sign (E1): drop it when both are under it (slow time makes the overlap easy to catch).
-        T(968, 328, -1), TP(1104, 328, -1, 1064, 1160), TP(1150, 328, 1, 1092, 1176),
-        TP(1090, 232, -1, 1040, 1150), TP(1280, 232, -1, 1230, 1310),
-        T(800, 200, -1), T(968, 200, 1), // the first has his back to the catwalks Kit comes up by (Q2)
-        TP(1140, 136, 1, 1100, 1200), T(1290, 136, -1),
+        // Pockets (fresh tester, Dec 4: 7 of 12 deaths were men dropping off the decks onto the street fight from every
+        // side): each storey's men stay on their storey, so the street is three men and every deck its own fight of two.
+        { ...T(968, 328, -1), pocket: 'street' }, { ...TP(1104, 328, -1, 1064, 1160), pocket: 'street' }, { ...TP(1150, 328, 1, 1092, 1176), pocket: 'street' },
+        { ...TP(1090, 232, -1, 1040, 1150), pocket: 'deck' }, { ...TP(1280, 232, -1, 1230, 1310), pocket: 'deck' },
+        { ...T(800, 200, -1), pocket: 'cat' }, { ...T(968, 200, 1), pocket: 'cat' }, // the first has his back to the catwalks Kit comes up by (Q2)
+        { ...TP(1140, 136, 1, 1100, 1200), pocket: 'top' }, { ...T(1290, 136, -1), pocket: 'top' },
       ],
+      pockets: {
+        street: { x0: 880, x1: 1328, y0: 300, y1: 340 }, deck: { x0: 1016, x1: 1328, y0: 200, y1: 240 },
+        cat: { x0: 760, x1: 1000, y0: 180, y1: 210 }, top: { x0: 1000, x1: 1328, y0: 60, y1: 176 },
+      },
       items: [],
       // no words (Justin, Dec 4): a pulsing keycap mark at each beat, gone once Kit first uses that move. S at the start
       // shop's arced shutter (the roll), SHIFT at the box truck's east edge over the pincer (the Sandevistan).

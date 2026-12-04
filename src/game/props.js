@@ -106,7 +106,7 @@ function setDoorTiles(room, p, v) {
 // ---------------------------------------------------------------------------------------------------------------
 // Geometry helpers
 const floorAt = (room, x, y) => { const t = tileAt(room, Math.floor(x / TILE), Math.floor(y / TILE)); return t === SOLID || t === ONEWAY; };
-function cablePoint(p, t) {
+export function cablePoint(p, t) {
   const len = Math.hypot(p.x1 - p.x0, p.y1 - p.y0), sag = 4 + len * 0.1;
   return { x: p.x0 + (p.x1 - p.x0) * t, y: p.y0 + (p.y1 - p.y0) * t + sag * 4 * t * (1 - t) };
 }
@@ -152,6 +152,7 @@ function hazardAt(state, x, y, pad) {
   for (const p of state.list) {
     if (p.kind === 'zap' && p.live && x >= p.x0 - pad && x <= p.x1 + pad && y >= p.y - 6 - pad && y <= p.y + pad) return true;
     if (p.kind === 'beam' && x >= Math.min(p.x0, p.x1) - 2 - pad && x <= Math.max(p.x0, p.x1) + 2 + pad && y >= Math.min(p.y0, p.y1) - 2 - pad && y <= Math.max(p.y0, p.y1) + 2 + pad) return true; // never walk into a beam, live or not
+    if (p.kind === 'cable' && p.live && Math.abs(x - (p.x0 + p.x1) / 2) <= Math.abs(p.x1 - p.x0) / 2 + 40 && cableSamples(p).some((q) => Math.abs(q.x - x) <= pad + 5 && Math.abs(q.y - y) <= pad + 5)) return true; // a live cable or strand: walk short of it
     if (p.kind === 'puddle' && p.liveT > 0 && x >= p.x0 - pad && x <= p.x1 + pad && y >= p.y - 6 - pad && y <= p.y + pad) return true;
   }
   return false;
@@ -269,7 +270,8 @@ export function updateProps(state, ctx, dt, events) {
           if (pl && !pl.caught && pl.x + 3 > x0 && pl.x - 3 < x0 + TILE && pl.y > top && pl.y - (pl.h || 14) < edge - 1) killKit('shutter');
           for (const e of enemies) if (alive(e) && e.x + e.w / 2 > x0 && e.x - e.w / 2 < x0 + TILE && e.y > top && e.y - e.h < edge - 1) events.push({ type: 'propKill', e, dx: 0, dy: 1, by: 'shutter' });
           if (p.frac >= 1) { p.mode = 'closed'; setDoorTiles(room, p, SOLID); events.push({ type: 'noise', x: x0 + TILE / 2, y: top + h, r: 120 }, { type: 'shake', v: 2 }); }
-        } else if (p.mode === 'closed' && p.opens.length && !enemies.some((e) => alive(e) && p.opens.includes(e.pocket))) {
+        } else if (p.mode === 'closed' && p.opens.length && !enemies.some((e) => alive(e) && p.opens.includes(e.pocket) && (!pl || Math.sign(e.x - (x0 + TILE / 2)) === Math.sign(pl.x - (x0 + TILE / 2))))) {
+          // reopens once the listed men on Kit's side of it are dead: the ones he was sealed in with (no deadlock)
           p.mode = 'opening'; setDoorTiles(room, p, EMPTY);
         } else if (p.mode === 'opening') { p.frac = Math.max(0, p.frac - dt / 0.3); if (p.frac <= 0) p.mode = 'done'; }
         break;

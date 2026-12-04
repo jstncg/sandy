@@ -25,7 +25,10 @@ export const ENEMY_KINDS = {
   turret: { w: 10, h: 8, walk: 0, run: 0, aim: 0.32, lock: 0.1, cool: 1.3, range: 250, bullet: 380, hop: 0 },
 };
 export const ENEMY_TUNE = {
-  SEE_FRONT: 320, SEE_BACK: 190, SEE_DY: 130, NOTICE: 0.07, // sharper eyes (Justin, Dec 3: 'completely clueless' up close) LOSE_DIST: 320, LOSE_TIME: 3,
+  SEE_FRONT: 320, SEE_BACK: 40, SEE_BACK_SNEAK: 24, SEE_DY: 130, // Dec 4 slow-time pass: blind backs (was 190), so a man on his own can be walked up on; Ctrl-walk gets closer
+  CROSSFIRE: true, // Dec 4 slow-time pass: enemy bullets and pellets kill other men (not the shooter); a brute's guard still blocks from the front
+  NOTICE: 0.07, // sharper eyes (Justin, Dec 3: 'completely clueless' up close)
+  LOSE_DIST: 320, LOSE_TIME: 3, // Dec 4 fix: these sat inside the comment above, so ET.LOSE_DIST was undefined and no man ever gave up a chase
   GRAVITY: 830, MAX_FALL: 330, ACCEL: 700,
   KO_SPEED: 260, KO_UP: 120, KO_GRAVITY: 700, BULLET_LIFE: 3, THROW_LIFE: 4, THROW_GRAVITY: 300, THROW_STRAIGHT: 0.5, DEFLECT_MULT: 1.6,
   PARRY_PUSH: 30, PARRY_STAGGER: 0.35, // Kit after a parried / blocked slash
@@ -91,7 +94,7 @@ export function sees(e, p, room) {
   const o = eye(e), dx = p.x - o.x, dy = (p.y - 7) - o.y;
   if (Math.abs(dy) > ET.SEE_DY) return false;
   const front = dx * e.facing >= 0, d = Math.hypot(dx, dy);
-  if (d > (front ? ET.SEE_FRONT : (ENEMY_KINDS[e.kind] && ENEMY_KINDS[e.kind].seeBack) || ET.SEE_BACK)) return false;
+  if (d > (front ? ET.SEE_FRONT : (ENEMY_KINDS[e.kind] && ENEMY_KINDS[e.kind].seeBack) || (p.sneaking ? ET.SEE_BACK_SNEAK : ET.SEE_BACK))) return false;
   return clearLine(room, o.x, o.y, p.x, p.y - 9);
 }
 
@@ -350,13 +353,17 @@ export function steerEnemies(nav, enemies, p, room, dt, zoneId) {
     const er = runAt(nav, e.x, e.y);
     if (!er || !kr) { e.goTo = null; e.navLink = null; continue; }
     const K = ENEMY_KINDS[e.kind];
+    // pockets (Dec 4 slow-time pass): a man with a leash only takes routes that end inside his pocket or a linked one,
+    // so an alarm stays local instead of emptying the floor onto Kit. The goal filter, not a second mover.
+    const inLeash = (x, y) => leashOK(e, x, y);
     let route = null;
     if (GUN[e.kind]) {
       if (shotFrom(room, e.x, e.y, p, K)) { e.goTo = null; e.navLink = null; continue; } // he can shoot from here
-      route = plan(nav, er, e.x, (r, rx) => fireSpot(room, r, rx, p, K), 3000, e.badLinks);
+      route = plan(nav, er, e.x, (r, rx) => { const f = fireSpot(room, r, rx, p, K); return f && inLeash(f.x, r.y) ? f : null; }, 3000, e.badLinks);
     } else if (er === kr) { e.goTo = null; e.navLink = null; continue; } // same floor: fight as usual
     if (!route) route = plan(nav, er, e.x, (r, rx) => { // melee (or a gunman with no spot): the reachable point nearest Kit
       const x = clamp(p.x, r.x0 + 6, r.x1 - 6);
+      if (!inLeash(x, r.y)) return null;
       return { x, cost: Math.abs(x - rx) + (r === kr ? 0 : 200 + 3 * Math.hypot(x - p.x, r.y - p.y)) };
     }, 3000, e.badLinks);
     if (!route) { e.goTo = null; e.navLink = null; continue; }
@@ -367,10 +374,11 @@ export function steerEnemies(nav, enemies, p, room, dt, zoneId) {
 }
 const shoulderY = (y) => y - 22;
 // For tests (e2e-ai): does any spot with a clear shot at Kit exist on a run this man can reach?
-export function shotReachable(nav, e, p, room) {
+const leashOK = (e, x, y) => !e.leash || e.leash.some((b) => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1);
+export function shotReachable(nav, e, p, room) { // a spot with a clear shot he can walk to, inside his leash
   const er = runAt(nav, e.x, e.y), K = ENEMY_KINDS[e.kind];
   if (!er) return null;
-  return !!plan(nav, er, e.x, (r, rx) => fireSpot(room, r, rx, p, K));
+  return !!plan(nav, er, e.x, (r, rx) => { const f = fireSpot(room, r, rx, p, K); return f && leashOK(e, f.x, r.y) ? f : null; });
 }
 function shotFrom(room, x, y, p, K) {
   const d = Math.hypot(p.x - x, p.y - y);
@@ -572,7 +580,7 @@ function updateTurret(e, p, room, dt, events, bullets) {
   }
   e.aim = null;
   if (!e.aimDir) e.aimDir = e.mount === 'ceiling' ? { x: e.facing * 0.5, y: 0.87 } : { x: e.facing, y: 0 };
-  if (e.cool <= 0 && canSee) { e.act = 'aim'; e.actT = K.aim; e.aimDir = { x: ax / d, y: ay / d }; events.push({ type: 'aim', e }); }
+  if (e.cool <= 0 && canSee) { e.act = 'aim'; e.actT = K.aim + (e.lag || 0); e.aimDir = { x: ax / d, y: ay / d }; events.push({ type: 'aim', e }); } // lag: a second gun a beat behind the first (slow-time puzzles)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -613,7 +621,12 @@ export function slashEnemies(enemies, p, hitFn, room, events) {
       knockBack(p, e, room);
       return; // the slash is spent
     }
+    if (e.kind === 'turret' && e.armored) { // an armoured wall gun: the blade sparks off; only its own shot sent back breaks it
+      events.push({ type: 'block', e, x: e.x, y: e.y - e.h / 2 }, { type: 'spark', x: e.x, y: e.y - e.h / 2 });
+      return;
+    }
     if ((e.kind === 'brute' || (e.kind === 'parry' && !(e.staggerT > 0) && e.act !== 'recover')) && !inFront(e, p)) e.styleTag = 'BACKSTAB'; // read by main's score
+    else if (e.kind !== 'turret' && e.state === 'patrol' && !e.hunt) e.styleTag = 'UNSEEN'; // he never knew Kit was there
     killEnemy(e, p.slash.dx, p.slash.dy, events, { cut: e.kind !== 'turret' });
   }
 }
@@ -784,6 +797,11 @@ export function updateBullets(bullets, enemies, room, p, dt, events) {
       if (b.owner === 'enemy') {
         if (!p.caught && !(p.invuln > 0) && b.x + 1 > p.x - 3 && b.x - 1 < p.x + 3 && b.y + 1 > p.y - 14 && b.y - 1 < p.y) {
           events.push({ type: 'killPlayer', by: b.kind === 'pellet' ? 'pellet' : 'bullet', src: b.from || null, x: b.x, y: b.y }); gone = true;
+        }
+        if (!gone && ET.CROSSFIRE) for (const e of enemies) { // crossfire: a shot meant for Kit kills the man in its way
+          if (e === b.from || e.dead || e.hidden || e.kind === 'turret' || !bodyHit(e, b.x, b.y, 1)) continue;
+          if (e.kind === 'brute' && !(e.staggerT > 0) && hitsFront(e, b.vx)) { events.push({ type: 'spark', x: b.x, y: b.y }, { type: 'block', e, x: b.x, y: b.y }); gone = true; break; }
+          e.styleTag = 'CROSSFIRE'; killEnemy(e, b.vx, b.vy, events); events.push({ type: 'crossfire', e, x: b.x, y: b.y }); gone = true; break;
         }
       } else {
         const r = thrown ? 3 : 2;
