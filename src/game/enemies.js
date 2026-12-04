@@ -6,9 +6,9 @@
 // is 20% shorter: thug wind-up 0.16 s (was 0.2), parry 0.24 (0.3), brute 0.48 (0.6), gunman aim 0.18 (0.22), shotgunner
 // pump 0.24 (0.3), turret laser 0.32 (0.4). A slash kill cuts the body in two (upper half flies, both bleed); other kills knock out whole.
 // All updates take WORLD dt, so time slow slows them down. Deterministic: nothing here uses Math.random.
-import { approach, clamp, sign, rng, hash2, TILE } from '../engine/core.js';
+import { approach, clamp, sign, rng, hash2, TILE, ART } from '../engine/core.js';
 import { moveX, moveY, onGround, lineOfSight, overlapsSolid, solidAtPx, tileAt, SOLID, ONEWAY, EMPTY } from './world.js';
-import { hex, mix, shade } from '../engine/painter.js';
+import { scale3x, hex, mix, shade } from '../engine/painter.js';
 import { NAV, plan, runAt, runBelow } from './nav.js';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1534,7 +1534,30 @@ let ENEMY_GLOW = 0;
 export function setEnemyGlow(v) { ENEMY_GLOW = v; }
 // keepY(ly) (optional) picks which rows of the sprite to draw (a cut half); keep = don't clear the buffer after.
 function blit(D, sx, sy, f, rot, lift, pivotY, keepY, keep) {
-  if (!rot && !keepY) {
+  if (!rot && !keepY && D.hp && ART === 3 && (D.s || 1) === 3) {
+    // art scale: Scale3x the world-px figure (smooth diagonals, no new colours), then a 1 art px catch light on
+    // every top edge and a darker 1 px underside, so the figure reads at the art resolution
+    const get = (x, y) => { const bx = x + OX, by = y + OY; if (bx < 0 || by < 0 || bx >= BW || by >= BH) return null; const i = by * BW + bx; return bufC[i] && bufA[i] > 200 ? bufC[i] : null; };
+    const o9 = new Array(9), S = 3;
+    for (const i of touched) {
+      const lx = (i % BW) - OX, ly = ((i / BW) | 0) - OY;
+      if (!bufC[i]) continue;
+      if (bufA[i] <= 200) { const x = sx + lx * f, y = sy + ly; D.px(x, y, bufC[i], bufA[i]); continue; }
+      scale3x(get, lx, ly, o9);
+      const em = Math.max(bufE[i] || 0, ENEMY_GLOW);
+      for (let q = 0; q < 9; q++) {
+        let c = o9[q]; if (!c) continue;
+        const qx = q % 3, qy = (q / 3) | 0;
+        // neighbour art px above / below inside this figure (approximate from the world grid)
+        if (qy === 0 && !get(lx, ly - 1)) c = [Math.min(255, c[0] * 1.3 + 8), Math.min(255, c[1] * 1.3 + 8), Math.min(255, c[2] * 1.3 + 10)];
+        else if (qy === 2 && !get(lx, ly + 1)) c = [c[0] * 0.72, c[1] * 0.72, c[2] * 0.72];
+        const X = (sx + lx * f) * S + (f > 0 ? qx : 2 - qx), Y = (sy + ly) * S + qy;
+        D.hp(X, Y, c, 255);
+        if (em) D.haux(X, Y, 0, em);
+        if (D.keepHue) D.haux(X, Y, 1, 150);
+      }
+    }
+  } else if (!rot && !keepY) {
     for (const i of touched) {
       const lx = (i % BW) - OX, ly = ((i / BW) | 0) - OY, x = sx + lx * f, y = sy + ly;
       D.px(x, y, bufC[i], bufA[i]);

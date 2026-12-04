@@ -30,7 +30,7 @@ const input = createInput(canvas);
 const audio = createAudio();
 const dyn = createLayer(W, H, ART), hud = createLayer(W, H);
 // dyn, but every pixel also marks keep-hue (aux G) so the time-slow green grade leaves it in its own colours
-const dynKeep = Object.create(dyn);
+const dynKeep = Object.create(dyn); dynKeep.keepHue = true;
 dynKeep.px = (x, y, c, a = 255) => { dyn.px(x, y, c, a); if (a > 120) dyn.aux(x, y, 1, 150); };
 dynKeep.rect = (x, y, rw, rh, c, a = 255) => { for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) dynKeep.px(x + i, y + j, c, a); };
 const R = rng(99);

@@ -8,6 +8,7 @@
 import { TILE, W, H, rng, hash2 } from '../../engine/core.js';
 import { createLayer, hex, shade, mix, bayer } from '../../engine/painter.js';
 import { parseTiles } from '../world.js';
+import { brickAt, tileAt, plasterAt, slatAt } from './hires.js';
 
 const TW = 180, TH = 34, GROUND = 28;
 const RW = TW * TILE, RH = TH * TILE, GY = GROUND * TILE; // ground surface y = 224
@@ -87,8 +88,7 @@ export function neonGlyphs(L, x, y, w, h, seed, tube, glow) {
   }
   // dim glow fill
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-    const idx = ((y + j) * L.w + (x + i)) * 4;
-    if (L.auxBuf[idx] === 0) { L.px(x + i, y + j, glow, 255); L.aux(x + i, y + j, 0, 70); }
+    if (L.getAux(x + i, y + j, 0) === 0) { L.px(x + i, y + j, glow, 255); L.aux(x + i, y + j, 0, 70); }
   }
 }
 
@@ -224,8 +224,7 @@ export function sign(L, x, y, w, h, seed, tube, glow) {
   }
   // dim glow panel behind the tube, a little brighter near the tube
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-    const idx = ((y + j) * L.w + (x + i)) * 4;
-    if (L.auxBuf[idx] === 0) {
+    if (L.getAux(x + i, y + j, 0) === 0) {
       const edge = i === 0 || j === 0 || i === w - 1 || j === h - 1;
       L.px(x + i, y + j, edge ? shade(glow, 1.25) : shade(glow, 0.85 + 0.15 * bayer(x + i, y + j)), 255);
       L.aux(x + i, y + j, 0, edge ? 120 : 64);
@@ -270,6 +269,7 @@ function grime(x, y, s = 23) {
 }
 
 export function wallBrick(L, x0, x1, y0, y1, seed) {
+  if (L.s > 1) { L.fill(x0, y0, x1, y1, (u, v) => brickAt(u, v, seed, D)); return; }
   for (let y = y0; y < y1; y++) {
     const row = Math.floor(y / 4), off = (row % 2) * 4;
     for (let x = x0; x < x1; x++) {
@@ -291,7 +291,8 @@ export function wallBrick(L, x0, x1, y0, y1, seed) {
 
 export function wallPlaster(L, x0, x1, y0, y1, seed) {
   const r = rng(seed);
-  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+  if (L.s > 1) L.fill(x0, y0, x1, y1, (u, v) => plasterAt(u, v, seed, D));
+  else for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
     const g = 0.78 + grime(x, y, seed) * 0.32;
     const base = grime(x * 2, y, seed + 9) > 0.62 ? D.plasterB : D.plaster;
     L.px(x, y, shade(base, g * (0.92 + hash2(x, y) * 0.12)));
@@ -299,6 +300,15 @@ export function wallPlaster(L, x0, x1, y0, y1, seed) {
   // spalled patches showing brick underneath
   for (let k = 0; k < Math.floor((x1 - x0) / 60); k++) {
     const px = r.int(x0 + 4, x1 - 22), py = r.int(y0 + 10, Math.max(y0 + 11, y1 - 40)), pw = r.int(8, 18), ph = r.int(5, 9);
+    if (L.s > 1) { // ragged edge per art px, brick inside, the plaster's broken lip lit along the top
+      L.fill(px, py, px + pw, py + ph, (u, v) => {
+        const i = u - px, j = v - py, rag = hash2(Math.floor(u * L.s), Math.floor(v * L.s / 2)) * 1.4;
+        if (i < rag || i > pw - rag || j < rag * 0.7 || j > ph - rag * 0.7) return null;
+        return shade(brickAt(u, v, seed + 3, D), 0.72);
+      });
+      L.frect(px + 1, py - 1 / L.s, pw - 3, 1 / L.s, shade(D.plaster, 1.35));
+      continue;
+    }
     for (let j = 0; j < ph; j++) for (let i = 0; i < pw; i++) {
       if ((i < 2 && j > ph - 3) || (i > pw - 3 && j < 2)) continue;
       const brick = (py + j) % 4 === 3 || (px + i + (Math.floor((py + j) / 4) % 2) * 4) % 8 === 7;
@@ -306,14 +316,16 @@ export function wallPlaster(L, x0, x1, y0, y1, seed) {
     }
     L.rect(px, py - 1, pw - 2, 1, shade(D.plaster, 1.2));
   }
-  // hairline cracks
+  // hairline cracks (1 art px on an art-scale layer)
   for (let k = 0; k < Math.floor((x1 - x0) / 50); k++) {
     let cx = r.int(x0 + 2, x1 - 2), cy = r.int(y0 + 4, y1 - 20);
+    if (L.s > 1) { const n = r.int(6, 16) * L.s; for (let s = 0; s < n; s++) { L.fpx(cx, cy, D.stain, 190); cy += 1 / L.s; if (r() < 0.3) cx += (r() < 0.5 ? -1 : 1) / L.s; } continue; }
     for (let s = 0; s < r.int(6, 16); s++) { L.px(cx, cy, D.stain, 150); cy++; if (r() < 0.4) cx += r() < 0.5 ? -1 : 1; }
   }
 }
 
 export function wallTile(L, x0, x1, y0, y1, seed) {
+  if (L.s > 1) { L.fill(x0, y0, x1, y1, (u, v) => tileAt(u, v, seed, D)); return; }
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
     const g = 0.8 + grime(x, y, seed) * 0.28;
     const tid = hash2(Math.floor(x / 4) + seed * 5, Math.floor(y / 3));
@@ -330,6 +342,15 @@ export function wallTile(L, x0, x1, y0, y1, seed) {
 
 // Vertical water streak (under a sill, an AC unit, a pipe bracket).
 export function streak(L, x, y, len, a = 110, c = D.stain) {
+  if (L.s > 1) { // a 1-2 art px run of water that wanders a little and fades out
+    const X = Math.floor(x * L.s) + Math.floor(hash2(x, y) * L.s), n = len * L.s;
+    for (let j = 0; j < n; j++) {
+      const t = j / n, wob = Math.round(Math.sin(j * 0.21 + x) * 0.6);
+      L.hp(X + wob, y * L.s + j, c, a * (1 - t) * (0.7 + 0.3 * hash2(x, y + j)) * 1.3);
+      if (t < 0.4) L.hp(X + wob + 1, y * L.s + j, c, a * 0.5 * (1 - t));
+    }
+    return;
+  }
   for (let j = 0; j < len; j++) {
     const t = j / len;
     L.px(x, y + j, c, a * (1 - t) * (0.6 + 0.4 * hash2(x, y + j)));
@@ -515,7 +536,7 @@ export function poster(L, x, y, w, h, seed) {
 // (full light) rather than as back wall (half light). Props stay low and dark so nothing reads as a platform.
 
 function propped(L) {
-  const mark = (x, y) => { x |= 0; y |= 0; if (x < 0 || y < 0 || x >= L.w || y >= L.h) return; const k = (y * L.w + x) * 4 + 1; if (L.auxBuf[k] < 4) L.auxBuf[k] = 4; };
+  const mark = (x, y) => { x |= 0; y |= 0; if (x < 0 || y < 0 || x >= L.w || y >= L.h) return; L.auxMax(x, y, 1, 4); };
   const Q = Object.create(L);
   Q.px = (x, y, c, a = 255) => { L.px(x, y, c, a); if (a > 128) mark(x, y); };
   Q.rect = (x, y, w, h, c, a = 255) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) Q.px(x + i, y + j, c, a); };
@@ -678,7 +699,8 @@ export function shutterFront(L, x, w, top, seed) {
   L.rect(x - 1, top - 1, w + 2, 1, D.frame);
   for (let k = x + 3; k < x + w - 2; k += 12) L.px(k, top - 3, shade(D.metal, 1.2));
   // slats: highlight, body, shadow, with dents and per-slat wear
-  for (let y = top; y < GY; y++) {
+  if (L.s > 1) L.fill(x, top, x + w, GY, (u, v) => slatAt(u, v, top, seed, C));
+  else for (let y = top; y < GY; y++) {
     const ph = (y - top) % 3;
     const slat = Math.floor((y - top) / 3);
     const wear = 0.88 + hash2(slat, seed) * 0.14;

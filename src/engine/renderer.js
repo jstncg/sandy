@@ -128,7 +128,7 @@ void main(){
     vec3 rim = vec3(0.);
     bool backWall = !isActor && playX.a < 0.5 && front.a < 0.5 && playX.g < 0.01;
     float soft = backWall ? 0.45 : 0.;
-    float kWall = backWall ? 0.55 : 1.;
+    float kWall = backWall ? 0.68 : 1.; // art scale: back walls a little brighter so their 1 art px detail reads
     for (int i = 0; i < ${MAX_LIGHTS}; i++) {
       if (i >= uNumLights) break;
       float at = attenS(i, wp, soft) * kWall;

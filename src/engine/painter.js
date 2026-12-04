@@ -92,6 +92,13 @@ export function createLayer(w, h, s = 1) {
   };
   // Vertical gradient with ordered dither between two colors.
   L.grad = (x, y, rw, rh, c0, c1) => {
+    if (s > 1) { // dithered per art px: s times finer steps
+      L.fill(x, y, x + rw, y + rh, (u, v, X, Y) => {
+        const t = rh <= 1 ? 0 : (v - y - 0.5 / s) / (rh - 1 / s), q = Math.max(0, Math.min(1, t)) * 8, lo = Math.floor(q), f = q - lo;
+        return mix(c0, c1, (lo + (f > bayer(X, Y) ? 1 : 0)) / 8);
+      });
+      return;
+    }
     for (let j = 0; j < rh; j++) {
       const t = rh <= 1 ? 0 : j / (rh - 1);
       for (let i = 0; i < rw; i++) {
@@ -103,12 +110,17 @@ export function createLayer(w, h, s = 1) {
   };
   // Rect with per-pixel noise for grime.
   L.noisy = (x, y, rw, rh, c, amt = 0.12, seed = 0) => {
+    if (s > 1) { // grain in 2 art px clusters (never single-px speckle) plus the old world-px variation, softened
+      L.fill(x, y, x + rw, y + rh, (u, v, X, Y) => shade(c, 1 + ((hash2(Math.floor(u) + seed * 131, Math.floor(v)) - 0.5) * 1.2 + (hash2((X >> 1) + seed * 7, Y >> 1) - 0.5) * 0.8) * amt));
+      return;
+    }
     for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) {
       const n = hash2(x + i + seed * 131, y + j) - 0.5;
       L.px(x + i, y + j, shade(c, 1 + n * amt * 2));
     }
   };
   L.line = (x0, y0, x1, y1, c, a = 255) => {
+    if (s > 1) { L.fline(x0, y0, x1, y1, c, a, s); return; } // same weight, but stepped per art px (no world-px stairs)
     x0 |= 0; y0 |= 0; x1 |= 0; y1 |= 0;
     const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
     let err = dx + dy;
@@ -120,8 +132,17 @@ export function createLayer(w, h, s = 1) {
       if (e2 <= dx) { err += dx; y0 += sy; }
     }
   };
-  // Hanging cable between two points.
+  // Hanging cable between two points. On an art-scale layer it is a 2 art px wire with a 1 px lit top, not a world-px rope.
   L.cable = (x0, y0, x1, y1, sag, c) => {
+    if (s > 1) {
+      const n = Math.max(2, Math.ceil(Math.abs(x1 - x0) * s * 1.2));
+      for (let k = 0; k <= n; k++) {
+        const t = k / n, x = x0 + (x1 - x0) * t + 0.5, y = y0 + (y1 - y0) * t + Math.sin(Math.PI * t) * sag + 0.5;
+        const X = Math.floor(x * s), Y = Math.floor(y * s);
+        L.hp(X, Y - 1, shade(c, 2.2), 200); L.hp(X, Y, c); L.hp(X, Y + 1, shade(c, 0.7));
+      }
+      return;
+    }
     const n = Math.max(2, Math.abs(x1 - x0));
     let px = x0, py = y0;
     for (let k = 1; k <= n; k++) {
@@ -129,6 +150,65 @@ export function createLayer(w, h, s = 1) {
       L.line(px, py, x, y, c); px = x; py = y;
     }
   };
+  // ---- art-res primitives (world px in, art px out; on a scale-1 layer they behave like px/rect) ----
+  // one art px at a world position
+  L.fpx = (x, y, c, a = 255) => L.hp(Math.floor(x * s), Math.floor(y * s), c, a);
+  // a rect with world-px edges at sub-px positions
+  L.frect = (x, y, rw, rh, c, a = 255) => {
+    const X0 = Math.round(x * s), Y0 = Math.round(y * s), X1 = Math.round((x + rw) * s), Y1 = Math.round((y + rh) * s);
+    for (let Y = Y0; Y < Y1; Y++) for (let X = X0; X < X1; X++) L.hp(X, Y, c, a);
+  };
+  // a line w art px thick (default 1), stepped per art px
+  L.fline = (x0, y0, x1, y1, c, a = 255, w = 1) => {
+    const X0 = (x0 + 0.5) * s - w / 2, Y0 = (y0 + 0.5) * s - w / 2, X1 = (x1 + 0.5) * s - w / 2, Y1 = (y1 + 0.5) * s - w / 2;
+    const n = Math.max(1, Math.ceil(Math.max(Math.abs(X1 - X0), Math.abs(Y1 - Y0))));
+    for (let k = 0; k <= n; k++) {
+      const X = Math.floor(X0 + (X1 - X0) * k / n), Y = Math.floor(Y0 + (Y1 - Y0) * k / n);
+      for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) L.hp(X + i, Y + j, c, a);
+    }
+  };
+  // fill a world-px box per art px: fn(u, v, X, Y) gets the art px centre in world px (and its art index) and returns
+  // a colour (or null to leave it). The way to give a surface detail finer than the world grid.
+  L.fill = (x0, y0, x1, y1, fn, a = 255) => {
+    const X0 = Math.max(0, Math.floor(x0 * s)), Y0 = Math.max(0, Math.floor(y0 * s)), X1 = Math.min(bw, Math.ceil(x1 * s)), Y1 = Math.min(bh, Math.ceil(y1 * s));
+    for (let Y = Y0; Y < Y1; Y++) for (let X = X0; X < X1; X++) {
+      const c = fn((X + 0.5) / s, (Y + 0.5) / s, X, Y);
+      if (c) put((Y * bw + X) * 4, c, a);
+    }
+  };
+  // recolour what is there, per art px: fn([r,g,b,a], u, v, X, Y) -> [r,g,b] or [r,g,b,a] (exact write) or null
+  L.remap = (x0, y0, x1, y1, fn) => {
+    const X0 = Math.max(0, Math.floor(x0 * s)), Y0 = Math.max(0, Math.floor(y0 * s)), X1 = Math.min(bw, Math.ceil(x1 * s)), Y1 = Math.min(bh, Math.ceil(y1 * s));
+    for (let Y = Y0; Y < Y1; Y++) for (let X = X0; X < X1; X++) {
+      const i = (Y * bw + X) * 4;
+      const c = fn([albedo[i], albedo[i + 1], albedo[i + 2], albedo[i + 3]], (X + 0.5) / s, (Y + 0.5) / s, X, Y);
+      if (!c) continue;
+      albedo[i] = c[0]; albedo[i + 1] = c[1]; albedo[i + 2] = c[2]; if (c.length > 3) albedo[i + 3] = c[3];
+    }
+  };
+  // copy another layer of the same scale onto this one at a world offset: albedo blended, aux maxed (wet with its distance)
+  L.blitFrom = (src, dx, dy) => {
+    const A = src.albedo, X = src.auxBuf, sb = src.bw || src.w, sh = src.bh || src.h, oy = dy * s, ox = dx * s;
+    for (let Y = 0; Y < sh; Y++) {
+      const ty = Y + oy; if (ty < 0 || ty >= bh) continue;
+      for (let Xx = 0; Xx < sb; Xx++) {
+        const tx = Xx + ox; if (tx < 0 || tx >= bw) continue;
+        const i = (Y * sb + Xx) * 4, k = (ty * bw + tx) * 4, a = A[i + 3];
+        if (a) put(k, [A[i], A[i + 1], A[i + 2]], a);
+        if (X[i] > aux[k]) aux[k] = X[i];
+        if (X[i + 1] > aux[k + 1]) { aux[k + 1] = X[i + 1]; aux[k + 2] = X[i + 2]; }
+        if (X[i + 3]) aux[k + 3] = X[i + 3];
+      }
+    }
+  };
+  // reads (world px: the top-left art px of its block)
+  L.get = (x, y) => {
+    x |= 0; y |= 0; if (x < 0 || y < 0 || x >= w || y >= h) return [0, 0, 0, 0];
+    const i = (y * s * bw + x * s) * 4; return [albedo[i], albedo[i + 1], albedo[i + 2], albedo[i + 3]];
+  };
+  L.getAux = (x, y, ch) => { x |= 0; y |= 0; return (x < 0 || y < 0 || x >= w || y >= h) ? 0 : aux[(y * s * bw + x * s) * 4 + ch]; };
+  // raise an aux channel to at least v over a world px
+  L.auxMax = (x, y, ch, v) => { if (L.getAux(x, y, ch) < v) L.aux(x, y, ch, v); };
   L.emit = (x, y, rw, rh, v) => { for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) L.aux(x + i, y + j, 0, v); };
   L.wet = (x, y, rw, rh, v, surfaceY) => {
     for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) {
@@ -161,4 +241,26 @@ export function drawText(L, s, x, y, c, a = 255) {
     const g = GLYPHS[s[k]] || GLYPHS[' '];
     for (let j = 0; j < 5; j++) for (let i = 0; i < 3; i++) if (g[j * 3 + i] === '1') L.px(x + k * 4 + i, y + j, c, a);
   }
+}
+
+// AdvMAME3x / Scale3x for sprites drawn on the world grid: each world px becomes 3 x 3 art px, diagonals are
+// smoothed without new colours, so a world-px figure reads as a cleaner art-res one. get(x, y) -> colour array or
+// null (empty). Returns the 9 colours of (x, y)'s block, row by row. Used by figures that are still built per world px.
+const same = (a, b) => a === b || (!!a && !!b && a[0] === b[0] && a[1] === b[1] && a[2] === b[2]);
+export function scale3x(get, x, y, out) {
+  const E = get(x, y);
+  const A = get(x - 1, y - 1), B = get(x, y - 1), C = get(x + 1, y - 1), D = get(x - 1, y), F = get(x + 1, y);
+  const G = get(x - 1, y + 1), H = get(x, y + 1), I = get(x + 1, y + 1);
+  if (!same(B, H) && !same(D, F)) {
+    out[0] = same(D, B) ? D : E;
+    out[1] = (same(D, B) && !same(E, C)) || (same(B, F) && !same(E, A)) ? B : E;
+    out[2] = same(B, F) ? F : E;
+    out[3] = (same(D, B) && !same(E, G)) || (same(D, H) && !same(E, A)) ? D : E;
+    out[4] = E;
+    out[5] = (same(B, F) && !same(E, I)) || (same(H, F) && !same(E, C)) ? F : E;
+    out[6] = same(D, H) ? D : E;
+    out[7] = (same(D, H) && !same(E, I)) || (same(H, F) && !same(E, G)) ? H : E;
+    out[8] = same(H, F) ? F : E;
+  } else for (let k = 0; k < 9; k++) out[k] = E;
+  return out;
 }
