@@ -17,6 +17,18 @@ The full history is in git (`git log`, and this file's own history: `git log -p 
 - Checks: `node tools/test.mjs` (lint, build, core suites; `--all` for every suite). Known flaky: `e2e-stages` times
   out under heavy CPU load (seen Dec 4 during the doc audit), so rerun it alone before calling it a failure.
 
+## Dec 4, 20:10 UTC: platforms SUPER obvious, hazards cut to the blue arcs, deflect lesson (rfynv3)
+
+- Every standable top (solid or one-way tile with open air above) gets a 2 world px lip baked into the room art at
+  load (white, then cyan, emissive), a dark seam above it, a deep shadow under each overhang and off each open side,
+  and the open background is pushed back 30% (`markStandable` in `src/main.js`, from collision tiles only).
+  `tools/e2e-ledges.mjs`: every zone, every top lit. Closed gates and doors keep their own art.
+- Hazards: only the blue arcs (z) and blue electric walls (Z) hurt Kit. Gone: live wire strips (`^`, 3-2 and 4-3),
+  the 1-2/1-3 hanging cables and puddles, the 4-1 red beams. `tools/e2e-hazards.mjs` checks every zone.
+- 1-1 deflect lesson: past the first thug a gunman fires slow shots that can't kill; a mouse icon over Kit flashes
+  the left button; Kit can't pass x 236 until one shot is slashed back (`lesson` on the zone, `tools/e2e-lesson.mjs`).
+  Done once per session (`game.hints`), not saved across reloads.
+
 ## Dec 4, 10:00 UTC: art scale, 3x pixel density (branch `claude/project-thread-e2b34f`, not merged yet)
 
 - The frame is 1440x810 art px over the unchanged 480x270 world (`ART=3`; `?art=1` for A/B). Hitboxes, tiles and

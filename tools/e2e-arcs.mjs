@@ -36,7 +36,7 @@ for (const zone of zones) {
       for (const dir of [1, -1]) {
         const edge = dir > 0 ? s.x0 : s.x1, res = [];
         for (let d = 2; d <= 64; d += 2) {
-          __resetZone('restart'); g.state = 'play'; g.enemies.length = 0; g.readyT = 0; g.respawnFreeze = 0;
+          __resetZone('restart'); g.state = 'play'; g.enemies.length = 0; g.lesson = null; g.readyT = 0; g.respawnFreeze = 0;
           const p = g.player; p.x = edge - dir * (d + p.w / 2); p.y = s.floor; p.vx = 0; p.vy = 0; p.facing = dir; p.caught = false;
           __tick(3);
           if (!p.grounded || Math.abs(p.y - s.floor) > 1 || p.caught) { res.push('skip'); continue; } // no floor to stand on here
@@ -52,7 +52,7 @@ for (const zone of zones) {
     // control: walk into the first strip from the left
     let walkDies = null;
     if (strips.length) {
-      const s = strips[0]; __resetZone('restart'); g.state = 'play'; g.enemies.length = 0; g.readyT = 0; g.respawnFreeze = 0;
+      const s = strips[0]; __resetZone('restart'); g.state = 'play'; g.enemies.length = 0; g.lesson = null; g.readyT = 0; g.respawnFreeze = 0;
       const p = g.player; p.x = s.x0 - 20; p.y = s.floor; p.vx = 0; __tick(3);
       if (p.grounded) { k('KeyD', true); let dead = false; for (let i = 0; i < 60 && !dead; i++) { __tick(1); dead = !!p.caught; } k('KeyD', false); walkDies = dead; }
     }

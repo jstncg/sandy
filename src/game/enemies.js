@@ -793,7 +793,7 @@ export function updateBullets(bullets, enemies, room, p, dt, events) {
       }
       if (b.owner === 'enemy') {
         if (!p.caught && !(p.invuln > 0) && b.x + 1 > p.x - 3 && b.x - 1 < p.x + 3 && b.y + 1 > p.y - 14 && b.y - 1 < p.y) {
-          events.push({ type: 'killPlayer', by: b.kind === 'pellet' ? 'pellet' : 'bullet', src: b.from || null, x: b.x, y: b.y }); gone = true;
+          events.push(b.lesson ? { type: 'lessonHit', x: b.x, y: b.y } : { type: 'killPlayer', by: b.kind === 'pellet' ? 'pellet' : 'bullet', src: b.from || null, x: b.x, y: b.y }); gone = true; // a lesson shot (1-1) never kills
         }
       } else {
         const r = thrown ? 3 : 2;

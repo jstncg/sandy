@@ -20,12 +20,17 @@ export const FLOOR = {
       entry: { x: 28, y: 328 },
       gate: { tx: 165, ty: 14, tw: 1, th: 3 },
       next: { x0: 1320, y0: 104, x1: 1336, y1: 136 },
+      lesson: { kind: 'deflect', from: 120, wall: 236 },
       enemies: [
         // Dec 4 cold play: three men converged on Kit within 1.2 s of the spawn. Now one at a time to learn the blade:
         // a lone thug on the street with his back turned. Then (out of his sight and shout, 400 px on) the Sandevistan
         // beat: two men at the noodle bar facing each other just past the box truck. Kit comes off the truck between
         // them; they're one group, so both wind up together and only slow time (Shift) cuts both before they land.
         T(200, 328, 1),
+        // Justin, Dec 4 pm: "can u teach users to deflect bullets". Past the lone thug, a gunman under the stall
+        // canopies fires slow, harmless shots at Kit; Kit can't walk past x 236 until he slashes one back (main.js
+        // lesson). The returned shot drops him; if it misses, he's still harmless and the way is open.
+        { kind: 'gunman', x: 310, y: 328, face: -1, patrol: null, turnEvery: 0, lesson: 'deflect' },
         { ...T(600, 328, 1), group: 'pincer' }, { ...T(680, 328, -1), group: 'pincer' },
         // Dec 4 slow-time pass (Justin: "not everyone surrounding you"): every deck held 3 men who all saw each other;
         // now 2 a deck, each its own small fight. The street: one man facing the tower, and two walking out of step
@@ -70,7 +75,7 @@ export const FLOOR = {
         TP(1080, 184, -1, 940, 1180),
       ],
       items: [],
-      props: [{ kind: 'puddle', x0: 812, x1: 872, y: 272 }, { kind: 'cable', id: 'c-1-2', x0: 790, y0: 214, x1: 868, y1: 184 }],
+      props: [], // the live cable and puddle are gone (Justin, Dec 4 pm: no yellow electric lines, only the blue arcs)
     },
     // 1-3 (his drawing 3, room m6, 132x48), the stage finale: walk down the canal bank into the canal. Two transformer
     // cages stand on columns of live arcs (roll through them on the floor); the pump house is the step up to both roofs.
@@ -95,7 +100,7 @@ export const FLOOR = {
         T(1000, 352, -1),
       ],
       items: [],
-      props: [{ kind: 'puddle', x0: 176, x1: 1024, y: 352 }, { kind: 'cable', id: 'c-1-3', x0: 590, y0: 300, x1: 700, y1: 250 }],
+      props: [], // cable and canal water gone (Justin, Dec 4 pm: only the blue arcs hurt)
       prompt: 'JUMP OFF THE WALLS TO CLIMB OUT',
     },
   ],
