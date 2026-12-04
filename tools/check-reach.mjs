@@ -51,8 +51,10 @@ function scripts(onWall, side) {
   return out;
 }
 
-// fence hazards (Z, an electric wall) count as switched off here; the switch itself must be reachable (checked below)
-const hazardHit = (room, p) => (room.hazards || []).some((z) => !z.fence && !(z.arc && p.roll > 0) && p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - p.h < z.y + z.h);
+// fence hazards (Z, an electric wall) count as switched off for the platform search; the switch itself must be
+// reachable with every fence still ON (checked below: Justin, Dec 4 pm, a lever behind its own wall was impossible)
+let fencesOn = false;
+const hazardHit = (room, p) => (room.hazards || []).some((z) => (fencesOn || !z.fence) && !(z.arc && !z.fence && p.roll > 0) && p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - p.h < z.y + z.h);
 
 function search(room, start, inBox, next, plainOnly = noWall) {
   let exit = false; const inNext = (p) => next && p.x >= next.x0 && p.x <= next.x1 && p.y - 7 >= next.y0 && p.y - 7 <= next.y1;
@@ -123,9 +125,10 @@ for (const f of fs.readdirSync(dir).filter((f) => /^floor\d+\.js$/.test(f)).sort
         x = x2 + 1;
       }
     }
-    // every breaker (switch) must be in slash reach (28 px) of a spot Kit can stand on
+    // every breaker (switch) must be in slash reach (28 px) of a spot Kit can stand on without passing a live fence
     const switches = (z.props || []).filter((q) => q.kind === 'breaker');
-    const deadSwitch = switches.filter((q) => ![...landed].some((k) => { const [tx, ty] = k.split(',').map(Number); return Math.hypot(tx * TILE + 4 - q.x, ty * TILE - 7 - q.y) <= 28; }));
+    fencesOn = true; const live = switches.length ? search(room, z.entry, inBox, z.next, noWall && !z.wallHop).landed : landed; fencesOn = false;
+    const deadSwitch = switches.filter((q) => ![...live].some((k) => { const [tx, ty] = k.split(',').map(Number); return Math.hypot(tx * TILE + 4 - q.x, ty * TILE - 7 - q.y) <= 28; }));
     for (const q of deadSwitch) missing.push({ x0: q.x, x1: q.x, y: q.y, kind: 'SWITCH out of reach' });
     total += n; bad += missing.length + (exitBad ? 1 : 0); report[z.id] = { room: z.room, missing };
     console.log(`${missing.length || exitBad ? 'FAIL' : 'ok  '} ${z.id} ${z.room}: ${n - missing.length}/${n} platforms reached${z.next && !noWall && !wholeRoom ? (exit ? ', exit reached' : ', EXIT UNREACHABLE') : ''} (${sims} jumps simulated)`);

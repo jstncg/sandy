@@ -3,7 +3,7 @@
 //        node tools/check-floors.mjs --gaps <room>  list full-height empty columns and wall-to-wall empty rows
 //                                                   (gate candidates that can't be climbed around)
 // For each zone it asserts: entry / enemies / items stand on a floor top with 2 tiles of headroom and sit inside the
-// box; no non-turret enemy within 90 px of the entry; no gunman or shotgunner faces the entry with a clear line;
+// box; no non-turret enemy within 90 px of the entry; no gunman or shotgunner faces the entry with a clear line (except a lesson gunman, whose shots can't kill);
 // gate tiles inside the room and EMPTY; door prop tiles EMPTY; with the gate solid a flood fill (Kit = 1x2 tiles,
 // flying, so it over-reaches on purpose) from the entry can't touch `next`, and with the gate open it can; and a
 // rough jump model (5-6 tiles up, 8 across on plain jumps, no slash lunge, walls climbable) reaches every enemy and item
@@ -58,6 +58,11 @@ for (const f of files.sort((a, b) => parseInt(a.slice(5)) - parseInt(b.slice(5))
     const E = (m) => errs.push(m), W = (m) => warns.push(m);
     if (!ROOMS[z.room]) { console.log(`  ${z.id} SKIP: room '${z.room}' not registered yet`); return; }
     const warn = console.warn; console.log = console.warn = () => {}; const room = ROOMS[z.room](); console.log = log; console.warn = warn;
+    if (room.arena) { // the boss arena's side walls are straight and solid floor to ceiling: no alcove to hide in (Justin, Dec 4 pm)
+      const a = room.arena, holes = [];
+      for (let y = 0; y < a.floorY / TILE; y++) for (let x = 0; x < room.tw; x++) if ((x < a.x0 / TILE || x >= a.x1 / TILE) && room.tiles[y * room.tw + x] !== SOLID) holes.push(x + ',' + y);
+      if (holes.length) E(`boss arena side walls have ${holes.length} open tiles (${holes.slice(0, 4).join(' ')}): Kit can hide in them`);
+    }
     const counted = (z.enemies || []).filter((e) => e.kind !== 'turret').length;
     total += counted;
     checkZone(z, room, E, W, FLOOR.zones[i + 1]);
@@ -127,7 +132,7 @@ function checkZone(z, room, E, W, nextZone) {
     }
     const d = Math.hypot(e.x - z.entry.x, e.y - z.entry.y);
     if (d < 90) E(`${what} is ${d.toFixed(0)} px from the entry (min 90)`);
-    if ((e.kind === 'gunman' || e.kind === 'shotgunner') && Math.sign(z.entry.x - e.x) === e.face && los(e.x, e.y - 10, z.entry.x, z.entry.y - 10) && d < 360)
+    if ((e.kind === 'gunman' || e.kind === 'shotgunner') && !e.lesson && Math.sign(z.entry.x - e.x) === e.face && los(e.x, e.y - 10, z.entry.x, z.entry.y - 10) && d < 360)
       E(`${what} faces the entry with a clear line (${d.toFixed(0)} px): it would aim at the door`);
   }
   for (const [k, it] of (z.items || []).entries()) {

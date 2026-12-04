@@ -15,7 +15,8 @@ export const FLOOR = {
     // arcade), the shutter under the neighbour with a brute right behind it (slash it into him), a parry thug at the
     // foot of the light-well. Wall-hop up three flights: a thug on setback B, a gunman on setback A covering the well.
     // Over the gantry (a thug) with a gunman up on the neighbour's roof, then the flat annex roof: a thug, a brute,
-    // the live arcs to roll under, a shotgunner and a thug at the service door. Every man down, then in the door.
+    // a shotgunner and a thug at the service door (the mast's live arcs were removed, Justin Dec 4 pm). Every man down,
+    // then in the door.
     {
       id: '4-1', room: 't5', wallHop: true,
       box: { x0: 0, y0: 0, x1: 1200, y1: 512 },
@@ -38,9 +39,7 @@ export const FLOOR = {
         E('shotgunner', 152, 144, 1), T(72, 144, 1, [48, 120]),
       ],
       items: [],
-      props: [door(98, 54, 4, -1),
-        { kind: 'beam', x0: 500, y0: 252, x1: 500, y1: 348, on: 0.95, off: 0.08 },
-        { kind: 'beam', x0: 436, y0: 150, x1: 436, y1: 236, on: 0.95, off: 0.08, phase: 0.5 }],
+      props: [door(98, 54, 4, -1)], // the two blinking red beams are gone (Justin, Dec 4 pm: only the blue arcs hurt)
       prompt: 'JUMP OFF THE WALLS TO CLIMB',
     },
     // 4-2 (his drawing 2, room t6): the building. Down the back stairs (a thug on them) into the basement: a shotgunner,

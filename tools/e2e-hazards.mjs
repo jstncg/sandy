@@ -1,7 +1,5 @@
-// Static-hazard rule (Justin, Dec 4 pm: "i dont want these things in the map that can damage me that arent static like
-// the electric stuff"). Only fixed hazards hurt Kit: a hanging live cable, arcs, live floor strips, beams. Anything that
-// moves or turns on because Kit cut or triggered it hurts only enemies: a cut cable's swinging ends, a puddle a cable
-// end made live, an alarm shutter rolling down (it pushes Kit out instead). Also: Down on a thin ledge drops through
+// Hazard rule (Justin, Dec 4 pm, twice): only the blue electric arcs hurt Kit. The second pass removed the live wire
+// strips, hanging cables, puddles and the red beams from every level; an alarm shutter rolling down pushes Kit out. Also: Down on a thin ledge drops through
 // (S or the down arrow standing still, or S+Space). Usage: node tools/e2e-hazards.mjs
 import { createRequire } from 'node:module';
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
@@ -10,29 +8,23 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const server = http.createServer((req, res) => { const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(p)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(p).pipe(res); }).listen(0);
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-let fails = 0, checks = 0; const MIN_CHECKS = 8; // vacuous-truth guard (tools/lint.mjs test-guard)
+let fails = 0, checks = 0; const MIN_CHECKS = 6; // vacuous-truth guard (tools/lint.mjs test-guard)
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 const errors = [];
 const open = async (zone) => { const page = await browser.newPage(); page.on('pageerror', (e) => errors.push(String(e))); await page.goto(base + `index.html?play&test&deadwait&zone=${zone}&art=1`); await page.waitForFunction(() => window.__game && window.__tick, null, { timeout: 60000 }); return page; };
-const prep = `const g = __game, p = g.player; const fresh = () => { __resetZone('restart'); g.state = 'play'; g.enemies.length = 0; g.readyT = 0; g.respawnFreeze = 0; g.revealT = 0; g.titleCard = null; p.invuln = 0; p.graceT = 0; p.idleGrace = 0; p.vx = 0; p.vy = 0; p.rollCD = 0; p.dropThrough = 0; p.buffer = 0; };`;
-{ // 1-2: the hanging cable kills on touch; cut, its ends and the live puddle don't hurt Kit
-  const page = await open('1-2');
-  const r = await page.evaluate(new Function(prep + `
-    const cab = () => g.props.list.find((q) => q.kind === 'cable'), pud = () => g.props.list.find((q) => q.kind === 'puddle');
-    fresh(); __tick(30); let c = cab(); const len = Math.hypot(c.x1 - c.x0, c.y1 - c.y0), mid = { x: (c.x0 + c.x1) / 2, y: (c.y0 + c.y1) / 2 + 4 + len * 0.1 }; // the cable's sagging midpoint (props.js cablePoint)
-    p.x = mid.x; p.y = mid.y + 6; let hangingKills = false; for (let f = 0; f < 3 && !hangingKills; f++) { p.x = mid.x; p.y = mid.y + 6; p.vy = 0; __tick(1); hangingKills = g.state === 'dead' || !!p.caught; }
-    const live = c.live, inside = !!c.cutAt;
-    fresh(); c = cab(); c.cutAt = { x: mid.x, y: mid.y, t: 0.5 };
-    const mk = (ax, ay, len) => ({ ax, ay, len, x: mid.x, y: mid.y, px: mid.x, py: mid.y, t: 0, rest: false, dunked: false });
-    c.strands = [mk(c.x0, c.y0, 50), mk(c.x1, c.y1, 50)];
-    let hit = false; for (let f = 0; f < 90; f++) { const tip = c.strands[1]; p.x = tip.x; p.y = tip.y + 6; p.vx = p.vy = 0; __tick(1); if (g.state === 'dead' || p.caught) { hit = true; break; } }
-    fresh(); const pd = pud(); pd.liveT = 1; p.x = (pd.x0 + pd.x1) / 2; p.y = pd.y; __tick(20); const puddleKills = g.state === 'dead' || !!p.caught;
-    return { hangingKills, live, cut: inside, mid, cutEndsKill: hit, puddleKills };
-  `));
-  check('a hanging live cable is a fixed hazard: touching it kills Kit', r.hangingKills, r);
-  check('cut, its swinging ends never hurt Kit', !r.cutEndsKill, r);
-  check('a puddle made live by a cut cable does not hurt Kit', !r.puddleKills, r);
-  await page.close();
+const prep = `const g = __game, p = g.player; const fresh = () => { __resetZone('restart'); g.state = 'play'; g.enemies.length = 0; g.lesson = null; g.readyT = 0; g.respawnFreeze = 0; g.revealT = 0; g.titleCard = null; p.invuln = 0; p.graceT = 0; p.idleGrace = 0; p.vx = 0; p.vy = 0; p.rollCD = 0; p.dropThrough = 0; p.buffer = 0; };`;
+{ // Justin, Dec 4 pm: "i dont want no enviornemtnal hazards aside from the normal blue electric thing". Every zone of
+  // every stage: the only things that hurt Kit are the small blue arcs (z). No big electric walls (Z) or levers (Justin,
+  // Dec 4 pm: "way too hard"), no live wire strips (^), no hanging cables, no live puddles, no zap strips, no red beams.
+  const { ROOMS } = await import(root + '/src/game/rooms/index.js');
+  const { FLOORS } = await import(root + '/src/game/floors/index.js');
+  const bad = [], seen = [];
+  for (const f of FLOORS) if (f) for (const z of f.zones) {
+    const r = ROOMS[z.room](); seen.push(z.id);
+    for (const h of r.hazards || []) if (!h.arc || h.fence) bad.push(`${z.id} ${h.fence ? 'electric wall' : 'wire strip'} at ${h.x},${h.y}`);
+    for (const q of [...(r.props || []), ...(z.props || [])]) if (['cable', 'zap', 'beam', 'puddle', 'breaker'].includes(q.kind)) bad.push(`${z.id} ${q.kind}`);
+  }
+  check('every zone: no hazard but the small blue arcs (no electric walls, levers, wires, cables, puddles, zap strips, beams)', seen.length >= 14 && !bad.length, { zones: seen.length, bad: bad.slice(0, 6) });
 }
 { // 2-3: an alarm shutter rolling down pushes Kit out, alive
   const page = await open('2-3');

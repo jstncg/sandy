@@ -1,7 +1,15 @@
 # Unlisted preview of the built game on Justin's Cloudflare account: https://small-change.<account>.workers.dev
-# Deploy: bash tools/deploy.sh (needs wrangler signed in; run on his Mac)
+# Deploy: bash tools/deploy.sh (needs wrangler signed in; run on his Mac). It also makes the scoreboard database
+# (D1 "sandy-scores", free tier) the first time and writes its id below.
 name = "small-change"
 compatibility_date = "2026-11-01"
+main = "worker/index.js"
 
 [assets]
 directory = "./dist"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "sandy-scores"

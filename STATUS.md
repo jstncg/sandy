@@ -17,6 +17,22 @@ The full history is in git (`git log`, and this file's own history: `git log -p 
 - Checks: `node tools/test.mjs` (lint, build, core suites; `--all` for every suite). Known flaky: `e2e-stages` times
   out under heavy CPU load (seen Dec 4 during the doc audit), so rerun it alone before calling it a failure.
 
+## Dec 4, 20:10 UTC: platforms SUPER obvious, hazards cut to the blue arcs, deflect lesson (rfynv3)
+
+- Every standable top (solid or one-way tile with open air above) gets a 2 world px lip baked into the room art at
+  load (white, then cyan, emissive), a dark seam above it, a deep shadow under each overhang and off each open side,
+  and the open background is pushed back 30% (`markStandable` in `src/main.js`, from collision tiles only).
+  `tools/e2e-ledges.mjs`: every zone, every top lit. Closed gates and doors keep their own art.
+- Hazards: only the small blue arcs (z) hurt Kit. Gone: the big electric wall (Z) and its lever in 2-2 (Justin: "way
+  too hard"; 2-2's east end is just open now), live wire strips (`^`, the 3-2 and 4-3 pits are plain dips now), the
+  1-2/1-3 hanging cables and puddles, the 4-1 red beams. `tools/e2e-hazards.mjs` checks every zone. check-reach still
+  fails any lever reachable only through a live wall, if one ever comes back.
+- Boss arena: both side walls straight and solid (the door alcoves Kit hid in are filled; check-floors fails any open
+  tile in them). The 4-1 roof's mast arcs are gone. The Sandevistan meter is 200x10 with a 2x label.
+- 1-1 deflect lesson: past the first thug a gunman fires slow shots that can't kill; a mouse icon over Kit flashes
+  the left button; Kit can't pass x 236 until one shot is slashed back (`lesson` on the zone, `tools/e2e-lesson.mjs`).
+  Done once per session (`game.hints`), not saved across reloads.
+
 ## Dec 4, 10:00 UTC: art scale, 3x pixel density (branch `claude/project-thread-e2b34f`, not merged yet)
 
 - The frame is 1440x810 art px over the unchanged 480x270 world (`ART=3`; `?art=1` for A/B). Hitboxes, tiles and
@@ -35,3 +51,13 @@ been checking nothing under the runner); retired room-mode suites e2e-k/m/s/t le
 Dec 4, 19:25 UTC (Justin, live build): camera keeps up (tools/e2e-camera.mjs: 266 px ahead at a run, was 192),
 armoured turrets break to a slash, audio settings (title + pause), triggered hazards never hurt Kit (tools/e2e-hazards.mjs),
 drop-through on the controls card. All suites green.
+
+Dec 4, 20:25 UTC (Justin: usernames + a global leaderboard every time; 20:01 "just a timer for speed. theres no score"),
+branch `claude/project-thread-ovikqo`: time-only speedrun leaderboard. The Worker now has a script (worker/index.js,
+`/api/*`; assets still serve the rest) on a D1 database "sandy-scores" (free tier; tools/deploy.sh creates it and writes
+its id into wrangler.toml the first time; tables are made on first request). Client: src/game/scores.js (sign-up box on
+first launch, Esc skips; NAME item in the menu; a run opens at each stage start and the clear sends its time; boards:
+FASTEST FULL RUN (best of stages 1-5 summed, most stages first) on the title and end card, the stage's FASTEST on its
+results card; the only number in play is the clock, top left). Names: src/game/names.js (shared word filter). Light
+guards: per-IP rate limits, unique names, one-use runs, server clock >= stage time. Test: tools/e2e-scores.mjs (runs
+`wrangler dev` with a throwaway local D1). Under ?test the sign-up box stays shut unless &signup.
