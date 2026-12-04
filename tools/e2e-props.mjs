@@ -14,7 +14,7 @@ const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 let fails = 0;
 let checks = 0; // vacuous-truth guard: a run that checks less than MIN_CHECKS things is a failure, not a green
-const MIN_CHECKS = 21;
+const MIN_CHECKS = 24;
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 
 const HELPERS = async () => {
@@ -190,6 +190,21 @@ const shot = (page, name) => page.screenshot({ path: path.join(out, name) });
   check('no page errors (turret)', !errors.length, errors.slice(0, 3));
   await page.close();
 }
+{ // 4c. a bullet Kit deflects into a wall gun blows it apart, same as a slash (Justin, Dec 4)
+  const { page, errors, ev } = await open();
+  const r = await ev(() => {
+    const p = __arena(), g = __game; p.invuln = 99;
+    const [t] = __spawn([{ kind: 'turret', id: 't2', mount: 'wall', x: p.x + 130, y: p.y - 14, face: -1 }]);
+    const tx = t.x, ty = t.y - t.h / 2, x0 = p.x + 20, y0 = p.y - 10, n = Math.hypot(tx - x0, ty - y0);
+    let down = 0; const was = g.kills;
+    g.bullets.push({ x: x0, y: y0, px: x0, py: y0, vx: (tx - x0) / n * 600, vy: (ty - y0) / n * 600, owner: 'player', t: 0, kind: 'bullet', deflected: true });
+    for (let i = 0; i < 40 && !t.dead; i++) __step(1);
+    return { dead: t.dead, kills: g.kills - was };
+  });
+  check('a deflected bullet that hits a wall gun destroys it and counts as a kill', r.dead && r.kills === 1, r);
+  check('no page errors (turret deflect)', !errors.length, errors.slice(0, 3));
+  await page.close();
+}
 { // 5. door: solid while shut; a slash flings it open and kills the enemy behind it
   const { page, errors, ev } = await open();
   const r = await ev(() => {
@@ -305,6 +320,32 @@ const shot = (page, name) => page.screenshot({ path: path.join(out, name) });
     __step(20);
   });
   await shot(page, '9-all.png');
+  await page.close();
+}
+{ // 10. key glyphs (Dec 4, stage 1 teaching): an S and a SHIFT keycap draw until Kit first rolls / uses the Sandevistan,
+  // then fade out over 0.3 s and stay gone, even after the zone's props reset
+  const { page, errors, ev } = await open();
+  const r = await ev(() => {
+    const p = __arena(), g = __game; p.graceT = 99;
+    for (const k of Object.keys(g.used)) delete g.used[k];
+    const st = __props([{ kind: 'glyph', x: p.x + 30, y: p.y, key: 'S' }, { kind: 'glyph', x: p.x + 60, y: p.y, key: 'SHIFT' }]);
+    const drawn = () => { const n = [0, 0]; for (let i = 0; i < 2; i++) { const one = { ...st, list: [st.list[i]] }; PR.drawProps(one, { px: () => n[i]++, aux: () => {} }, g.cam, g.wtime); } return n; };
+    __step(5);
+    const before = drawn(), a0 = st.list.map((q) => q.a);
+    __key('KeyS', true); __step(2); __key('KeyS', false); __step(Math.ceil(0.35 * 60));
+    const afterRoll = drawn(), usedRoll = g.used.roll || 0;
+    __step(40); // let the roll and its cooldown finish
+    __key('ShiftLeft', true); __step(3); __key('ShiftLeft', false); __step(Math.ceil(0.35 / 0.2 * 60));
+    const afterSlow = drawn(), usedSlow = g.used.slow || 0;
+    PR.resetProps(st); __step(2);
+    const afterReset = drawn();
+    return { before, a0, afterRoll, usedRoll, afterSlow, usedSlow, afterReset };
+  });
+  check('key glyphs: both draw before use, S gone after a roll while SHIFT stays, SHIFT gone after the Sandevistan',
+    r.before[0] > 20 && r.before[1] > 20 && r.a0[0] === 1 && r.usedRoll > 0 && r.afterRoll[0] === 0 && r.afterRoll[1] > 20 && r.usedSlow > 0 && r.afterSlow[1] === 0, r);
+  check('key glyphs stay gone after the zone resets', r.afterReset[0] === 0 && r.afterReset[1] === 0, r.afterReset);
+  await shot(page, '10-glyph.png');
+  check('no page errors (glyph)', !errors.length, errors.slice(0, 3));
   await page.close();
 }
 await browser.close(); server.close();

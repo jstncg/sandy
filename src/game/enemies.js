@@ -2,25 +2,27 @@
 // a front guard, shotgunners (pellets can't be slashed back: roll through), parry thugs with a short bat (a frontal
 // slash bounces off him), and lookout turrets (wall or ceiling camera-guns: laser, one shot, cooldown).
 // One hit kills anyone, Kit included. Enemies patrol, notice Kit ("!") in 0.12 s, then fight. Every attack has a
-// tell (study rec 16): thug wind-up 0.2 s, brute 0.6 s, gunman aim line 0.22 s, shotgunner pump 0.3 s, turret laser
-// 0.6 s. A slash kill cuts the body in two (upper half flies, both bleed); other kills knock out whole.
+// tell (study rec 16). Dec 4 (Justin: "attack just a bit faster so im forced to use the sandevistan"), every tell
+// is 20% shorter: thug wind-up 0.16 s (was 0.2), parry 0.24 (0.3), brute 0.48 (0.6), gunman aim 0.18 (0.22), shotgunner
+// pump 0.24 (0.3), turret laser 0.32 (0.4). A slash kill cuts the body in two (upper half flies, both bleed); other kills knock out whole.
 // All updates take WORLD dt, so time slow slows them down. Deterministic: nothing here uses Math.random.
 import { approach, clamp, sign, rng, hash2, TILE } from '../engine/core.js';
 import { moveX, moveY, onGround, lineOfSight, overlapsSolid, solidAtPx, tileAt, SOLID, ONEWAY, EMPTY } from './world.js';
 import { hex, mix, shade } from '../engine/painter.js';
+import { NAV, plan, runAt, runBelow } from './nav.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Tuning
 export const ENEMY_KINDS = {
-  thug: { w: 8, h: 30, walk: 34, run: 150, windup: 0.2, swing: 0.1, recover: 0.16, reach: 28, swingReach: 26, lunge: 150, hop: 250 },
-  gunman: { w: 8, h: 30, walk: 30, run: 95, aim: 0.22, lock: 0.1, cool: 0.5, near: 90, far: 190, range: 260, bullet: 500, hop: 250 },
-  brute: { w: 12, h: 38, walk: 24, run: 80, windup: 0.6, swing: 0.14, recover: 0.42, reach: 20, swingReach: 24, lunge: 40, hop: 230, block: true, stagger: 0.6, seeBack: 24 }, // slow and heavy: feels Kit only at his shoulder, so sneaking up behind him works
+  thug: { w: 8, h: 30, walk: 34, run: 150, windup: 0.16, swing: 0.1, recover: 0.16, reach: 28, swingReach: 26, lunge: 150, hop: 250 },
+  gunman: { w: 8, h: 30, walk: 30, run: 95, aim: 0.18, lock: 0.08, cool: 0.42, near: 90, far: 190, range: 260, bullet: 500, hop: 250 },
+  brute: { w: 12, h: 38, walk: 24, run: 80, windup: 0.48, swing: 0.14, recover: 0.42, reach: 20, swingReach: 24, lunge: 40, hop: 230, block: true, stagger: 0.6, seeBack: 24 }, // slow and heavy: feels Kit only at his shoulder, so sneaking up behind him works
   // pump 0.3 s (aim tracks, the last `lock` it holds still), then 5 pellets in a fan. Short range.
-  shotgunner: { w: 8, h: 30, walk: 28, run: 92, aim: 0.3, lock: 0.12, cool: 0.8, near: 36, far: 110, range: 150, bullet: 330, pellets: 5, spread: 0.13, pelletLife: 0.45, hop: 250 },
+  shotgunner: { w: 8, h: 30, walk: 28, run: 92, aim: 0.24, lock: 0.1, cool: 0.68, near: 36, far: 110, range: 150, bullet: 330, pellets: 5, spread: 0.13, pelletLife: 0.45, hop: 250 },
   // swings like a thug; parries a frontal slash; `guard` = the beat after a parry before he winds up
-  parry: { w: 8, h: 30, walk: 34, run: 125, windup: 0.3, swing: 0.1, recover: 0.45, reach: 20, swingReach: 23, lunge: 60, hop: 250, guard: 0.3 },
+  parry: { w: 8, h: 30, walk: 34, run: 125, windup: 0.24, swing: 0.1, recover: 0.45, reach: 20, swingReach: 23, lunge: 60, hop: 250, guard: 0.3 },
   // fixed mount: laser `aim` 0.4 s (tracks, then locks for `lock`), one shot, `cool` 1.3 s
-  turret: { w: 10, h: 8, walk: 0, run: 0, aim: 0.4, lock: 0.12, cool: 1.3, range: 250, bullet: 380, hop: 0 },
+  turret: { w: 10, h: 8, walk: 0, run: 0, aim: 0.32, lock: 0.1, cool: 1.3, range: 250, bullet: 380, hop: 0 },
 };
 export const ENEMY_TUNE = {
   SEE_FRONT: 320, SEE_BACK: 190, SEE_DY: 130, NOTICE: 0.07, // sharper eyes (Justin, Dec 3: 'completely clueless' up close) LOSE_DIST: 320, LOSE_TIME: 3,
@@ -59,6 +61,7 @@ export function resetEnemy(e, force) {
     turnT: e.turnEvery, farT: 0, cool: 0, aim: null, aimDir: null, flashT: 0, recoil: 0, hitDone: false,
     styleTag: null, anim: 0, clock: (e.seed % 1000) / 100, alertT: 0, dead: false, rest: false, rot: 0, spin: 0, koT: 0, drop: null, splatted: false,
     staggerT: 0, disabled: false, cut: false, upper: null, bleedT: 0, restT: 0, pump: 0, parryT: 0,
+    goTo: null, navLink: null, navJump: false, navAir: false, navJumpT: 0, navT: 0, navWait: null, badLinks: null, hold: 0,
   });
   if (e.kind === 'turret') { placeTurret(e); e.cool = 0.7; } // its first shot waits: Kit gets to see the gun before it fires
 }
@@ -101,7 +104,7 @@ const floorAt = (room, x, y) => { const t = tileAt(room, Math.floor(x / TILE), M
 // Is a step in direction d safe? Never into hazards; off a ledge only if allowed and there is real floor below.
 function safeAhead(room, e, d, allowDrop) {
   const fx = e.x + d * (e.w / 2 + 3);
-  if (hazardAt(room, fx, e.y - 2, 2)) return false;
+  if (bodyHazard(room, fx, e)) return false;
   if (floorAt(room, fx, e.y + 2)) return true;
   if (!allowDrop) return false;
   // a drop: the whole landing patch (a body width past the edge) must be real floor with no hazards on it
@@ -109,6 +112,28 @@ function safeAhead(room, e, d, allowDrop) {
     for (let ox = -2; ox <= e.w + 6; ox += 2) if (hazardAt(room, fx + d * ox, y, 3)) return false;
     if (floorAt(room, fx, y)) return true;
   }
+  return false;
+}
+
+// Any hazard across the body's height at column x (feet, waist, head): an arc at chest height kills as surely as a
+// live floor (Dec 4: "enemies should never kill themselves").
+function bodyHazard(room, x, e, pad = 2) {
+  for (let y = e.y - 2; y > e.y - e.h; y -= 6) if (hazardAt(room, x, y, pad)) return true;
+  return hazardAt(room, x, e.y - e.h + 2, pad);
+}
+// Footing guard, run on every step a living enemy takes (Justin, Dec 4: "the enemies are literally jumping right off to
+// chase me" and "enemies should never kill themselves"). A step is refused when it would put any of the body into a
+// hazard, or carry the leading foot past a ledge. In the air (a step-up hop, a startled hop) the leading foot must stay
+// over floor within 40 px below, so a hop can't carry him off an edge either. Men change storeys only by corridor.
+function footingOK(room, e, nx, ground) {
+  const d = sign(nx - e.x);
+  if (!d) return true;
+  const lead = nx + d * (e.w / 2);
+  if (bodyHazard(room, lead + d, e, 1) || bodyHazard(room, nx, e, 1)) return false;
+  if (e.navJump) return true; // a planned hop or drop (nav.js checked the landing)
+  const fx = lead - d; // the leading foot's last pixel
+  if (ground) return floorAt(room, fx, e.y + 2) || solidAtPx(room, fx + d * 2, e.y - 2); // floor under it, or a step up
+  for (let y = e.y + 2; y < e.y + 42; y += 4) if (floorAt(room, fx, y)) return true;
   return false;
 }
 
@@ -146,7 +171,7 @@ export function updateEnemy(e, p, room, dt, events, time, bullets) {
   if (e.kind === 'turret') { updateTurret(e, p, room, dt, events, bullets); return; }
   if (e.dead) { updateRagdoll(e, room, dt, events); return; }
   // live floors and pits kill enemies too, and that counts as a kill (a thug who jumps into a zap pit can't hold a gate)
-  if (hazardAt(room, e.x, e.y - 2, 0) || hazardAt(room, e.x, e.y - e.h / 2, 0) || e.y > room.h + 8) {
+  if (hazardAt(room, e.x, e.y - 2, 0) || hazardAt(room, e.x, e.y - e.h / 2, 0) || e.y >= room.h - 1) { // the row below a room is solid to the engine: the bottom row is the pit (Dec 4)
     e.styleTag = 'ENVIRONMENT';
     killEnemy(e, -(e.facing || 1) * 0.3, -1, events, { cut: false });
     events.push({ type: 'enemyZapped', x: e.x, y: e.y - 6, e });
@@ -187,7 +212,7 @@ export function updateEnemy(e, p, room, dt, events, time, bullets) {
     if (dist > ET.LOSE_DIST) e.farT += dt; else e.farT = 0;
     if (e.farT > ET.LOSE_TIME && !e.hunt) { /* alarm men (e.hunt) never give up */ e.state = 'patrol'; e.act = null; e.aim = null; e.timer = 0.6; e.farT = 0; }
     else if (p.caught) { e.aim = null; e.pump = 0; if (e.act !== 'recover') e.act = GUN[e.kind] ? 'move' : 'chase'; }
-    else if (e.goTo != null) { e.aim = null; e.act = 'chase'; e.facing = sign(e.goTo - e.x) || e.facing; targetVx = e.facing * K.run; } // to a corridor (corridors.js)
+    else if (e.goTo != null || e.navJump) { e.aim = null; e.pump = 0; if (e.act !== 'recover') e.act = 'chase'; targetVx = followNav(e, room, dt, K); } // a planned route (nav.js)
     else if (GUN[e.kind]) targetVx = fightGunman(e, p, room, dt, events, bullets, K, dx, dy, dist);
     else targetVx = fightMelee(e, p, room, dt, events, K, dx, dy);
   }
@@ -195,12 +220,24 @@ export function updateEnemy(e, p, room, dt, events, time, bullets) {
   const ground = onGround(room, e);
   e.vx = approach(e.vx, targetVx, ET.ACCEL * dt);
   e.vy = Math.min(e.vy + ET.GRAVITY * dt, ET.MAX_FALL);
-  if (moveX(room, e, e.vx * dt)) {
+  if (e.vx && !footingOK(room, e, e.x + e.vx * dt, ground)) { // stop dead at a ledge or a hazard, momentum and all
+    if (e.state === 'patrol' && e.patrol) { e.facing = -e.facing; e.timer = 0.8; }
+    e.vx = 0; e.edgeT = (e.edgeT || 0) + dt;
+  } else if (moveX(room, e, e.vx * dt)) {
     if (e.state === 'patrol' && e.patrol) { e.facing = -e.facing; e.timer = 0.8; }
     e.vx = 0;
   }
   if (moveY(room, e, e.vy * dt)) e.vy = 0;
   if (ground && e.vy >= 0) e.hopping = false;
+  if (e.navJump) { // a planned hop or drop ends when he lands after being in the air (or gives up after 1.5 s)
+    e.navJumpT = (e.navJumpT || 0) + dt;
+    if (!onGround(room, e)) e.navAir = true;
+    else if ((e.navAir && e.vy >= 0) || e.navJumpT > 1.5) {
+      const l = e.navLink; // missed the landing (a bonk, a short hop): don't try that link again for a while
+      if (l && l.to && !(Math.abs(e.y - l.to.y) < 3 && e.x >= l.to.x0 - 4 && e.x <= l.to.x1 + 4)) (e.badLinks || (e.badLinks = new Set())).add(l);
+      e.navJump = false; e.navAir = false; e.navJumpT = 0; e.navLink = null; e.navT = 0;
+    }
+  }
   e.air = !ground;
   e.anim += Math.abs(e.vx) * dt * 0.16;
 }
@@ -218,13 +255,16 @@ export function hearNoise(e, x, y, radius) {
   e.state = 'notice'; e.timer = ET.NOTICE + 0.1; e.facing = sign(x - e.x) || e.facing;
   return true;
 }
-// A body hits the floor: everyone still standing in the fight (same zone on floors, or within `radius`) is put on
-// alert at once, "!" over each head, staggered a little so the room reads as waking up, and they hunt to the end.
-export function aggroAll(enemies, src, p, events, zoneId, radius = 320) {
+// A body hits the floor: every man who SAW it (witnesses: forward view, clear line, no walls or floors between) is put
+// on alert at once, "!" over each head, staggered a little, and hunts to the end. Dec 4: no more plain radius, which
+// woke the floor below through the floor (Justin).
+export function aggroAll(enemies, src, p, events, zoneId, room) {
   let i = 0;
   for (const o of enemies) {
     if (o === src || o.dead || o.kind === 'turret') continue;
-    if (zoneId != null ? o.zone !== zoneId : Math.hypot(o.x - src.x, o.y - src.y) > radius) continue;
+    if (zoneId != null && o.zone !== zoneId) continue;
+    // only men who saw it go down, or who can see Kit, wake up (Dec 4); the rest find the body later (spotBodies)
+    if (!room || !(witnesses(o, src.x, src.y - (src.h || 30) / 2, room) || witnesses(o, p.x, p.y - 9, room))) continue;
     o.hunt = true;
     if (o.state !== 'patrol') continue;
     o.state = 'notice'; o.timer = ET.NOTICE + 0.06 * i++; o.facing = sign(p.x - o.x) || o.facing; o.alertT = 0;
@@ -232,12 +272,11 @@ export function aggroAll(enemies, src, p, events, zoneId, radius = 320) {
     if (events) events.push({ type: 'alert', e: o, aggro: true, quiet: i > 1 });
   }
 }
-// Optional helper: when one enemy calls 'alert', patrolling friends nearby who can see him join in.
+// When one enemy calls 'alert', patrolling friends who can see him (forward view, clear line, within 220 px) join in.
 export function alertNearby(enemies, src, room, events, radius = 220) {
   for (const o of enemies) {
-    if (o === src || o.dead || o.state !== 'patrol' || o.kind === 'turret') continue;
-    if (Math.hypot(o.x - src.x, o.y - src.y) > radius) continue;
-    if (!lineOfSight(room, o.x, o.y - o.h + 5, src.x, src.y - src.h + 5)) continue;
+    if (o === src || o.dead || o.state !== 'patrol' || o.kind === 'turret' || (src.zone != null && o.zone !== src.zone)) continue;
+    if (Math.hypot(o.x - src.x, o.y - src.y) > radius || !witnesses(o, src.x, src.y - src.h + 5, room)) continue;
     o.state = 'notice'; o.timer = ET.NOTICE + 0.15; o.facing = sign(src.x - o.x) || o.facing;
     if (events) events.push({ type: 'alert', e: o });
   }
@@ -281,12 +320,167 @@ function fightMelee(e, p, room, dt, events, K, dx, dy) {
     const ground = onGround(room, e);
     if (Math.abs(dx) <= K.reach && Math.abs(dy) < 26 && ground) {
       e.act = 'windup'; e.actT = K.windup; events.push({ type: 'windup', e });
+    } else if (e.hold && Math.abs(dx) > K.reach) { // waiting his turn in the ring (coordinate)
+      const ad = Math.abs(dx), sway = Math.sin(e.clock * 2.3 + e.seed) * 6;
+      if (ad < e.hold + sway - 6) { if (safeAhead(room, e, -e.facing, false)) tv = -e.facing * K.walk * 1.4; }
+      else if (ad > e.hold + sway + 6 && ground && safeAhead(room, e, e.facing, false)) tv = e.facing * K.run * 0.55;
     } else if (Math.abs(dx) > K.reach - 6) {
       tryHop(room, e, K);
-      if (ground ? safeAhead(room, e, e.facing, dy > 12) : e.hopping) tv = e.facing * K.run;
+      if (ground ? safeAhead(room, e, e.facing, false) : e.hopping) tv = e.facing * K.run;
     }
   }
   return tv;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Routes (nav.js). steerEnemies plans, every NAV.REPLAN s per man, where an alerted man should go when he can't fight
+// from where he stands: a melee man whose target is on another run walks to it (hops, deliberate drops, corridors,
+// doors); a gunman with no clear shot (Justin: "gun enemies should run towards me and not just look up") walks to the
+// nearest spot on any reachable floor that has one. e.goTo is the next waypoint, e.navLink the link taken there.
+export function steerEnemies(nav, enemies, p, room, dt, zoneId) {
+  if (!nav) return;
+  const kr = runAt(nav, p.x, p.y) || runBelow(nav, p.x, p.y);
+  for (const e of enemies) {
+    if (e.dead || e.kind === 'turret' || e.hidden || e.inCorr || (zoneId != null && e.zone !== zoneId)) continue;
+    if (e.state !== 'fight' || p.caught) { e.goTo = null; e.navLink = null; continue; }
+    if (e.navJump || e.air) continue; // mid hop or drop: finish it
+    e.navT = (e.navT || 0) - dt;
+    if (e.navT > 0) continue;
+    e.navT = NAV.REPLAN + (e.seed % 7) * 0.02;
+    const er = runAt(nav, e.x, e.y);
+    if (!er || !kr) { e.goTo = null; e.navLink = null; continue; }
+    const K = ENEMY_KINDS[e.kind];
+    let route = null;
+    if (GUN[e.kind]) {
+      if (shotFrom(room, e.x, e.y, p, K)) { e.goTo = null; e.navLink = null; continue; } // he can shoot from here
+      route = plan(nav, er, e.x, (r, rx) => fireSpot(room, r, rx, p, K), 3000, e.badLinks);
+    } else if (er === kr) { e.goTo = null; e.navLink = null; continue; } // same floor: fight as usual
+    if (!route) route = plan(nav, er, e.x, (r, rx) => { // melee (or a gunman with no spot): the reachable point nearest Kit
+      const x = clamp(p.x, r.x0 + 6, r.x1 - 6);
+      return { x, cost: Math.abs(x - rx) + (r === kr ? 0 : 200 + 3 * Math.hypot(x - p.x, r.y - p.y)) };
+    }, 3000, e.badLinks);
+    if (!route) { e.goTo = null; e.navLink = null; continue; }
+    const l = route.links[0] || null;
+    if (!l && Math.abs(route.goalX - e.x) < 4) { e.goTo = null; e.navLink = null; continue; } // there: hold the edge, fight
+    e.navLink = l; e.goTo = l ? l.x : route.goalX;
+  }
+}
+const shoulderY = (y) => y - 22;
+// For tests (e2e-ai): does any spot with a clear shot at Kit exist on a run this man can reach?
+export function shotReachable(nav, e, p, room) {
+  const er = runAt(nav, e.x, e.y), K = ENEMY_KINDS[e.kind];
+  if (!er) return null;
+  return !!plan(nav, er, e.x, (r, rx) => fireSpot(room, r, rx, p, K));
+}
+function shotFrom(room, x, y, p, K) {
+  const d = Math.hypot(p.x - x, p.y - y);
+  return d < K.range * 0.9 && clearLine(room, x, shoulderY(y), p.x, p.y - 8);
+}
+function fireSpot(room, r, rx, p, K) {
+  let best = null;
+  const lo = Math.max(r.x0 + 6, p.x - K.range), hi = Math.min(r.x1 - 6, p.x + K.range);
+  if (lo > hi) return null;
+  for (let x = lo; x <= hi + 0.1; x += 12) {
+    if (Math.abs(x - p.x) < (K.near || 30) * 0.6 || !shotFrom(room, x, r.y, p, K)) continue;
+    const c = Math.abs(x - rx);
+    if (!best || c < best.cost) best = { x, cost: c };
+  }
+  return best;
+}
+// Walk the plan: to the waypoint, then take the link. A drop is deliberate: he stops at the edge facing out for a beat,
+// then steps off and falls straight. A hop is a measured jump that lands on the far run.
+function followNav(e, room, dt, K) {
+  const l = e.navLink, ground = onGround(room, e);
+  if (e.navJump) return e.navLink && e.navLink.kind === 'drop' ? (ground ? e.facing * K.walk * 1.5 : 0) : e.navVx || 0;
+  if (e.goTo == null) return 0;
+  const dx = e.goTo - e.x;
+  if (Math.abs(dx) > 3 || !l) { if (Math.abs(dx) > 3) e.facing = sign(dx); return Math.abs(dx) > 3 ? e.facing * K.run : 0; }
+  if (!ground) return 0;
+  e.facing = l.dir || e.facing;
+  if (l.kind === 'drop') {
+    if (e.navWait == null) e.navWait = 0.22; // look before he leaps
+    e.navWait -= dt;
+    if (e.navWait > 0) return 0;
+    e.navWait = null; e.navJump = true; e.navJumpT = 0;
+    return e.facing * K.walk * 1.5;
+  }
+  if (l.kind === 'hop') {
+    const rise = Math.max(0, e.y - l.to.y), v = Math.sqrt(2 * ET.GRAVITY * (rise + 14));
+    const t = (v + Math.sqrt(Math.max(0, v * v - 2 * ET.GRAVITY * rise))) / ET.GRAVITY;
+    const gap = l.dir > 0 ? l.to.x0 - e.x : e.x - l.to.x1;
+    e.vy = -v; e.hopping = true; e.navJump = true; e.navJumpT = 0;
+    e.navVx = l.dir * clamp((Math.max(0, gap) + 14) / t, 40, K.run);
+    e.vx = e.navVx;
+    return e.navVx;
+  }
+  return 0; // 'corr': corridors.js takes him in
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Crowd tactics (Justin, Dec 4: "they're all just running into me one by one"). Each frame the melee men fighting Kit
+// on his floor are sorted: the nearest on each side press (a pincer when both sides have men; two together when one
+// side does), the rest hold a ring 52-84 px out, stepping in and out, and fill the gap the moment a presser drops.
+// When a presser starts his wind-up, a partner within reach starts his within 0.1 s, so they swing together.
+// Gunmen keep shooting over the top (fightGunman). Group mates (def `group`) notice together (main.js 'alert').
+const HOLD0 = 52, HOLD_STEP = 16, SYNC = 0.1;
+export function coordinate(enemies, p, room, zoneId) {
+  const f = [];
+  for (const e of enemies) {
+    e.hold = 0;
+    if (e.dead || !MELEE[e.kind] || e.state !== 'fight' || e.hidden || e.goTo != null || e.navJump || (zoneId != null && e.zone !== zoneId)) continue;
+    if (Math.abs(p.y - e.y) < 26) f.push(e);
+  }
+  if (f.length < 2) return;
+  f.sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x));
+  const L = f.filter((e) => e.x < p.x), R = f.filter((e) => e.x >= p.x);
+  const press = [];
+  if (L.length && R.length) press.push(L[0], R[0]); else press.push(f[0], f[1]);
+  for (const side of [L, R]) {
+    let k = 0;
+    for (const e of side) if (!press.includes(e)) e.hold = HOLD0 + HOLD_STEP * k++;
+  }
+  const [a, b] = press;
+  for (const [x, y] of [[a, b], [b, a]]) {
+    const KX = ENEMY_KINDS[x.kind], KY = ENEMY_KINDS[y.kind];
+    if (x.act === 'windup' && x.actT > KX.windup - SYNC && y.act === 'chase' && Math.abs(p.x - y.x) <= KY.reach + 14 && onGround(room, y)) {
+      y.act = 'windup'; y.actT = KY.windup; y.facing = sign(p.x - y.x) || y.facing; y.synced = true;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Who saw it (Justin, Dec 4: "enemies shouldn't be insta aggroed just cause i kill one person above. line of sight
+// should be realistic and important"). A man sees a point inside his forward view (SEE_FRONT, SEE_DY) with a clear
+// line through no wall or floor; behind him he only senses it within BACK_SENSE px, still through clear air. A man
+// already fighting looks all round.
+const BACK_SENSE = 40;
+export function witnesses(o, x, y, room) {
+  if (o.dead || o.kind === 'turret' || o.hidden) return false;
+  const s = eye(o), dx = x - s.x, dy = y - s.y;
+  if (Math.abs(dy) > ET.SEE_DY) return false;
+  const d = Math.hypot(dx, dy), front = dx * o.facing >= 0 || o.state === 'fight';
+  if (d > (front ? ET.SEE_FRONT : BACK_SENSE)) return false;
+  return clearLine(room, s.x, s.y, x, y);
+}
+// A patrolling man who sees a body (or a man going down) is alerted and hunts. Called each frame from main.
+export function spotBodies(enemies, room, events, zoneId) {
+  for (const o of enemies) {
+    if (o.dead || o.kind === 'turret' || o.state !== 'patrol' || o.hidden || (zoneId != null && o.zone !== zoneId)) continue;
+    for (const b of enemies) {
+      if (!b.dead || b.kind === 'turret' || b === o || (zoneId != null && b.zone !== zoneId)) continue;
+      if (Math.abs(b.x - o.x) > ET.SEE_FRONT || !witnesses(o, b.x, b.y - 5, room)) continue;
+      o.state = 'notice'; o.timer = ET.NOTICE + 0.12; o.facing = sign(b.x - o.x) || o.facing; o.alertT = 0; o.hunt = true;
+      if (o.vy === 0) o.vy = -70;
+      if (events) events.push({ type: 'alert', e: o, aggro: true, body: b });
+      break;
+    }
+  }
+}
+// A gunshot carries: 220 px to a man with a clear line to it, 90 px through walls and floors.
+export function hearShot(e, x, y, room) {
+  if (e.dead || e.kind === 'turret' || e.state !== 'patrol') return false;
+  const s = eye(e), r = clearLine(room, s.x, s.y, x, y) ? 220 : 90;
+  return hearNoise(e, x, y, r);
 }
 
 // Fire: one fast bullet (gunman, turret) or a 5-pellet fan (shotgunner). Every shot remembers its shooter (`from`),
@@ -342,7 +536,7 @@ function fightGunman(e, p, room, dt, events, bullets, K, dx, dy, dist) {
     if (safeAhead(room, e, -e.facing, false)) tv = -e.facing * K.walk * 1.8;
   } else if (adx > K.far || !los) {
     tryHop(room, e, K);
-    if (ground ? safeAhead(room, e, e.facing, dy > 12) : e.hopping) tv = e.facing * K.run;
+    if (ground ? safeAhead(room, e, e.facing, false) : e.hopping) tv = e.facing * K.run;
   }
   if (e.cool <= 0 && los && dist < K.range && ground && !e.offscreen) { // never fires from off screen
     e.act = 'aim'; e.actT = K.aim; e.pump = 0;
@@ -558,7 +752,7 @@ function lyingAngle(r) {
 // ---------------------------------------------------------------------------------------------------------------
 // Bullets and thrown items. Bullet: {x,y,vx,vy,owner:'enemy'|'player',t, kind?:'bullet'|'pellet'|'throw', item?,
 // life?, from?}. Pellets (shotgun) kill Kit and can't be slashed back. Rules on hitting enemies:
-// - turret: deflected bullets and throws don't hurt it (only a slash does);
+// - turret: a slash or a deflected bullet breaks it (Dec 4); a throw only sparks off it;
 // - brute: a deflected bullet into his front is stopped by the guard; a thrown item into his front staggers him
 //   (turns to face where it came from, guard down STAGGER s); a throw into his back kills;
 // - parry thug: throws and bullets kill (that's his counter).
@@ -595,7 +789,11 @@ export function updateBullets(bullets, enemies, room, p, dt, events) {
         const r = thrown ? 3 : 2;
         for (const e of enemies) {
           if (e.dead || !bodyHit(e, b.x, b.y, r)) continue;
-          if (e.kind === 'turret') { if (thrown || b.deflected) { events.push({ type: 'spark', x: b.x, y: b.y, item: b.item }); gone = true; break; } continue; }
+          if (e.kind === 'turret') { // a bullet Kit sent back blows the gun apart, same as a slash (Justin, Dec 4); a throw only sparks
+            if (b.deflected) { killEnemy(e, b.vx, b.vy, events); events.push({ type: 'spark', x: b.x, y: b.y }); gone = true; break; }
+            if (thrown) { events.push({ type: 'spark', x: b.x, y: b.y, item: b.item }); gone = true; break; }
+            continue;
+          }
           if (e.kind === 'brute' && !(e.staggerT > 0) && hitsFront(e, b.vx)) {
             events.push({ type: 'spark', x: b.x, y: b.y, item: b.item }, { type: 'block', e, x: b.x, y: b.y });
             if (thrown) {

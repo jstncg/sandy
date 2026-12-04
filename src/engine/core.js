@@ -28,7 +28,7 @@ export function hash2(x, y) {
 export function startLoop(update, render, manual = false) {
   const STEP = 1 / 60;
   // Test mode: no real-time loop; tests advance exact frames with window.__step(n) (deterministic playthroughs).
-  if (manual) { window.__step = (n = 1) => { for (let i = 0; i < n; i++) update(STEP); render(0); }; render(0); return; }
+  if (manual) { window.__step = (n = 1) => { for (let i = 0; i < n; i++) update(STEP); render(0); }; window.__tick = (n = 1) => { for (let i = 0; i < n; i++) update(STEP); }; render(0); return; } // __tick: no render (fast sweeps)
   let acc = 0, last = performance.now();
   const frameTimes = [];
   function frame(now) {

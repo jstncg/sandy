@@ -136,7 +136,7 @@ async function open(q) {
     __tap('Digit1'); __tap('Digit2'); __tap('Escape');
     return { paused, s0, saved, back: { ...g.settings }, unpaused: !g.paused };
   });
-  check('pause: 1 toggles shake, 2 toggles hit-pause, saved to localStorage', r5.paused && r5.saved && r5.saved.shake === !r5.s0.shake && r5.saved.hitpause === !r5.s0.hitpause && r5.back.shake === r5.s0.shake && r5.unpaused, r5);
+  check('pause: 1 toggles shake, saved to localStorage; hit pause is always on (2 does nothing, Dec 4)', r5.paused && r5.saved && r5.saved.shake === !r5.s0.shake && r5.saved.hitpause === r5.s0.hitpause && r5.back.shake === r5.s0.shake && r5.unpaused, r5);
   check('no page errors (floor 1)', !errors.length, errors.slice(0, 3));
   await page.close();
 }
@@ -186,7 +186,7 @@ async function open(q) {
     while (g.replay && g.replay.t < 1.05) __step(1); __tap('KeyX'); __step(50);
     return { sp0, fast, adv4, back, still, after: g.state };
   });
-  check('J / L change the replay speed (4x forward, rewind) without skipping it', rp4.sp0 === 3 && rp4.fast === 4 && rp4.adv4 >= 30 && rp4.back < 0 && rp4.still && rp4.after === 'results', rp4);
+  check('replays start at 1x (Justin, Dec 4); J / L change the speed (4x forward, rewind) without skipping it', rp4.sp0 === 2 && rp4.fast === 4 && rp4.adv4 >= 30 && rp4.back < 0 && rp4.still && rp4.after === 'results', rp4);
   const r2 = await ev(() => {
     const g = __game;
     __tap('Space'); __step(2);

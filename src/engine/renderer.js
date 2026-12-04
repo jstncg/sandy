@@ -319,7 +319,7 @@ precision highp float;
 in vec2 vUv; out vec4 o;
 uniform sampler2D uScene, uHud, uB0, uB1, uB2, uB3, uB4;
 uniform vec2 uScreen, uOut, uShake, uCam, uPulseAt;
-uniform float uFade, uFlash, uSlow, uTime, uExposure, uPulse, uHitFlash, uRayT;
+uniform float uMono, uFade, uFlash, uSlow, uTime, uExposure, uPulse, uHitFlash, uRayT;
 uniform vec4 uRay; // x, y, dx, dy (internal screen px)
 uniform vec3 uFlashCol;
 float bayer(ivec2 p){
@@ -388,7 +388,7 @@ void main(){
 
   vec4 raw = rawAt(sp);
   // in time slow the bloom drops by more than half, so figures stay crisp instead of glowing blobs
-  vec3 c = tonemap(raw.rgb + bloomAt(sq) * (1. - 0.6 * uSlow));
+  vec3 c = tonemap(raw.rgb + bloomAt(sq) * (1. - 0.6 * max(uSlow, uMono)));
   if (uSlow > 0.001) {
     // Sandevistan: the world becomes a saturated green luminance ramp. Emissive pixels (Kit's afterimages, the
     // slash arc) keep part of their hue, pushed more saturated, so the coloured trail reads over the green.
@@ -416,6 +416,13 @@ void main(){
     c += uSlow * sweep * vec3(0.02, 0.08, 0.03);
     vec2 gp = mod(ip + uCam - uShake, 24.);
     c += uSlow * ((gp.x < 1. || gp.y < 1.) ? 1. : 0.) * vec3(0.01, 0.05, 0.02);
+  }
+  // ??? finale freeze (frame.mono): the world and Kit drop to hard black and white; only pixels with the enemy keep
+  // mask (aux G 150: him and his trail) keep their colour. Kit's own mask is 230, so the band leaves him grey too.
+  if (uMono > 0.001) {
+    float l = luma(c), act = smoothstep(0.5, 0.56, raw.a) * (1. - smoothstep(0.72, 0.82, raw.a));
+    vec3 bw = vec3(smoothstep(0.02, 0.75, l)) * vec3(0.96, 0.97, 1.0);
+    c = mix(c, bw, uMono * (1. - act));
   }
   // time-slow ripple: a bright green ring with a pale core
   c += ring * vec3(0.25, 0.85, 0.4) * 0.6;
@@ -677,6 +684,7 @@ export function createRenderer(canvas) {
     gl.uniform2f(pr.loc.uShake, shx, shy);
     gl.uniform2f(pr.loc.uCam, camX, camY);
     gl.uniform1f(pr.loc.uSlow, slow);
+    gl.uniform1f(pr.loc.uMono, Math.max(0, Math.min(1, frame.mono || 0)));
     gl.uniform1f(pr.loc.uTime, t);
     gl.uniform1f(pr.loc.uExposure, LOOK.exposure);
     gl.uniform1f(pr.loc.uPulse, slow > 0.03 ? pulse : 0);

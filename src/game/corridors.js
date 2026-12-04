@@ -20,26 +20,17 @@ export function updateCorridors(props, enemies, p, dt, events, zoneId) {
       if (e.inCorr.t > 0) continue;
       const c = e.inCorr.to;
       Object.assign(e, { x: c.x, y: c.y, vx: 0, vy: 0, state: 'fight', act: 'chase', actT: 0, farT: 0, timer: 0, aim: null,
-        facing: sign(p.x - c.x) || 1, goTo: null, hunt: true, hidden: false, inCorr: null });
+        facing: sign(p.x - c.x) || 1, goTo: null, navLink: null, navT: 0, hunt: true, hidden: false, inCorr: null });
       c.flash = 0.35;
       events.push({ type: 'spark', x: c.x, y: c.y - 12 });
       continue;
     }
-    e.goTo = null;
+    // which corridor to take is the route's call (nav.js plans it; enemies.js walks him to the doorway)
     if (e.state !== 'fight' || e.air || p.caught) continue;
-    const kitDy = Math.abs(p.y - e.y);
-    if (kitDy < CORR.STOREY) continue;
-    let best = null, bd = Infinity;
-    for (const c of list) {
-      const o = byId[c.to];
-      if (!o || Math.abs(c.y - e.y) > CORR.SAME || Math.abs(o.y - p.y) >= kitDy - CORR.SAME) continue;
-      const d = Math.abs(c.x - e.x);
-      if (d < bd) { bd = d; best = c; }
-    }
-    if (!best) continue;
-    if (bd <= CORR.REACH) {
-      e.inCorr = { to: byId[best.to], t: CORR.TRAVEL }; e.hidden = true; best.flash = 0.35;
-      e.x = -9999; e.y = -9999; e.vx = 0; e.vy = 0; e.aim = null; e.act = null;
-    } else e.goTo = best.x;
+    const l = e.navLink;
+    if (!l || l.kind !== 'corr' || Math.abs(l.x - e.x) > CORR.REACH || !byId[l.corr.to]) continue;
+    const best = l.corr;
+    e.inCorr = { to: byId[best.to], t: CORR.TRAVEL }; e.hidden = true; best.flash = 0.35;
+    e.x = -9999; e.y = -9999; e.vx = 0; e.vy = 0; e.aim = null; e.act = null; e.goTo = null; e.navLink = null;
   }
 }

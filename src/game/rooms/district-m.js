@@ -1564,8 +1564,7 @@ function buildM4(room) {
 
   // ---- street level shops (strip painters draw against y = 224) ----
   const S = strip(w);
-  shutterFront(S, 14, 70, 182, 1); awning(S, 12, 88, 172, C.awnRed, C.awnCream);
-  stool(S, 40, C.stoolRed); stool(S, 58, C.stoolBlue); bucket(S, 10, D.crateBlue); plant(S, 92, GY0, 5, 1);
+  plant(S, 100, GY0, 5, 1); bucket(S, 112, D.crateBlue);
   shutterFront(S, 136, 76, 176, 2);
   stall(S, 134, 202, { fruit: true }); plasticCrate(S, 112, GY0 - 8, 12, 8, D.crateRed);
   shutterFront(S, 226, 66, 178, 3); hanziBoard(S, 228, 160, 62, 12, 33, D.boardGreen, D.ink);
@@ -1595,6 +1594,7 @@ function buildM4(room) {
   // ---- solids ----
   paintSolids(room, play, (tx, ty) => {
     if (tx === 0 && ty < 41) return 'skip';
+    if (tx >= 8 && tx <= 11 && ty >= 34 && ty <= 38) return 'skip'; // the jammed shutter, painted below
     if (tx === 165 && ty < 14) return 'skip';
     if (ty >= 41) return 'street';
     if (tx >= 88 && tx <= 95) return 'concrete';
@@ -1602,13 +1602,40 @@ function buildM4(room) {
     return 'brick';
   });
   streetGround(play, 8, w - 8, gy, h);
+
+  // ---- the start shop (Dec 4 teaching beat): Kit wakes inside a dark noodle shop; its roll shutter is jammed 2 tiles off
+  // the street (x 64..96) and a torn cable fills the gap with live arcs, so the only way out is a roll. The building above it carries windows and the blade sign.
+  {
+    blockFace(play, 0, 0, 96, 268, 41, { lit: [[30, 168], [54, 78]], step: 24, pipe: false });
+    // interior: back wall, a counter, shelves of tins and bottles, a bare bulb, a stack of chairs
+    for (let y = 272; y < gy; y++) for (let x = 8; x < 64; x++) play.px(x, y, shade(hex('#2a2228'), 0.7 + hash2(x >> 2, y >> 2) * 0.15 + (y - 272) / 56 * 0.2));
+    play.rect(8, 272, 56, 3, hex('#141016'));
+    for (const sy of [284, 298]) { play.rect(12, sy, 30, 1, shade(C.wood, 1.2)); for (let x = 13; x < 41; x += 3) { const c = [hex('#a04a3a'), hex('#c8a040'), hex('#4a8a6a'), hex('#d8d0c0')][(x + sy) % 4]; play.rect(x, sy - 4 + (x % 2), 2, 4 - (x % 2), c); } }
+    play.rect(36, 310, 26, 2, shade(C.wood, 1.35)); play.rect(36, 312, 26, 16, shade(C.wood, 0.7)); play.rect(37, 314, 24, 1, shade(C.wood, 0.9)); // counter
+    play.rect(44, 304, 8, 6, hex('#6a6a70')); play.rect(44, 304, 8, 1, hex('#9a9aa0')); // a pot on the counter
+    for (let k = 0; k < 3; k++) { play.rect(14, 320 - k * 4, 10, 1, C.stoolRed); play.rect(15, 321 - k * 4, 1, 7 - k, shade(C.stoolRed, 0.7)); play.rect(22, 321 - k * 4, 1, 7 - k, shade(C.stoolRed, 0.7)); }
+    cageLamp(play, 30, 286, 12, hex('#ffd890'));
+    hanziBoard(play, 44, 278, 18, 8, 12, D.boardRed, hex('#ffe0a0'), true);
+    // the roll shutter: housing, slats, a bent bottom bar one tile off the street, street light spilling under it
+    play.rect(62, 268, 36, 6, shade(C.shutter, 0.7)); play.rect(62, 268, 36, 1, shade(C.shutter, 1.2));
+    for (let y = 274; y < 312; y++) for (let x = 64; x < 96; x++) {
+      const k = (y - 274) % 4; let c = shade(C.shutter, k === 0 ? 1.25 : k === 3 ? 0.55 : 0.9);
+      if (hash2(x >> 2, y >> 2) < 0.1) c = shade(C.rust, 1.1);
+      play.px(x, y, c);
+    }
+    play.rect(64, 310, 32, 2, shade(D.metal, 1.4)); play.line(72, 311, 86, 309, shade(D.metal, 0.8));
+    play.line(92, 274, 95, 300, C.cable); play.line(95, 300, 90, gy - 1, C.cable); voltSign(play, 100, 296); // the torn cable
+    tag(play, 66, 290, 19, hex('#c84a8a'), 190);
+    for (let x = 64; x < 96; x++) { play.px(x, gy - 1, hex('#d8b070')); play.emit(x, gy - 1, 1, 1, 90); } // the lit gap
+    play.rect(62, 274, 2, 38, D.frame); play.rect(96, 268, 2, 44, D.frame);
+  }
   puddles(room, play, gy, [[236, 280], [540, 568], [620, 660], [788, 828], [1138, 1188]]);
 
-  // stall canopies (rows 38) and the box truck (58..66, rows 37..40)
+  // stall canopies (rows 38) and the box truck (61..69, rows 37..40)
   stallCanopy(play, 128, 208, 304, gy, C.awnGreen, C.awnCream);
   stallCanopy(play, 320, 408, 304, gy, C.awnRed, C.awnCream);
   cageLamp(play, 168, 320, 6); cageLamp(play, 364, 320, 6, hex('#ffc890'));
-  boxTruck(play, 464, 536, 296, gy, 7);
+  boxTruck(play, 488, 560, 296, gy, 7);
 
   // ---- the gate tower (88..95, y 0..312): concrete piers, the name board, the giant GOM blade sign, the shutter jammed
   // 16 px off the street, the torn cable under it (the live arcs are drawn live), hazard plates ----
@@ -1696,13 +1723,14 @@ function buildM4(room) {
   play.rect(1008, 157, 56, 1, shade(C.pole, 1.6)); for (let x = 1009; x < 1064; x += 9) play.rect(x, 157, 1, 11, shade(C.pole, 1.3));
 
   // ---- foreground and life ----
-  tag(play, 18, gy - 30, 21, hex('#7a4a8a')); tag(play, 232, gy - 34, 22, hex('#3a7a8a')); tag(play, 780, gy - 30, 23, hex('#8a4a4a')); tag(play, 650, gy - 34, 24, hex('#4a8a5a'));
-  foreClutter(front, [[60, 'crates', 2], [430, 'bin', 3], [600, 'crates', 6], [898, 'crates', 4], [1218, 'bin', 5]], h);
+  tag(play, 104, gy - 40, 21, hex('#7a4a8a')); tag(play, 232, gy - 34, 22, hex('#3a7a8a')); tag(play, 780, gy - 30, 23, hex('#8a4a4a')); tag(play, 650, gy - 34, 24, hex('#4a8a5a'));
+  foreClutter(front, [[430, 'bin', 3], [600, 'crates', 6], [898, 'crates', 4], [1218, 'bin', 5]], h);
   front.cable(150, 3, 470, 10, 16, hex('#0c0c10')); front.cable(520, 6, 720, 4, 14, hex('#0c0c10')); front.cable(788, 2, 1008, 12, 12, hex('#0c0c10'));
   A.steam.push({ x: 540, y: gy - 2, w: 12, h: 40, n: 16 }, { x: 626, y: gy - 30, w: 8, h: 30, n: 10 }, { x: 1258, y: 248, w: 10, h: 30, n: 12 });
   A.gush.push({ x: 1318, y: 248, len: 80 });
 
   const lights = [
+    { id: 'shop', x: 30, y: 290, radius: 64, r: 1.5, g: 1.0, b: 0.55, haze: 0.5 },
     { id: 'sign1', x: 102, y: 222, radius: 120, r: 1.5, g: 0.3, b: 1.05, haze: 0.9, flicker: 0.04 },
     { id: 'canopy1', x: 168, y: 324, radius: 72, r: 1.5, g: 1.0, b: 0.55, haze: 0.5 },
     { id: 'street1', x: 250, y: gy - 128, radius: 200, r: 1.7, g: 0.95, b: 0.42, haze: 0.5, cone: 0.62, dirX: 0.05, dirY: 1 },

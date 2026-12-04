@@ -27,11 +27,12 @@ export const SLOWER = 0.9; // Justin, Dec 4: "the ronin will always be just like
 export const RONIN = {
   SLOWER,
   ROUNDS: 5, HITS: 6, // 5 rounds of hits; the bar has a 6th sliver left for the finale, which he walks away from
-  W: 8, H: 28, INTRO: 1.1,
+  W: 8, H: 28, INTRO: 0.6,
   // movement, derived from Kit's (tuning.js): every speed is Kit's x 0.9. Gravity is Kit's x 0.81 so a jump at 0.9x
   // speed still reaches Kit's height (he is simply 10% slower through the whole arc). Air dash and slide match Kit's
   // fastest move, his roll.
-  RUN: T.RUN * SLOWER, ACC: T.ACCEL * SLOWER, WALK: T.WALK * SLOWER, JUMP: T.JUMP * SLOWER,
+  RUN: T.RUN * SLOWER, ACC: T.ACCEL * SLOWER, WALK: T.RUN * SLOWER * 0.4, // WALK: his walk at Kit in the slow (Dec 4 pm: a brisk walk, not a stroll)
+  JUMP: T.JUMP * SLOWER,
   G: T.GRAVITY * SLOWER * SLOWER, MAX_FALL: T.MAX_FALL * SLOWER,
   WJ_VX: T.WALL_JUMP_AWAY_VX * SLOWER, WJ_VY: T.WALL_JUMP_VY * SLOWER,
   ROLL: T.ROLL_SPEED * SLOWER, ROLL_T: T.ROLL_TIME, SLIDE: T.ROLL_SPEED * SLOWER, AIR_DASH: T.ROLL_SPEED * SLOWER,
@@ -39,36 +40,43 @@ export const RONIN = {
   SPACE: [44, 70, 56, 84], // the gaps he likes to keep while he circles
   // attacks (cuts, not travel): the slash lunge and his Sandevistan strike
   LUNGE_TELL: 0.2, LUNGE: 330, LUNGE_T: 0.16, LUNGE_END: 0.14, BLADE_R: 13, CLASH: 0.2, CLASH_PUSH: 180, BLOCK: 0.18,
-  SANDE_FIRST: 3.2, SANDE_TELL: 0.5, SANDE_K: 0.1, SANDE_WIND: 0.13, SANDE_STRIKE: 0.14, SANDE_LUNGE: 300,
-  SANDE_MAX: 3.2, // he walks at Kit this long at most, then cuts from wherever he is
-  RECOVER: 0.75, // a whiffed strike (Kit rolled through it) leaves him turning: a cut there dazes him
-  MATCH_WINDOWS: [0.8, 0.72, 0.66, 0.6, 0.55], // Kit's Sandevistan must go on within this of the tell starting (holding it from before doesn't count)
-  FINAL_WINDOW: 0.42, FINAL_TELL: 0.36, // the finale: tighter (Justin). The tell's rings close just inside the window
-  SANDE_GAPS: [5.2, 4.1, 6.3, 4.6, 5.7, 4.0, 6.5, 4.9], // seconds between his Sandevistans: a fixed pattern, not a beat to count
-  BLINK_T: 0.12, LOST_T: 0.3, // Kit let go of his Sandevistan mid-round: a beat, then he is through Kit
-  DAZE_PUSH: 240, DAZE_HOP: 90, DAZE_T: 1.4, // Kit's first cut: knocked back, dazed (real seconds)
-  SHOVE: 330, SHOVE_UP: 170, SHOVE_T: 0.35, // the second cut lands; he shoves Kit off at once
+  SANDE_FIRST: 1.5, SANDE_K: 0.1, SANDE_WIND: 0.13, SANDE_STRIKE: 0.14, SANDE_LUNGE: 300,
+  SANDE_MAX: 2.0, // he walks at Kit this long at most, then cuts from wherever he is
+  RECOVER: 0.5, // a whiffed strike (Kit rolled through it) leaves him turning: a cut there dazes him
+  // Kit's Sandevistan must go on within WINDOWS[round] of the tell starting (holding it from before doesn't count); the
+  // tell's rings close over TELLS[round]. Dec 4 pm (Justin: 'the timing feels a little too easy... the last two should
+  // both be that fast'): rounds 1-5 then the finale; was tell 0.5 / window 0.8, 0.72, 0.66, 0.6, 0.55, finale 0.36 / 0.42.
+  TELLS: [0.42, 0.4, 0.38, 0.37, 0.36, 0.36], WINDOWS: [0.5, 0.47, 0.45, 0.44, 0.42, 0.42],
+  SANDE_GAPS: [2.8, 2.2, 3.4, 2.5, 3.1, 2.0, 3.6, 2.6], // seconds between his Sandevistans: varied, not a beat to count (was 4-6.5)
+  BLINK_T: 0.12, LOST_T: 0.2, // Kit let go of his Sandevistan mid-round: a beat, then he is through Kit
+  DAZE_PUSH: 240, DAZE_HOP: 90, DAZE_T: 0.9, // Kit's first cut: knocked back, dazed (real seconds)
+  SHOVE: 330, SHOVE_UP: 170, SHOVE_T: 0.2, // the second cut lands; he shoves Kit off at once
   SLIDE_T: 0.26, PARRY_EVERY: 3, PARRY_STAGGER: 0.15, COUNTER_TELL: 0.2,
-  REFILL: 5.5, // Kit's meter refill time in this fight (7 elsewhere)
+  REFILL: 2.8, // Kit's meter refill time in this fight (7 elsewhere): his Sandevistans come every 2-3.6 s now
   AIR_DASH_T: 0.16, AIR_DASHES: 2, // air dashes: up to 2 in a row, chained into a cut
-  // the finale (real seconds; the world is frozen)
-  FIN_SWING_R: 64, // Kit's swing within this of him freezes time
-  FIN_WALK_T: 1.6, FIN_BEHIND: 15, FIN_RAISE: 0.5, QTE_T: 4.5, LOCK_T: 0.5, MASH_T: 5,
-  // the blade lock's script: where the bar sits (0 = Kit losing, 1 = Kit winning) if Kit mashes hard enough. Hard,
-  // easier, winning, much harder, back and forth, then Kit's last push. Fake, for the feel (Justin).
-  MASH_SCRIPT: [[0, 0.5], [0.9, 0.27], [1.7, 0.56], [2.5, 0.8], [3.2, 0.2], [3.8, 0.62], [4.3, 0.34], [4.75, 0.7], [5, 0.9]],
-  MASH_RATE: 7, MASH_SHORT: 0.3, MASH_FLOOR: 0.06, // clicks/s to keep up with the script; a non-masher sits up to 0.3 under it, never under the floor
+  // the finale (real seconds; the world is frozen and goes black and white except him). Dec 4 pm (Justin): the round's
+  // daze, Kit runs in and swings, and on that swing: a flash, time stops, and an ~8 s show. He walks slowly in front
+  // of Kit, holds, walks round behind him, twirls, and winds up a very slow swing. PRESS SHIFT for 1.5 s just before it
+  // lands. Then a real mash (left click): about 7.5 clicks/s holds him, 5 loses. Failing either kills Kit; the retry
+  // starts at the cinematic.
+  FIN_SWING_R: 64, // Kit's swing within this of him (dazed, in the finale round) freezes time
+  // the walk: [offset from Kit along Kit's facing (+ in front), seconds]; holds keep the offset
+  FIN_PATH: [[40, 1.5], [40, 0.5], [-24, 1.9]], FIN_TWIRL: 0.8, FIN_RAISE: 1.5, FIN_BEHIND: 15,
+  QTE_T: 1.5, QTE_EARLY: 0.25, // a Shift press this long before the prompt counts too
+  LOCK_T: 0.4, MASH_T: 5.5, MASH_GAIN: 0.06, MASH_START: 0.5,
+  // his pressure through the lock, in clicks per second Kit has to beat: hard, easier, winning, much harder, back and forth
+  MASH_PRESSURE: [[0, 7.5], [1, 5], [2, 4], [2.8, 9.5], [3.8, 6], [4.5, 8.5]],
+  RETRY_BEAT: 0.7, // a retry: Kit back at the entry, a beat, then the cinematic starts over
   PART_PUSH: 260, LINE_T: 2.8, LEAVE: 900,
   LINE: 'WE CAN CONTINUE THIS ANOTHER TIME..', // Justin's line
 };
 const K = RONIN;
 const finale = (r) => r.hits >= K.ROUNDS;
-const win = (r) => (finale(r) ? K.FINAL_WINDOW : K.MATCH_WINDOWS[Math.min(r.hits, K.MATCH_WINDOWS.length - 1)]);
-const tellT = (r) => (finale(r) ? K.FINAL_TELL : K.SANDE_TELL);
+const win = (r) => K.WINDOWS[Math.min(r.hits, K.WINDOWS.length - 1)];
+const tellT = (r) => K.TELLS[Math.min(r.hits, K.TELLS.length - 1)];
 const nextGap = (r) => K.SANDE_GAPS[(r.gapN = (r.gapN || 0) + 1) % K.SANDE_GAPS.length];
 const SANDE = ['sandeWalk', 'sandeWind', 'sandeStrike', 'sandeRecover', 'blink']; // his own time: the world (and Kit, unless matched) crawls
-const FIN = ['finWalk', 'finRaise', 'finQte', 'finLock', 'finMash']; // the frozen finale (main.js stops the world)
-const FIN_FROM = ['sandeTell', 'sandeWalk', 'sandeWind', 'sandeStrike', 'sandeRecover']; // a finale-round swing in these freezes time
+const FIN = ['finWalk', 'finTwirl', 'finRaise', 'finQte', 'finLock', 'finMash']; // the frozen finale (main.js stops the world, black and white)
 export const roninSandeOn = (r) => !!r && !r.gone && SANDE.includes(r.state);
 export const roninRealTime = (r) => !!r && !r.gone && (['sandeTell', 'daze', 'shove'].includes(r.state) || SANDE.includes(r.state)); // his tell and the daze run in real time too
 export const roninFrozen = (r) => !!r && !r.gone && FIN.includes(r.state);
@@ -82,13 +90,15 @@ function arenaOf(room) {
 // prev: the fight being restarted. A death in the finale round restarts at the finale, not from the first round
 // (the QTE is meant to be forgiving); any earlier death restarts the whole fight (Justin, Dec 3).
 export function createRonin(room, prev) {
-  const ar = arenaOf(room), atFinale = !!prev && !prev.gone && prev.hits >= K.ROUNDS;
-  return {
+  const ar = arenaOf(room), atFinale = !!prev && !prev.gone && prev.hits >= K.ROUNDS, retryCine = atFinale && !!prev.cineFailed;
+  const r = {
     room, ar, x: ar.bossStart.x, y: ar.floorY, w: K.W, h: K.H, vx: 0, vy: 0, facing: -1, grounded: true, hits: atFinale ? K.ROUNDS : 0,
     state: 'intro', t: 0, anim: 0, actT: K.INTRO, n: 0, sandeT: atFinale ? 1.6 : K.SANDE_FIRST, ghosts: [], react: 0,
     aim: null, line: null, gone: false, flashT: 0, barFlash: 0, sparks: [], lastSlash: null, dropT: 0, wall: 0,
     checkpoint: atFinale, mash: 0.5, mashClicks: [], fin: null,
   };
+  if (retryCine) { r.state = 'finRetry'; r.matched = true; } // failed the QTE or the mash: straight back into the cinematic
+  return r;
 }
 
 const kitBox = (p) => ({ x0: p.x - 3, x1: p.x + 3, y0: p.y - (p.h || 14), y1: p.y });
@@ -128,8 +138,9 @@ export function updateRonin(r, ctx, dt, events) {
   const ghost = (k = 0.25) => r.ghosts.push({ x: r.x, y: r.y, f: r.facing, fr: frameOf(r), t: k, k });
   let grav = true;
   if (FIN.includes(r.state)) { updateFinale(r, p, ctx.fin || {}, dt, events); return; }
-  // the finale round: Kit's swing on him freezes time (Justin: "the game should detect this")
-  if (finale(r) && r.matched && FIN_FROM.includes(r.state) && p.slash && p.slash.t < 0.08 && !p.caught && dist < K.FIN_SWING_R) { finFreeze(r, p, events); return; }
+  // the finale round: he's dazed, Kit runs in and swings, and the swing freezes time (Justin: "the game should detect this")
+  if (finale(r) && r.state === 'daze' && p.slash && p.slash !== r.lastHitBy && p.slash.t < 0.08 && !p.caught && dist < K.FIN_SWING_R) { finFreeze(r, p, events); return; }
+  if (r.state === 'finRetry') { r.vx = 0; face(); if (r.t >= K.RETRY_BEAT && !p.caught) finFreeze(r, p, events); else physics(r, dt); return; }
 
   // he reads Kit's swing: anything not committed turns into a block (blade up, Kit thrown back) or a roll through him
   const kitSwing = p.slash && p.slash.t < 0.1 && !p.caught && r.lastSlash !== p.slash;
@@ -397,58 +408,76 @@ function spark(r, p, events, type) {
 // fin = { shift, click } (pressed this step). Kit stays frozen mid-swing until the lock.
 
 function finFreeze(r, p, events) {
-  const kf = p.facing || sign(r.x - p.x) || 1; // behind Kit = the side he is not facing
-  let bx = p.x - kf * K.FIN_BEHIND;
-  if (bx < r.ar.x0 + 6 || bx > r.ar.x1 - 6) bx = p.x + kf * K.FIN_BEHIND; // his back is to the wall: he comes round the front
-  r.fin = { x0: r.x, y0: r.y, x1: bx, y1: p.y, kitFace: kf };
-  set(r, 'finWalk'); r.vx = 0; r.vy = 0; r.mash = 0.5; r.mashClicks = []; r.ghostT = 0;
+  const kf = p.facing || sign(r.x - p.x) || 1; // Kit's facing: + is in front of him
+  const fit = (x) => clamp(x, r.ar.x0 + 6, r.ar.x1 - 6);
+  // the walk: from where he is, to in front of Kit, a hold, then round behind him (mirrored if a wall is in the way)
+  const clipped = (x) => Math.abs(fit(x) - x) > 0.5, side = clipped(p.x - kf * 24) || clipped(p.x + kf * 40) ? -1 : 1;
+  const pts = [{ x: r.x, y: r.y }];
+  for (const [off, t] of K.FIN_PATH) pts.push({ x: fit(p.x + kf * off * side), y: p.y, t });
+  r.fin = { pts, kitFace: kf, seg: 0, segT: 0 };
+  r.cineFailed = false; p.ghosts && (p.ghosts.length = 0); p.slowmo = false; // the world (and Kit) go black and white; only he keeps his colour
+  set(r, 'finWalk'); r.vx = 0; r.vy = 0; r.mash = K.MASH_START; r.mashClicks = []; r.ghostT = 0; r.grounded = true;
   events.push({ type: 'roninFreeze', x: p.x, y: p.y - 12 });
 }
 
-// where the clash bar sits if Kit keeps up (MASH_SCRIPT, eased between keys)
-export function mashScript(t) {
-  const S = K.MASH_SCRIPT;
-  if (t <= S[0][0]) return S[0][1];
-  for (let i = 1; i < S.length; i++) if (t <= S[i][0]) {
-    const [t0, v0] = S[i - 1], [t1, v1] = S[i], k = (t - t0) / (t1 - t0), e = k * k * (3 - 2 * k);
-    return v0 + (v1 - v0) * e;
-  }
-  return S[S.length - 1][1];
+// his pressure through the blade lock (clicks/s Kit must beat), stepped
+export function mashPressure(t) {
+  let v = K.MASH_PRESSURE[0][1];
+  for (const [t0, p] of K.MASH_PRESSURE) if (t >= t0) v = p;
+  return v;
 }
+const ease = (k) => k * k * (3 - 2 * k);
 
 function updateFinale(r, p, fin, dt, events) {
-  const F = r.fin;
+  const F = r.fin, trail = (life = 2.4) => { if ((r.ghostT -= dt) <= 0) { r.ghostT = 0.08; r.ghosts.push({ x: r.x, y: r.y, f: r.facing, fr: frameOf(r), t: life, k: life }); } };
+  if (fin.shift) r.shiftAt = r.cineT ?? 0;
+  r.cineT = (r.cineT ?? 0) + dt;
   switch (r.state) {
-    case 'finWalk': { // time is frozen; he walks round behind Kit, his trail hanging in the air
-      const k = clamp(r.t / K.FIN_WALK_T, 0, 1), e = k * k * (3 - 2 * k), px = r.x;
-      r.x = F.x0 + (F.x1 - F.x0) * e; r.y = F.y0 + (F.y1 - F.y0) * e;
-      r.vx = (r.x - px) / Math.max(dt, 1e-4); r.facing = sign(F.x1 - F.x0) || r.facing; r.grounded = true;
-      if ((r.ghostT -= dt) <= 0) { r.ghostT = 0.07; r.ghosts.push({ x: r.x, y: r.y, f: r.facing, fr: frameOf(r), t: 2.2, k: 2.2 }); }
-      if (k >= 1) { set(r, 'finRaise'); r.vx = 0; r.facing = sign(p.x - r.x) || -F.kitFace; events.push({ type: 'roninRaise', x: r.x, y: r.y - 20 }); }
+    case 'finWalk': { // time has stopped; he walks slowly round Kit, his trail hanging in the air
+      const a = F.pts[F.seg], b = F.pts[F.seg + 1];
+      F.segT += dt; const k = clamp(F.segT / b.t, 0, 1), e = ease(k), px = r.x;
+      r.x = a.x + (b.x - a.x) * e; r.y = a.y + (b.y - a.y) * e;
+      r.vx = (r.x - px) / Math.max(dt, 1e-4);
+      if (Math.abs(b.x - a.x) > 1) { r.facing = sign(b.x - a.x); trail(); } else { r.facing = sign(p.x - r.x) || r.facing; r.vx = 0; } // a hold: he looks Kit in the face
+      if (k >= 1) {
+        F.seg++; F.segT = 0;
+        if (F.seg >= F.pts.length - 1) { set(r, 'finTwirl'); r.vx = 0; events.push({ type: 'roninTwirl', x: r.x, y: r.y - 16 }); }
+      }
       break;
     }
-    case 'finRaise': case 'finQte': { // blade up behind Kit. PRESS SHIFT (a press during the raise counts too)
+    case 'finTwirl': { // a twirl behind Kit, trail fanning out, before he loads the swing
+      const n = Math.floor(r.t / 0.1); r.facing = (n % 2 ? -1 : 1) * (sign(p.x - r.x) || 1);
+      if (Math.floor((r.t - dt) / 0.1) !== n) r.ghosts.push({ x: r.x + (n % 2 ? 2 : -2), y: r.y, f: r.facing, fr: { a: 'roll', i: n % 8 }, t: 1.6, k: 1.6 });
+      if (r.t >= K.FIN_TWIRL) {
+        r.facing = sign(p.x - r.x) || -F.kitFace;
+        const bx = clamp(p.x - r.facing * K.FIN_BEHIND, r.ar.x0 + 6, r.ar.x1 - 6); F.raiseFrom = r.x; F.raiseTo = bx;
+        set(r, 'finRaise'); events.push({ type: 'roninRaise', x: r.x, y: r.y - 20 });
+      }
+      break;
+    }
+    case 'finRaise': { // a very slow wind-up, stepping in; the blade glint grows
+      r.x = F.raiseFrom + (F.raiseTo - F.raiseFrom) * ease(clamp(r.t / K.FIN_RAISE, 0, 1));
+      if (r.t >= K.FIN_RAISE) { set(r, 'finQte'); events.push({ type: 'roninQte' }); if (r.shiftAt != null && r.cineT - r.shiftAt <= K.QTE_EARLY) { lock(r, p, events); break; } }
+      break;
+    }
+    case 'finQte': { // the swing comes down, slowly. PRESS SHIFT
       if (fin.shift) { lock(r, p, events); break; }
-      if (r.state === 'finRaise' && r.t >= K.FIN_RAISE) { set(r, 'finQte'); events.push({ type: 'roninQte' }); }
-      else if (r.state === 'finQte' && r.t >= K.QTE_T) { r.fin = null; blink(r, p, events); } // too slow: the cut lands
+      if (r.t >= K.QTE_T) { failCine(r, p, events); }
       break;
     }
     case 'finLock': { // blades meet: the first beat
-      if (fin.click) r.mashClicks.push(0);
-      if (r.t >= K.LOCK_T) { set(r, 'finMash'); r.mashClicks = []; events.push({ type: 'roninMash' }); }
+      if (r.t >= K.LOCK_T) { set(r, 'finMash'); r.mashClicks = []; r.mashN = 0; events.push({ type: 'roninMash' }); }
       break;
     }
-    case 'finMash': { // the blade lock: he presses down, Kit mashes; scripted, can't be lost
-      if (fin.click) { r.mashClicks.push(r.t); r.mashKick = 0.05; events.push({ type: 'roninMashClick', x: (r.x + p.x) / 2, y: p.y - 14 }); }
+    case 'finMash': { // the blade lock: he presses down, Kit mashes left click. Real: fall to 0 and his blade goes through
+      if (fin.click) { r.mash = Math.min(1, r.mash + K.MASH_GAIN); r.mashN++; r.mashClicks.push(r.t); events.push({ type: 'roninMashClick', x: (r.x + p.x) / 2, y: p.y - 14 }); }
       r.mashClicks = r.mashClicks.filter((c) => r.t - c < 0.6);
-      const rate = r.mashClicks.length / Math.min(0.6, Math.max(r.t, 0.25)), short = K.MASH_SHORT * clamp(1 - rate / K.MASH_RATE, 0, 1);
-      r.mashKick = Math.max(0, (r.mashKick || 0) - dt * 0.4);
-      const want = clamp(mashScript(r.t) - short + r.mashKick, K.MASH_FLOOR, 0.97);
-      r.mash += (want - r.mash) * Math.min(1, dt * 9);
-      r.mashRate = rate;
-      // he leans in as he wins
-      const s = sign(r.x - p.x) || 1; r.x = F.lockX + s * Math.round((r.mash - 0.5) * 6);
-      if ((r.sparkT = (r.sparkT || 0) - dt) <= 0) { r.sparkT = 0.12 + 0.1 * r.mash; spark(r, p, events, 'roninGrind'); }
+      r.mashRate = r.mashClicks.length / Math.min(0.6, Math.max(r.t, 0.25));
+      r.pressure = mashPressure(r.t);
+      r.mash -= r.pressure * K.MASH_GAIN * dt;
+      const s = sign(r.x - p.x) || 1; r.x = F.lockX + s * Math.round((r.mash - 0.5) * 6); // he leans in as he wins
+      if ((r.sparkT = (r.sparkT || 0) - dt) <= 0) { r.sparkT = 0.08 + 0.12 * clamp(r.mash, 0, 1); spark(r, p, events, 'roninGrind'); }
+      if (r.mash <= 0) { r.mash = 0; failCine(r, p, events); break; }
       if (r.t >= K.MASH_T) { // Kit's last push: both thrown apart, and time comes back
         set(r, 'parting'); r.vx = s * K.PART_PUSH; r.vy = -120; r.grounded = false;
         p.vx = -s * K.PART_PUSH; p.vy = -160; p.slash = null; p.facing = s;
@@ -460,11 +489,15 @@ function updateFinale(r, p, fin, dt, events) {
     default: break;
   }
 }
+function failCine(r, p, events) { // too slow on Shift, or the mash gave: his blade goes through. The retry starts at the cinematic
+  r.cineFailed = true; r.fin = null; if (p.slash && p.slash.pose) p.slash = null;
+  blink(r, p, events);
+}
 function lock(r, p, events) { // Kit turns into his cut: blade on blade
   const s = sign(r.x - p.x) || -r.fin.kitFace; // Kit -> him
   p.facing = s; p.slash = { t: 0.5, dur: 99, dx: s * 0.8, dy: -0.6, hit: new Set(), flip: false, pose: true }; // held blade, no arc
   r.facing = -s; r.fin.lockX = clamp(p.x + s * 19, r.ar.x0 + 6, r.ar.x1 - 6); r.x = r.fin.lockX; // a blade's length apart, so both read
-  set(r, 'finLock'); r.mash = 0.5; r.mashClicks = [];
+  set(r, 'finLock'); r.mash = K.MASH_START; r.mashClicks = [];
   events.push({ type: 'roninLock', x: (r.x + p.x) / 2, y: p.y - 14 });
   spark(r, p, events, 'roninClash');
 }
@@ -478,7 +511,8 @@ export function slashRonin(r, hitFn, p, events, slowOn) {
   if (!touched) return null;
   r.lastHitBy = slash;
   const s = sign(p.x - r.x) || -r.facing;
-  if (r.matched && finale(r) && FIN_FROM.includes(r.state)) { finFreeze(r, p, events); return 'freeze'; }
+  if (finale(r) && r.state === 'daze') { finFreeze(r, p, events); return 'freeze'; }
+  if (r.state === 'finRetry') return 'miss';
   if (r.state === 'daze') { // the cut that counts: a hit, then he shoves Kit straight off and his time ends
     r.hits++; r.flashT = 0.12; r.barFlash = 0.5;
     set(r, 'shove'); r.facing = s; r.vx = -s * 50;
@@ -508,7 +542,7 @@ export function slashRonin(r, hitFn, p, events, slowOn) {
 // ---------------------------------------------------------------------------------------------------------------
 // Art: Justin's Ronin frames (tools/ronin-from-png.py), flipped by facing; afterimages in aqua; the tell ring; sparks.
 
-const ANIM = { intro: 'idle', hunt: 'dash', vault: 'jump', airDash: 'dash', blink: 'slash', slide: 'roll', counter: 'slash', lungeTell: 'slash', lunge: 'slash', lungeEnd: 'slash', clash: 'slash', block: 'slash', roll: 'roll', kick: 'jump', sandeTell: 'slash', sandeWalk: 'dash', sandeWind: 'slash', sandeStrike: 'slash', sandeRecover: 'slash', daze: 'idle', shove: 'slash', parting: 'idle', leave: 'dash', finWalk: 'dash', finRaise: 'slash', finQte: 'slash', finLock: 'slash', finMash: 'slash' };
+const ANIM = { intro: 'idle', hunt: 'dash', vault: 'jump', airDash: 'dash', blink: 'slash', slide: 'roll', counter: 'slash', lungeTell: 'slash', lunge: 'slash', lungeEnd: 'slash', clash: 'slash', block: 'slash', roll: 'roll', kick: 'jump', sandeTell: 'slash', sandeWalk: 'dash', sandeWind: 'slash', sandeStrike: 'slash', sandeRecover: 'slash', daze: 'idle', shove: 'slash', parting: 'idle', leave: 'dash', finWalk: 'dash', finTwirl: 'roll', finRetry: 'idle', finRaise: 'slash', finQte: 'slash', finLock: 'slash', finMash: 'slash' };
 function frameOf(r) {
   let a = ANIM[r.state] || 'idle';
   if ((r.state === 'hunt' || r.state === 'sandeWalk' || r.state === 'daze') && !r.grounded) a = 'jump';
@@ -520,7 +554,10 @@ function frameOf(r) {
   else if (r.state === 'sandeTell') i = 1; // the draw stance: low, hand on the hilt, held through the whole tell
   else if (r.state === 'lunge' || r.state === 'sandeStrike') i = 2 + Math.min(2, Math.floor(t / 0.05));
   else if (['lungeEnd', 'clash', 'block', 'sandeRecover'].includes(r.state)) i = 5 + Math.min(2, Math.floor(t / 0.1));
-  else if (r.state === 'finRaise' || r.state === 'finQte') i = 1; // blade drawn back behind Kit
+  else if (r.state === 'finRaise') i = Math.min(1, Math.floor(r.t / (K.FIN_RAISE * 0.6))); // the slow wind-up
+  else if (r.state === 'finQte') i = 1 + Math.min(2, Math.floor(r.t / (K.QTE_T * 0.55))); // the swing coming down, slowly
+  else if (r.state === 'finTwirl') i = Math.floor(r.t / 0.1) % n;
+  else if (a === 'dash' && r.state === 'finWalk') i = 5 + Math.floor(r.anim * 6) % 3; // a slow walk
   else if (r.state === 'finLock' || r.state === 'finMash' || r.state === 'shove') i = 3; // blade out, pressing
   else if (r.state === 'roll') i = Math.min(n - 1, Math.floor(t / (K.ROLL_T / n)));
   else if (a === 'dash') i = Math.abs(r.vx) > K.RUN * 0.9 ? 3 + Math.floor(r.anim * 14) % 2 : 5 + Math.floor(r.anim * 12) % 3;
@@ -584,10 +621,11 @@ export function drawRonin(r, D, cam, t) {
 
 export function roninLights(r) {
   if (!r || r.gone) return [];
-  const out = [{ x: r.x, y: r.y - 21, radius: 34, r: 0.35, g: 0.7, b: 0.95, haze: 0.3, shadow: false, flash: true }];
+  const fz = FIN.includes(r.state); // the frozen finale: no haze (in black and white it read as a white blob over both)
+  const out = [{ x: r.x, y: r.y - 21, radius: fz ? 22 : 34, r: 0.35, g: 0.7, b: 0.95, haze: fz ? 0 : 0.3, shadow: false, flash: true }];
   if (r.state === 'sandeTell' || roninSandeOn(r)) out.push({ x: r.x, y: r.y - 22, radius: 80, r: 0.4, g: 2.4, b: 2.8, haze: 1.0, shadow: false, flash: true });
-  else if (FIN.includes(r.state)) out.push({ x: r.x, y: r.y - 30, radius: 44, r: 0.25, g: 0.9, b: 1.1, haze: 0.5, shadow: false, flash: true }); // the frozen finale: dimmer, so both figures read
-  if (r.state === 'lungeTell' || r.state === 'sandeWind' || r.state === 'finRaise' || r.state === 'finQte') out.push({ x: r.x + r.facing * 10, y: r.y - 16, radius: 26, r: 1.6, g: 2.2, b: 2.6, haze: 0.6, shadow: false, flash: true });
+  if (r.state === 'lungeTell' || r.state === 'sandeWind') out.push({ x: r.x + r.facing * 10, y: r.y - 16, radius: 26, r: 1.6, g: 2.2, b: 2.6, haze: 0.6, shadow: false, flash: true });
+  if (r.state === 'finRaise' || r.state === 'finQte') out.push({ x: r.x + r.facing * 6, y: r.y - 26, radius: 14, r: 1.6, g: 2.2, b: 2.6, haze: 0.15, shadow: false, flash: true }); // the raised blade's glint
   if (r.state === 'lunge' || r.state === 'sandeStrike') out.push({ x: r.x + r.facing * 16, y: r.y - 16, radius: 60, r: 1.4, g: 2.4, b: 2.8, haze: 0.9, shadow: false, flash: true });
   if (r.state === 'finLock' || r.state === 'finMash') { const s = r.sparks[r.sparks.length - 1]; if (s) out.push({ x: s.x, y: s.y, radius: 34, r: 1.1, g: 1.0, b: 0.75, haze: 0.5, shadow: false, flash: true }); }
   return out;

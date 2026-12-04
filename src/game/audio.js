@@ -50,7 +50,8 @@ export function createAudio() {
   let sfx = null, slowSend = null, trackState = 'none';
   let musicOn = true, musicOut = null, musicDry = null, duck = null, padBus = null, arpBus = null, bassBus = null, drumBus = null;
   let snareBus = null, verbSend = null, delayIn = null, delay = null, crunch = null, mStep = 0, nextStep = 0;
-  const MUSIC_VOL = 0.4, TRACK_VOL = 0.55; // measured: a mastered track at 1.1 gave output RMS 0.17 vs 0.06 for the synth loop and drowned the sfx
+  const RAIN_VOL = 0.7; // scales every room's rain bed and the ambient drops
+  const MUSIC_VOL = 0.68, TRACK_VOL = 0.55; // Dec 4 (Justin: 'make the music louder and the rain a little quieter'): 0.4 -> 0.68 is +4.6 dB, RAIN_VOL 0.7 is -3.1 dB on the rain (tools/mix-check.mjs). Earlier, measured: a mastered track at 1.1 gave output RMS 0.17 vs 0.06 for the synth loop and drowned the sfx
 
   // Per-viewer preference only: mute and volume survive a reload when storage works.
   try {
@@ -311,7 +312,7 @@ export function createAudio() {
     nextDrop = t + 0.2; nextCrackle = t + 1; nextBeat = t + 0.1; nextStep = t + 0.25; mStep = 0;
     applyTape(true);
     applyRoom(true);
-    rainBus.gain.setTargetAtTime(room.rain, t, 1.2); // fade the rain in
+    rainBus.gain.setTargetAtTime(room.rain * RAIN_VOL, t, 1.2); // fade the rain in
     if (chase) setChase(true, true);
     timer = setInterval(tick, 60);
 
@@ -333,10 +334,10 @@ export function createAudio() {
     // close drops: a Poisson process, panned around the listener
     while (nextDrop < ahead) {
       if (room.roofThuds) {
-        drop(nextDrop, rnd(0.04, 0.12), rnd(0.25, 0.45) * tk(), rnd(-0.5, 0.5));
+        drop(nextDrop, rnd(0.04, 0.12) * RAIN_VOL, rnd(0.25, 0.45) * tk(), rnd(-0.5, 0.5));
       } else {
         const close = Math.random() < 0.15; // now and then one lands right next to Kit
-        drop(nextDrop, close ? rnd(0.09, 0.16) : rnd(0.015, 0.06), rnd(0.75, 1.3) * tk(), rnd(-0.9, 0.9));
+        drop(nextDrop, (close ? rnd(0.09, 0.16) : rnd(0.015, 0.06)) * RAIN_VOL, rnd(0.75, 1.3) * tk(), rnd(-0.9, 0.9));
       }
       nextDrop += -Math.log(1 - Math.random()) / Math.max(0.5, room.drops * tk());
     }
@@ -377,7 +378,7 @@ export function createAudio() {
     if (!ctx) return;
     const t = ctx.currentTime, tc = instant ? 0.01 : 0.5;
     muffle.frequency.setTargetAtTime(room.muffle, t, tc);
-    if (!instant) rainBus.gain.setTargetAtTime(room.rain, t, tc);
+    if (!instant) rainBus.gain.setTargetAtTime(room.rain * RAIN_VOL, t, tc);
     humOsc.frequency.setTargetAtTime(room.hz, t, tc);
     humOsc2.frequency.setTargetAtTime(room.hz * 2, t, tc);
     humGain.gain.setTargetAtTime(currentHum() * 0.035, t, tc);
@@ -533,6 +534,10 @@ export function createAudio() {
   // over about 1.5 s. The main theme keeps its place while a fight track plays; a fight track starts from its top.
   // Missing files: the procedural loop keeps playing.
   const TRACKS = { main: 'music/main.mp3', boss: 'music/boss.mp3', ronin: 'music/ronin.mp3' };
+  // The fight tracks are mastered quieter than the theme (EBU R128: main -4.7, ronin -6.8, boss -7.8 LUFS), so each gets
+  // the difference back and the fights are as loud as the rest (Justin, Dec 4: "make the music louder ... also the
+  // collector and ???"). e2e-music measures the three within 1.5 dB of each other.
+  const TRACK_GAIN = { main: 1, ronin: 1.64, boss: 1.26 }; // set from the in-game measure (LUFS alone left ronin 2.2 dB under)
   const tr = {}; // name -> { state: none|loading|ready|missing, buf, src, g }
   let scene = 'main';
   const FADE = 0.45; // setTargetAtTime constant: ~95% of the way in 1.35 s
@@ -545,7 +550,7 @@ export function createAudio() {
       .then((buf) => {
         t.buf = buf; t.state = 'ready';
         if (name === 'main') { for (const n of Object.keys(TRACKS)) if (n !== 'main') fetchTrack(n); } // prefetch the fight tracks
-        if (scene === name) playTrack(name);
+        if (scene === name || (name === 'main' && tr[scene] && tr[scene].state === 'missing')) playTrack(name); // a fight with no track of its own keeps the theme
       })
       .catch(() => { t.state = 'missing'; if (name === 'main' && trackState !== 'playing') trackState = 'missing'; if (name !== 'main' && scene === name) playTrack('main'); }); // no fight track: the theme carries on
   }
@@ -559,7 +564,7 @@ export function createAudio() {
       t.src.playbackRate.value = Math.pow(kTarget, 0.7);
       t.src.connect(t.g); t.src.start();
     }
-    t.g.gain.cancelScheduledValues(now0); t.g.gain.setTargetAtTime(TRACK_VOL, now0, FADE);
+    t.g.gain.cancelScheduledValues(now0); t.g.gain.setTargetAtTime(TRACK_VOL * (TRACK_GAIN[name] || 1), now0, FADE);
     trackState = 'playing';
   }
   function fadeTrack(name) {

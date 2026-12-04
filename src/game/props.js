@@ -2,7 +2,10 @@
 //   door    { tx, ty, th, face }        a metal shop shutter, tile-aligned, th tiles tall. SOLID in room.tiles while
 //                                       closed. A slash flings it open along the slash; the flying panel kills enemies
 //                                       within 40 px on the far side (propKill); noise r 140.
-//   breaker { x, y, links: [ids] }      a grey box on a wall (centre x, y), red lever light. Slash it: every linked
+//   breaker { x, y, links: [ids] }      a big wall lever (box centre x, y; Justin Dec 4: "make it like a huge lever thats
+//                                       super obvious"): a 14x18 box, a 14 px handle with a pulsing red knob and glow, and
+//                                       a live wire with light running along it to every fence tile / turret it controls.
+//                                       Thrown: the handle drops, the glow and the wire go dead. Slash it: every linked
 //                                       cable / zap goes dead and every linked turret (enemy def id) is disabled.
 //   cable   { id, x0, y0, x1, y1 }      a live cable sagging between two anchors. Touching it kills anyone. A slash
 //                                       cuts it: both ends swing down; a live end that lands in a puddle makes that
@@ -15,6 +18,10 @@
 //                                       alerted men use it to change storeys (corridors.js). Drawn behind everyone.
 //   steam   { x, y, w, h, on, off, phase? }  food-stall steam, rect top-left x, y. On for `on` s, off for `off` s
 //                                       (phase = start offset, s). Blocks sight and aim lines while on.
+//   glyph   { x, y, key: 'S'|'SHIFT' }  a small pulsing keycap (centre x, bottom y), no words: teaches a move by the
+//                                       spot it's needed. Drawn until Kit first uses that move (game.used.roll for S,
+//                                       game.used.slow for SHIFT, via setPropsUsed), then fades out over 0.3 s and
+//                                       stays gone for the run (a zone restart doesn't bring it back).
 // Everything runs on WORLD dt (updateProps), so time slow slows it. Deterministic: no Math.random.
 // createProps installs room.propLos (steam) and room.propHazard (live zaps / puddles) for enemies.js.
 import { TILE, sign, clamp, hash2 } from '../engine/core.js';
@@ -23,6 +30,13 @@ import { solidAtPx, tileAt, SOLID, ONEWAY, EMPTY } from './world.js';
 const W = 480, H = 270;
 const DOOR_KILL = 40, DOOR_HOLD = 4, DOOR_NOISE = 140, SIGN_NOISE = 160, PUDDLE_LIVE = 1.0, GRAV = 700;
 const SIGN_COLORS = [[255, 70, 190], [255, 170, 60], [255, 64, 80], [190, 110, 255]]; // never teal (rec 24)
+
+// Which moves Kit has used this run (main's game.used, the same object for the whole run): glyphs read it.
+let USED = {};
+export function setPropsUsed(used) { USED = used || {}; }
+const GLYPH_MOVE = { S: 'roll', SHIFT: 'slow' };
+const glyphUsed = (p) => (USED[GLYPH_MOVE[p.key] || p.key] || 0) > 0;
+const GLYPH_FADE = 0.3;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Lifecycle
@@ -53,6 +67,7 @@ function build(d, i) {
     case 'breaker': Object.assign(p, { on: true, flick: 0 }); break;
     case 'cable': Object.assign(p, { live: true, cutAt: null, strands: [] }); break;
     case 'zap': Object.assign(p, { live: true }); break;
+    case 'glyph': p.key = d.key === 'SHIFT' ? 'SHIFT' : 'S'; p.a = glyphUsed(p) ? 0 : 1; break; // already used: never shows
     case 'corridor': Object.assign(p, { flash: 0 }); break;
     case 'puddle': Object.assign(p, { liveT: 0 }); break;
     case 'sign': Object.assign(p, { hanging: true, dy: 0, vy: 0, rest: false, brokenT: 0, col: colorOf(d) }); break;
@@ -141,6 +156,7 @@ export function updateProps(state, ctx, dt, events) {
   if (state.cut.size) for (const e of enemies) if (e.kind === 'turret' && e.id != null && state.cut.has(e.id)) e.disabled = true;
   for (const p of state.list) {
     switch (p.kind) {
+      case 'glyph': if (p.a > 0 && glyphUsed(p)) p.a = Math.max(0, p.a - dt / GLYPH_FADE); break;
       case 'door': {
         if (!p.open) { // alarm men shut behind a door pound on it (shutter shakes, thuds); after DOOR_HOLD s it bursts open
           const dx0 = p.tx * TILE + TILE / 2, top = p.ty * TILE, bot = (p.ty + p.th) * TILE;
@@ -180,7 +196,11 @@ export function updateProps(state, ctx, dt, events) {
         }
         break;
       }
-      case 'breaker': if (p.flick > 0) p.flick -= dt; break;
+      case 'breaker': { // remember where the linked turrets hang, so the wire can run to them
+        if (p.flick > 0) p.flick -= dt;
+        p.turrets = enemies.filter((e) => e.kind === 'turret' && e.id != null && (p.links || []).includes(e.id)).map((e) => ({ x: e.x0, y: e.y0 }));
+        break;
+      }
       case 'corridor': if (p.flash > 0) p.flash -= dt; break;
       case 'cable': {
         if (p.cutAt) for (const s of p.strands) stepStrand(s, room, dt, state, p, events);
@@ -269,7 +289,8 @@ export function slashProps(state, hitFn, dx, dy, events) {
         any = true; break;
       }
       case 'breaker': {
-        if (!p.on || !hitFn(p.x, p.y, 5)) break;
+        if (!p.on) break;
+        { const tp = leverTip(p); if (!(hitFn(p.x, p.y, 10) || hitFn(tp.x, tp.y, 5) || hitFn((p.x + tp.x) / 2, (p.y + 2 + tp.y) / 2, 4))) break; } // the whole big lever is the target
         p.on = false; p.flick = 0.3;
         for (const id of p.links || []) state.cut.add(id);
         for (const q of state.list) if ((q.kind === 'cable' || q.kind === 'zap') && q.id != null && state.cut.has(q.id)) q.live = false;
@@ -330,11 +351,31 @@ export function drawProps(state, D, cam, t) {
   for (const p of state.list) if (p.kind === 'zap') drawZap(p, P, t);
   for (const p of state.list) {
     if (p.kind === 'door') drawDoor(p, P, t);
-    else if (p.kind === 'breaker') drawBreaker(p, P, t);
+    else if (p.kind === 'breaker') { drawLeverWire(state, p, P, t); drawBreaker(p, P, t); }
     else if (p.kind === 'cable') drawCable(p, P, t);
     else if (p.kind === 'sign') drawSign(p, P, t);
   }
   for (const p of state.list) if (p.kind === 'steam') drawSteam(p, P, t);
+  for (const p of state.list) if (p.kind === 'glyph' && p.a > 0) drawGlyph(p, P, t);
+}
+
+// Key glyph: a little keycap with the key's letters in a 3x5 pixel font, bobbing and pulsing so the eye finds it.
+const FONT3 = { S: ['111', '100', '111', '001', '111'], H: ['101', '101', '111', '101', '101'], I: ['111', '010', '010', '010', '111'],
+  F: ['111', '100', '110', '100', '100'], T: ['111', '010', '010', '010', '010'] };
+function drawGlyph(p, P, t) {
+  const label = p.key, w = Math.max(11, label.length * 4 + 3), h = 11, x0 = Math.round(p.x - w / 2), tx = x0 + Math.floor((w - label.length * 4 + 1) / 2);
+  const pulse = 0.5 + 0.5 * Math.sin(t * 6 + p.idx), y0 = Math.round(p.y - h - 2 - Math.round(pulse * 1.5));
+  const a = Math.round(255 * clamp(p.a, 0, 1)), em = Math.round(110 + 120 * pulse);
+  const hi = [Math.round(170 + 70 * pulse), Math.round(235 + 20 * pulse), 255], lo = [70, 110, 130], fill = [16, 20, 30], ink = [230, 250, 255];
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const edgeT = j === 0 || i === 0, edgeB = j === h - 1 || i === w - 1;
+    if ((i === 0 || i === w - 1) && (j === 0 || j === h - 1)) continue; // rounded corners
+    P(x0 + i, y0 + j, edgeT ? hi : edgeB ? lo : fill, edgeT ? em : 0, a, true);
+  }
+  for (let c = 0; c < label.length; c++) {
+    const rows = FONT3[label[c]] || FONT3.S;
+    for (let j = 0; j < 5; j++) for (let i = 0; i < 3; i++) if (rows[j][i] === '1') P(tx + c * 4 + i, y0 + 3 + j, ink, em, a, true);
+  }
 }
 
 // Corridors sit in the back wall, so main draws them before the people (drawCorridors), not with the other props.
@@ -384,27 +425,85 @@ function drawDoor(p, P, t) {
   for (let x = -1; x <= TILE; x++) P(x0 + x, y0 - 1, C.ink);
 }
 
+// The lever's handle: pivot low in the box, up and to the left while the power is on, down and right once thrown.
+const LEVER_LEN = 20; // the handle sticks well out of the box, knob and all: it reads as a lever, not a box
+function leverTip(p) {
+  const a = p.on ? -Math.PI / 2 - 0.3 : Math.PI / 2 - 0.55;
+  return { x: p.x + Math.cos(a) * LEVER_LEN, y: p.y + 2 + Math.sin(a) * LEVER_LEN, a };
+}
 function drawBreaker(p, P, t) {
-  const x0 = Math.round(p.x) - 4, y0 = Math.round(p.y) - 5;
-  for (let j = -1; j <= 10; j++) for (let i = -1; i <= 8; i++) {
-    const edge = i < 0 || i > 7 || j < 0 || j > 9;
-    P(x0 + i, y0 + j, edge ? C.ink : j === 0 ? C.boxL : i === 7 || j === 9 ? C.boxS : C.box);
+  const x0 = Math.round(p.x) - 7, y0 = Math.round(p.y) - 9, up = p.on, pulse = 0.5 + 0.5 * Math.sin(t * 6);
+  // a black backing board on the wall, so the lever reads on any background (a lit brick wall washed the first one out)
+  for (let j = -26; j <= 25; j++) for (let i = -9; i <= 22; i++) {
+    const edge = i === -9 || i === 22 || j === -26 || j === 25;
+    P(x0 + i, y0 + j, edge ? [40, 38, 48] : [10, 9, 14]);
   }
-  // hazard stripe and the lever
-  for (let i = 0; i < 8; i++) P(x0 + i, y0 + 8, i % 2 ? [200, 170, 40] : C.ink);
-  const up = p.on;
-  P(x0 + 5, y0 + 4, C.boxS); for (let k = 1; k <= 3; k++) P(x0 + 5, y0 + 4 + (up ? -k : k), C.lever);
-  P(x0 + 5, y0 + 4 + (up ? -3 : 3), up ? C.red : C.boxL, up ? 120 : 0);
-  // the red light
+  // glow halo around the box while live (bright, pulsing, keeps its colour in slow time)
+  if (up) {
+    const gc = [255, Math.round(120 + 100 * pulse), Math.round(50 + 60 * pulse)]; // a 2 px frame of light, pulsing orange to yellow
+    for (let w = 2; w <= 3; w++) {
+      for (let i = -w; i <= 13 + w; i++) { P(x0 + i, y0 - w, gc, 255, 255, true); P(x0 + i, y0 + 17 + w, gc, 255, 255, true); }
+      for (let j = -w; j <= 17 + w; j++) { P(x0 - w, y0 + j, gc, 255, 255, true); P(x0 + 13 + w, y0 + j, gc, 255, 255, true); }
+    }
+  }
+  // the panel: hazard yellow with black diagonal stripes (lit from inside while live), a dark face plate behind the slot
+  for (let j = -1; j <= 18; j++) for (let i = -1; i <= 14; i++) {
+    const edge = i < 0 || i > 13 || j < 0 || j > 17, plate = i >= 4 && i <= 10 && j >= 2 && j <= 13;
+    const stripe = ((i + j) >> 1) % 2 === 0;
+    const yel = up ? [255, 205, 50] : [120, 100, 40];
+    const org = up ? [230, 90, 20] : [70, 40, 20];
+    P(x0 + i, y0 + j, edge ? C.ink : plate ? [24, 22, 28] : stripe ? yel : org, edge || plate ? 0 : up ? (stripe ? 200 : 150) : 0);
+  }
+  for (let j = 3; j <= 12; j++) P(x0 + 7, y0 + j, [8, 6, 10]);
+  // the handle: a thick 2 px shaft and a 4x4 knob
+  const tip = leverTip(p), px = p.x, py = p.y + 2;
+  for (let k = 0; k <= LEVER_LEN; k++) {
+    const x = px + (tip.x - px) * k / LEVER_LEN, y = py + (tip.y - py) * k / LEVER_LEN;
+    P(x, y, up ? [235, 235, 245] : [90, 90, 98], up ? 140 : 0); P(x + 1, y, up ? [170, 170, 185] : [60, 60, 66], up ? 90 : 0);
+  }
+  const kc = up ? [255, Math.round(20 + 40 * pulse), Math.round(25 + 20 * pulse)] : [60, 40, 44];
+  for (let j = -3; j <= 2; j++) for (let i = -3; i <= 2; i++) if (Math.abs(i + 0.5) + Math.abs(j + 0.5) < 4.5) P(tip.x + i, tip.y + j, kc, up ? Math.round(40 + 40 * pulse) : 0, 255, up); // modest glow: it stays red
+  P(px, py, C.ink); P(px + 1, py, C.boxL);
+  // status light: red blink while live, dead after
   const blink = up && Math.floor(t * 2.5) % 2 === 0;
-  P(x0 + 2, y0 + 2, up ? (blink ? [255, 150, 150] : C.red) : C.dead, up ? 255 : 0);
-  P(x0 + 2, y0 + 3, up ? C.red : C.dead, up ? 160 : 0);
-  // conduit up to the ceiling
-  for (let y = y0 - 8; y < y0 - 1; y++) P(x0 + 3, y, C.boxS);
-  if (p.flick > 0) for (let k = 0; k < 4; k++) P(x0 + 4 + ((k * 5) % 7) - 3, y0 - 1 - k, C.sparkHot, 255);
-  if (up) { // a bobbing chevron so the switch is findable from across the screen (fresh player needed a zoom to find it)
-    const by = y0 - 16 + Math.round(Math.sin(t * 5) * 2);
-    for (let r = 0; r < 3; r++) for (const dx of [-(2 - r), 2 - r]) P(x0 + 3 + dx, by + r, [255, 90, 90], 200, 255, true);
+  for (const [i, j] of [[10, 3], [11, 3], [10, 4], [11, 4]]) P(x0 + i, y0 + j, up ? (blink ? [255, 170, 170] : C.red) : C.dead, up ? 255 : 0, 255, up);
+  if (p.flick > 0) for (let k = 0; k < 8; k++) P(x0 + 7 + ((k * 5) % 11) - 5, y0 - 2 - (k % 4) * 2, C.sparkHot, 255);
+  if (up) { // a big bobbing chevron so the switch is findable from across the screen
+    const by = Math.round(Math.min(y0, tip.y - 3)) - 12 + Math.round(Math.sin(t * 5) * 2);
+    for (let r = 0; r < 5; r++) for (let w = 0; w < 2; w++) for (const dx of [-(4 - r) - w, 4 - r + w]) P(x0 + 7 + dx, by + r, [255, 90, 90], 220, 255, true);
+  }
+}
+// The wire from the lever to what it powers: out along the lever's height, then up or down to the target. Live: amber
+// with bright pulses running from the lever to the hazard. Thrown: dark and still.
+function leverTargets(state, p) {
+  const out = [];
+  for (const id of p.links || []) {
+    const tiles = (state.room.hazards || []).filter((z) => z.fence === id);
+    if (tiles.length) { // the fence tile nearest the lever's height
+      let best = tiles[0];
+      for (const z of tiles) if (Math.abs(z.y + z.h / 2 - p.y) + Math.abs(z.x - p.x) * 0.01 < Math.abs(best.y + best.h / 2 - p.y) + Math.abs(best.x - p.x) * 0.01) best = z;
+      out.push({ x: best.x + (p.x < best.x ? 0 : best.w), y: best.y + best.h / 2 });
+    }
+  }
+  for (const q of p.turrets || []) out.push(q);
+  return out;
+}
+function drawLeverWire(state, p, P, t) {
+  const live = p.on;
+  for (const q of leverTargets(state, p)) {
+    const sx = p.x + (q.x > p.x ? 8 : -8), sy = Math.round(p.y);
+    const pts = [];
+    const hx = Math.round(q.x), n1 = Math.abs(hx - sx), n2 = Math.abs(Math.round(q.y) - sy);
+    for (let i = 0; i <= n1; i++) pts.push([sx + Math.sign(hx - sx) * i, sy]);
+    for (let j = 1; j <= n2; j++) pts.push([hx, sy + Math.sign(q.y - sy) * j]);
+    pts.forEach(([x, y], k) => {
+      if (!live) { P(x, y, [38, 36, 42]); return; }
+      const run = ((k - t * 90) % 14 + 14) % 14; // light running toward the hazard
+      const hot = run < 3;
+      P(x, y, hot ? [255, 240, 170] : [200, 130, 40], hot ? 255 : 120, 255, true);
+      P(x, y + 1, [60, 40, 20]);
+    });
+    if (live) for (const [i, j] of [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]]) P(q.x + i, q.y + j, [255, 230, 150], 255, 255, true); // the hot end
   }
 }
 
@@ -514,7 +613,7 @@ export function propLights(state, cam) {
       if (lit && near(x, y)) { const c = p.col; out.push({ x, y, radius: Math.max(p.w, p.h) + 34, r: c[0] / 140, g: c[1] / 140, b: c[2] / 140, haze: 0.8, shadow: false }); }
     } else if (p.kind === 'breaker' && p.on && near(p.x, p.y)) {
       const pulse = 0.7 + 0.3 * Math.sin(state.t * 5);
-      out.push({ x: p.x - 2, y: p.y - 3, radius: 26, r: 1.8 * pulse, g: 0.15, b: 0.2, haze: 0.6, shadow: false, flash: true });
+      out.push({ x: p.x, y: p.y + 2, radius: 12, r: 1.2 * pulse, g: 0.25 * pulse, b: 0.1, haze: 0, shadow: false, flash: true }); // only a touch of spill: the lever is lit from inside, so it outshines the wall instead of lighting it up
     } else if (p.kind === 'puddle' && p.liveT > 0 && near((p.x0 + p.x1) / 2, p.y)) {
       out.push({ x: (p.x0 + p.x1) / 2, y: p.y - 4, radius: (p.x1 - p.x0) / 2 + 30, r: 0.6, g: 1.4, b: 2.4, haze: 1.0, shadow: false, flash: true });
     } else if (p.kind === 'zap' && p.live && near((p.x0 + p.x1) / 2, p.y)) {

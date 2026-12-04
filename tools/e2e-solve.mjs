@@ -428,6 +428,7 @@ if (false) { // 3-7: falling into the electric pit below the walkway ends the tr
 // everything (the wall laser holds the gate too), wall-hop up the light well out of the finale.
 // Rolls through live arcs: [zone, start x, floor y, roll at x (null = walk in, the control), x to reach past the arcs]
 for (const [zone, x0, y0, rollAt, past, what] of [
+  ['1-1', 28, 328, 48, 112, 'out of the start shop under its arced shutter (the roll beat)'], ['1-1', 28, 328, 36, 112, 'a tile early out of the start shop'], ['1-1', 28, 328, null, 112, 'the start shop\'s arced shutter'],
   ['1-1', 670, 328, 714, 760, 'at the last moment before the gate\'s live arcs'], ['1-1', 670, 328, 684, 760, 'four tiles early (human slack)'], ['1-1', 670, 328, null, 760, 'the gate\'s live arcs'],
   ['1-3', 330, 352, 378, 424, 'at the last moment before cage 1\'s arcs'], ['1-3', 330, 352, 356, 424, 'three tiles early into cage 1\'s arcs'], ['1-3', 330, 352, null, 424, 'transformer cage 1\'s arcs'],
 ]) {
@@ -445,6 +446,31 @@ for (const [zone, x0, y0, rollAt, past, what] of [
   }, [x0, y0, rollAt, past]);
   if (rollAt !== null) check(`${zone}: holding D and rolling (S) ${what} carries Kit through alive`, r.alive && r.deaths === 0 && r.x >= past, r);
   else check(`${zone} control: walking into ${what} without a roll kills Kit`, !r.alive || r.deaths > 0, r);
+  await page.close();
+}
+// 1-1 Sandevistan beat: Kit comes off the box truck's east end between the noodle bar pair (one group: they notice
+// together and wind up together). In slow time (Shift held) Kit cuts both; the control, without it, doesn't survive.
+for (const slow of [true, false]) {
+  const { page, ev } = await open('1-1');
+  const r = await ev((slow) => {
+    const g = __game, p = g.player, pair = g.enemies.filter((q) => q.zone === '1-1' && q.y === 328 && q.x > 580 && q.x < 700);
+    for (const q of g.enemies) if (!pair.includes(q)) { q.dead = true; q.x = -999; }
+    p.x = 540; p.y = 296; __step(2); p.graceT = 0; p.idleGrace = 0; __key('KeyD', true); let f = 0, landed = -1, slowSeen = false;
+    for (; f < 600 && !p.caught && !pair.every((q) => q.dead); f++) {
+      if (landed < 0 && p.grounded && p.y > 320) { landed = f; __key('KeyD', false); if (slow) __key('ShiftLeft', true); }
+      if (landed >= 0) {
+        const live = pair.filter((q) => !q.dead).sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x))[0];
+        const d = live.x - p.x; __key('KeyA', d < -18); __key('KeyD', d > 18);
+        if (Math.abs(d) < 30 && !p.slash && p.slashCD <= 0) __click(live.x, live.y - 12);
+      }
+      if (g.slow.on) slowSeen = true;
+      __step(1);
+    }
+    for (const k of ['KeyA', 'KeyD', 'ShiftLeft']) __key(k, false);
+    return { n: pair.length, groups: pair.map((q) => q.group || (q.def && q.def.group) || null), landedAt: landed, frames: f, slowSeen, dead: pair.filter((q) => q.dead).length, alive: !p.caught, deaths: g.floor.deaths };
+  }, slow);
+  if (slow) check('1-1: off the truck into the pincer, slow time (Shift) cuts both men and Kit lives', r.n === 2 && r.slowSeen && r.dead === 2 && r.alive && r.deaths === 0, r);
+  else check('1-1 control: the same drop without slow time, the pair\'s joint swing kills Kit', !r.alive || r.deaths > 0, r);
   await page.close();
 }
 for (const [zone, kx, ky] of [['1-2', 662, 272], ['1-3', 884, 352]]) { // the wall lasers are fair: a plain jump-slash from the floor below cuts them

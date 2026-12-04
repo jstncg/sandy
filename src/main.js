@@ -4,7 +4,8 @@ import { createRenderer, MAX_LIGHTS } from './engine/renderer.js';
 import { createLayer, drawText, textWidth, hex } from './engine/painter.js';
 import { ROOMS } from './game/rooms/index.js';
 import { createPlayer, updatePlayer, drawPlayer, refillDash, slashHit, slashActive } from './game/player.js';
-import { createEnemy, resetEnemy, updateEnemy, drawEnemy, enemyLights, killEnemy, updateBullets, alertNearby, aggroAll, setEnemyGlow, hearNoise, deflectBullets, enemyHitBy, populate, populateItems, drawBullets, drawItem, floorRuns, slashEnemies } from './game/enemies.js';
+import { createEnemy, resetEnemy, updateEnemy, drawEnemy, enemyLights, killEnemy, updateBullets, alertNearby, aggroAll, setEnemyGlow, hearNoise, deflectBullets, enemyHitBy, populate, populateItems, drawBullets, drawItem, floorRuns, slashEnemies, steerEnemies, coordinate, spotBodies, hearShot } from './game/enemies.js';
+import { buildNav } from './game/nav.js';
 import { lightLevel, overlapsSolid, lineOfSight, solidAtPx } from './game/world.js';
 import { createAudio } from './game/audio.js';
 import { createBlood, dropAttempt as bloodDrop, keepAttempt as bloodKeep, enterRoom as bloodRoom, ghost as bloodGhost, spray as bloodSpray, splat as bloodSplat, updateBlood, drawBlood } from './game/blood.js';
@@ -12,7 +13,7 @@ import { T } from './game/tuning.js';
 import { updateDoors } from './game/blockout.js';
 import { getFloor, zoneIndex, FLOORS, TEAL, counted, aliveCount, closeGate, openGate, gateRect, gateCells, inRect, clampCam, fmtTime, slashBlockedBy } from './game/zones.js';
 import { updateCorridors } from './game/corridors.js';
-import { createProps, resetProps, updateProps, slashProps, losBlocked, drawProps, drawCorridors, propLights } from './game/props.js';
+import { createProps, resetProps, updateProps, slashProps, losBlocked, drawProps, drawCorridors, propLights, setPropsUsed } from './game/props.js';
 import { createBoss, resetBossPhase, updateBoss, slashBoss, drawBoss, bossLights, drawBossBar } from './game/boss.js';
 import { createRonin, updateRonin, slashRonin, drawRonin, roninLights, drawRoninBar, drawRoninLine, roninSandeOn, roninRealTime, roninFrozen, RONIN } from './game/ronin.js';
 
@@ -48,9 +49,10 @@ const game = {
   floor: null, zone: null, roomId: null, props: null, boss: null, rewindT: 0, staggerT: 0, clearPop: 0, results: null,
   settings: loadSettings(),
 };
+setPropsUsed(game.used); // key glyphs (props.js) disappear once Kit has used their move
 window.__game = game;
 window.__audio = () => audio; // test hook: the music scene and track states (e2e-music)
-if (params.has('test')) { window.__menuItems = () => menuItems(); window.__startReplay = (segs) => startReplay(segs); window.__resetZone = (m) => resetZone(m); window.__goOn = (n) => goOnFrom(n); window.__killKit = (ev) => killKit(ev || { type: 'caught', by: 'laser' }); } // test hooks
+if (params.has('test')) { window.__menuItems = () => menuItems(); window.__startReplay = (segs) => startReplay(segs); window.__resetZone = (m) => resetZone(m); window.__goOn = (n) => goOnFrom(n); window.__killKit = (ev) => killKit(ev || { type: 'caught', by: 'laser' }); window.__enterZone = (i) => enterZone(i, true); } // test hooks
 function loadSettings() {
   const s = { shake: true, hitpause: true, master: 0.8, music: 1, sfx: 1 };
   try { Object.assign(s, JSON.parse(localStorage.getItem('small-change-settings') || '{}')); } catch (e) { /* storage off */ }
@@ -69,7 +71,11 @@ const SLOW = { K: 0.2, DRAIN: 3.5, REFILL: 7, DELAY: 0.6, MIN: 0.12, KILL: 0.2, 
 const FLOOR_MODE = !params.has('room'); // ?room=<id> keeps the old free roam (no zones)
 const REWIND = 0.25; // shortest death -> control (rec 27); a longer try rewinds its tape for up to REWIND_MAX
 const REWIND_MAX = 0.7, DEAD_MIN = 0.35; // a click this soon after dying is the fight's click, not a restart
-const HITSTOP_KILL = 0.05; // rec 25
+// Hit pause is always on, no setting (Justin, Dec 4: "that should not be an option it should be automatic"): a kill,
+// parry or boss hit freezes the world for a beat, the kill that clears a section a little longer. In the Sandevistan the
+// freeze is halved, so slow time plus a freeze never reads as sluggish.
+const HITSTOP_KILL = 0.06, HITSTOP_PARRY = 0.06, HITSTOP_BOSS = 0.08, HITSTOP_CLEAR = 0.14; // rec 25
+const hitPause = (s) => { game.hitstop = Math.max(game.hitstop, game.slow && game.slow.on ? s * 0.5 : s); };
 const FAIR_KINDS = new Set(['gunman', 'shotgunner', 'turret']); // their bullets vanish when they die (rec 6)
 // While staggered by a parry Kit gets no input.
 // Ready gate (Justin, Dec 3): every scene and stage starts with Kit planted for a beat, and a key held across the start
@@ -275,7 +281,6 @@ function menuItems() {
     { id: 'music', s: 'MUSIC          ' + bar(S.music), slider: true },
     { id: 'sfx', s: 'SOUND EFFECTS  ' + bar(S.sfx), slider: true },
     { id: 'shake', s: 'SCREEN SHAKE   ' + onoff(S.shake) },
-    { id: 'hitpause', s: 'HIT-PAUSE      ' + onoff(S.hitpause) },
     { id: 'fullscreen', s: 'FULLSCREEN     ' + onoff(!!document.fullscreenElement) },
     { id: 'back', s: 'BACK' },
   ];
@@ -319,7 +324,7 @@ function updateMenu() {
     case 'floor': playFrom(() => startFloor(it.n)); break;
     case 'secret': playFrom(() => startSecret()); break;
     case 'back': menuGo('main'); break;
-    case 'shake': case 'hitpause': S[it.id] = !S[it.id]; saveSettings(); break;
+    case 'shake': S[it.id] = !S[it.id]; saveSettings(); break;
     case 'fullscreen': try { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); } catch (e) { /* not allowed here */ } break;
     case 'master': case 'music': case 'sfx': if (input.mouse.clicked) { const r = rs[m.sel]; S[it.id] = clamp(Math.round((mx - r.x) / r.w * 10) / 10, 0, 1); saveSettings(); audio.start(); applyMix(); } break;
     default: break;
@@ -358,6 +363,7 @@ function enterZone(i, load) {
   game.zone = { idx: i, id: z.id, def: z, cleared: false, gateSaved: null, openT: 0 };
   game.clearPop = 0; // the last zone's CLEAR doesn't follow Kit into this one
   game.props = createProps(z.props || [], game.room);
+  game.nav = buildNav(game.room, game.props); // enemy routes for this zone (nav.js)
   game.boss = z.room === 'boss' && !z.ronin ? createBoss(game.room) : null;
   game.ronin = z.ronin ? createRonin(game.room) : null;
   resetZone(load ? 'load' : 'enter');
@@ -406,7 +412,7 @@ function checkClear(silent) {
   if ((!zs.def.free && aliveCount(game.enemies, zs.id) > 0) || (game.boss && !game.boss.dead) || (game.ronin && !game.ronin.gone)) return;
   if (zs.pending && zs.pending.length) { // next wave: alarm flash, they come in already hunting
     for (const d of zs.pending) { const e = createEnemy({ ...d }); e.zone = zs.id; e.state = 'notice'; e.timer = 0.25; e.hunt = true; game.enemies.push(e); }
-    zs.pending = []; game.flash = Math.max(game.flash, 0.35); game.flashCol = [1, 0.15, 0.2];  game.shake = Math.max(game.shake, 3);
+    zs.pending = []; game.flash = Math.max(game.flash, 0.35); game.flashCol = [1, 0.15, 0.2];  shakeBy(SHAKE.death);
     return;
   }
   zs.cleared = true; game.msgT = 0; // blood is kept only when Kit leaves the zone: a death after CLEAR still wipes it (Dec 4) // a fight hint must not linger over CLEAR
@@ -414,7 +420,7 @@ function checkClear(silent) {
   if (silent) return;
   game.flash = Math.max(game.flash, 0.3); game.flashCol = TEAL.map((v) => v / 255);
   game.clearPop = 1.2; if (audio.clear) audio.clear();
-  game.finisherT = 0.75; // the last kill of a zone plays out in slow motion
+  game.finisherT = 0.75; hitPause(HITSTOP_CLEAR); // the last kill of a zone: a longer freeze, then slow motion
 }
 // Justin, Dec 3: every cleared scene plays its replay (any key skips). Off in ?test runs unless &replays is set.
 // Justin, Dec 3 (later): no per-scene replays; the whole stage plays back once it is cleared (stageReplay below).
@@ -491,7 +497,7 @@ function replayRoom(room, guides, lanterns) {
 function startReplay(segs, after) {
   if (!segs && !hasReplay()) return;
   game.replay = { segs: segs || game.floor.replays.filter((s) => s.frames.length), si: 0, fi: 0, acc: 0, hold: 0, holdMax: 0, cuts: 0, t: 0, impact: null,
-    after: after || null, sp: REPLAY_SPEEDS.indexOf(2), loops: 0,
+    after: after || null, sp: REPLAY_SPEEDS.indexOf(1), loops: 0,
     stash: { room: game.room, player: game.player, enemies: game.enemies, bullets: game.bullets, cam: { ...game.cam }, boss: game.boss, props: game.props,
       guides: game.guides, lanterns: game.lanterns, wtime: game.wtime, items: game.items, zone: game.zone } };
   game.state = 'replay'; game.items = []; game.prompts = []; game.popups = []; game.particles = []; game.rings = []; game.zone = null;
@@ -591,7 +597,7 @@ function updateReplay(dt) {
     const el = R.holdMax - R.hold, im = R.impact;
     game.hitFlash = el < 0.05 ? 1 : 0; // one bleached frame; the held frame itself is painted on the HUD (drawReplay)
     game.hitRay = el < 0.05 ? { x: im.x, y: im.y, dx: im.dx, dy: im.dy, t: 0.15 } : null;
-    game.shake = el < 0.1 ? 4 : 0;
+    game.shake = 0; // the skip glitch is a tear, not a shake (Dec 4)
   }
 }
 function drawReplay() {
@@ -644,6 +650,16 @@ function drawKitGlitch(R, cam, sd) {
   }
   for (let i = 0; i < 18 * k; i++) { const h = (sd + i * 40503) >>> 0, x = cx - 14 + h % 28, y = top + (h >>> 7) % (bot - top), s = 1 + (h >>> 3) % 3; hud.rect(x, y, s, s, (h & 4) ? [240, 245, 240] : [10, 12, 14], Math.round(220 * k)); }
   const by = top + ((sd >>> 4) % (bot - top)); hud.rect(cx - 22, by, 44, 2, [255, 255, 255], Math.round(160 * k));
+}
+// Dec 4: the death rewind looks like a tape winding back, not like the green CRT replay: a cold blue-white wash,
+// tracking bars rolling UP the screen, chroma tear, and a big rewind mark (two left triangles) in the corner.
+function drawRewind(k) {
+  hud.rect(0, 0, W, H, [20, 30, 60], Math.round(70 * k));
+  const roll = Math.floor((1 - k) * 900) % (H + 30);
+  for (let b = 0; b < 3; b++) { const y = H - ((roll + b * 97) % (H + 30)); for (let j = 0; j < 4; j++) hud.rect(0, y + j, W, 1, [235, 240, 255], Math.round((90 - j * 20) * k)); hud.rect(0, y + 4, W, 1, [255, 60, 120], Math.round(60 * k)); }
+  for (let i = 0; i < 40 * k; i++) { const h = (Math.floor(game.time * 60) * 2654435761 + i * 40503) >>> 0; hud.rect(h % W, (h >>> 9) % H, 2 + (h >>> 3) % 10, 1, [230, 235, 255], Math.round(120 * k)); }
+  const a = Math.round(230 * Math.min(1, k * 1.5)), x0 = 14, y0 = 14;
+  for (const ox of [0, 13]) for (let j = 0; j < 15; j++) { const w = Math.round(12 * (1 - Math.abs(j - 7) / 7.5)); hud.rect(x0 + ox + 12 - w, y0 + j, w, 1, [240, 245, 255], a); }
 }
 // The set switching off: the picture squeezes to a bright line, the line to a dot, the dot fades
 function drawTvOff(k) {
@@ -855,8 +871,8 @@ function killKit(ev) {
   // the scene's tape runs backward to its first frame (Justin, Dec 3: a death starts the scene over, and you see it go)
   game.state = 'dead'; game.deadT = 0; game.rewindFrom = { x: p.x, y: p.y };
   p.caught = true; game.slow.on = false; game.deaths = (game.deaths || 0) + 1; game.floor.deaths++;
-  game.flash = 0.35; game.flashCol = [0.25, 1, 0.45];
-  if (game.settings.shake) game.shake = 3;
+  game.flash = 0.35; game.flashCol = [1, 0.25, 0.3]; // death: a red flash (green is the Sandevistan and the replay)
+  if (game.settings.shake) shakeBy(SHAKE.death);
   if (audio.death) audio.death(); else audio.caught();
 }
 function beginRewind() {
@@ -865,7 +881,7 @@ function beginRewind() {
   game.rewindDur = clamp(0.3 + frames.length / 60 * 0.03, REWIND, REWIND_MAX);
   game.state = 'rewind'; game.rewindT = game.rewindDur; game.rewindFrom = { x: p.x, y: p.y };
   game.tape = frames.length > 2 ? { frames, still: game.rec.still, stash: { player: game.player, enemies: game.enemies, bullets: game.bullets, boss: game.boss } } : null;
-  game.kitDeath = null; game.msgT = 0;
+  game.kitDeath = null; game.msgT = 0; game.whiffs = [];
   if (audio.rewind) audio.rewind(game.rewindDur);
 }
 // Kit's body after a death: pieces fly, fall and land; blood keeps coming from the cuts for a while.
@@ -946,8 +962,9 @@ function snapCamera() {
   if (game.freezeCam) return; // ?cam=x,y (and the light meter) hold the camera on one spot
   const p = game.player, r = game.room;
   game.cam.x = clamp(p.x - W / 2, 0, r.w - W);
-  game.cam.y = clamp(p.y - H * 0.6, 0, Math.max(0, r.h - H));
-  if (game.floor && game.zone) Object.assign(game.cam, clampCam(p.x - W / 2, p.y - H * 0.6, game.zone.def.box, r));
+  game.cam.y = clamp(p.y - H * CAM.ANCHOR, 0, Math.max(0, r.h - H));
+  if (game.floor && game.zone) Object.assign(game.cam, clampCam(p.x - W / 2, p.y - H * CAM.ANCHOR, game.zone.def.box, r));
+  game.camS = { vx: 0, vy: 0, look: 0, lookV: 0, dir: p.facing || 1, dirT: 0, cx: p.x, floorY: p.y, tx: null };
 }
 
 function respawn() {
@@ -1023,7 +1040,8 @@ function allLights() {
   const cx = game.cam.x, cy = game.cam.y;
   const near = (l, m = 0) => { const r = (l.radius || 60) + m; return l.x > cx - r && l.x < cx + W + r && l.y > cy - r && l.y < cy + H + r; };
   // a faint warm rim light that follows Kit so the player never loses them in shadow (not counted by guards' eyes)
-  if (game.player && game.state !== 'title') out.push({ x: game.player.x, y: game.player.y - 12, radius: 30, r: 0.7, g: 0.66, b: 0.6, haze: 0.25, shadow: false, flash: true });
+  const finFz = game.ronin && game.floor && roninFrozen(game.ronin); // ??? finale: no haze around Kit (it read as a white blob in black and white)
+  if (game.player && game.state !== 'title') out.push({ x: game.player.x, y: game.player.y - 12, radius: finFz ? 26 : 40, r: 1.0, g: 0.92, b: 0.72, haze: finFz ? 0 : 0.3, shadow: false, flash: true }); // Dec 4: brighter, so Kit is the most lit figure near him
   const own = game.room.lights.filter((l) => near(l));
   if (own.length > 14) { const mx = cx + W / 2, my = cy + H / 2; own.sort((a, b) => Math.hypot(a.x - mx, a.y - my) - Math.hypot(b.x - mx, b.y - my)); own.length = 14; }
   for (const l of own) {
@@ -1057,7 +1075,7 @@ function aimDir(p) {
 // Neon lanterns (where the old hook rings hung): touch or slash one to get the air lunge back.
 // Zap water kills on touch (Justin, Dec 3: one hit point, as fragile as they are; the only edge is the Sandevistan).
 function zapKill(p, events) {
-  sparks(p.x, p.y - 2, 16, [150, 230, 255]); game.shake = Math.max(game.shake, 3);
+  sparks(p.x, p.y - 2, 16, [150, 230, 255]); shakeBy(SHAKE.death);
   if (audio.zap) audio.zap();
   events.push({ type: 'killPlayer', by: 'zap', hazard: true });
 }
@@ -1081,17 +1099,18 @@ function roninFinaleStep(p, dt) {
   updateRonin(r, { room: game.room, player: p, slow: game.slow, time: game.time, fin }, dt, events);
   for (const ev of events) {
     if (ev.type === 'spark') sparks(ev.x, ev.y, 5, [255, 200, 120]);
-    if (ev.type === 'shake') game.shake = Math.max(game.shake, ev.k || 3);
+    if (ev.type === 'shake' && (ev.k || ev.amount || ev.v || 3) >= 3) shakeBy(SHAKE.explosion); // tells and skids don't shake
+    if (ev.type === 'roninTwirl') { if (audio.slash) audio.slash(); }
     if (ev.type === 'roninRaise') { game.flash = Math.max(game.flash, 0.12); game.flashCol = [0.6, 1, 1]; if (audio.roninTell) audio.roninTell(); }
     if (ev.type === 'roninQte') { if (audio.lockOn) audio.lockOn(); }
-    if (ev.type === 'roninLock') { game.flash = 0.5; game.flashCol = [1, 1, 0.95]; game.hitFlash = 1; game.shake = Math.max(game.shake, 5); sparks(ev.x, ev.y, 24, [255, 240, 180]); game.rings.push({ x: ev.x, y: ev.y, t: 0.3 }); if (audio.deflect) audio.deflect(); }
+    if (ev.type === 'roninLock') { game.flash = 0.5; game.flashCol = [1, 1, 0.95]; game.hitFlash = 1; shakeBy(SHAKE.boss); sparks(ev.x, ev.y, 24, [255, 240, 180]); game.rings.push({ x: ev.x, y: ev.y, t: 0.3 }); if (audio.deflect) audio.deflect(); }
     if (ev.type === 'roninClash') { sparks(ev.x, ev.y, 12, [255, 240, 170]); if (audio.deflect) audio.deflect(); }
-    if (ev.type === 'roninGrind') { sparks(ev.x, ev.y, 3, [255, 225, 150]); game.shake = Math.max(game.shake, 1.2 + (1 - r.mash) * 2); }
+    if (ev.type === 'roninGrind') { sparks(ev.x, ev.y, 3, [255, 225, 150]); }
     if (ev.type === 'roninMashClick') { sparks(ev.x, ev.y, 2, [255, 250, 220]); if (audio.step) audio.step(false); }
     if (ev.type === 'roninSlash') { if (audio.slash) audio.slash(); }
     if (ev.type === 'killPlayer' && game.state === 'play' && !p.caught) { if (audio.setTimeScale) audio.setTimeScale(1); killKit(ev); }
     if (ev.type === 'roninParting') { // Kit's last push throws them apart and time comes back; his slow is spent (let go of Shift)
-      game.hitstop = 0.25; game.shake = 7; game.flash = 0.6; game.flashCol = [0.5, 1, 1]; game.hitFlash = 1; game.rings.push({ x: ev.x, y: ev.y, t: 0.35 });
+      game.hitstop = 0.25; shakeBy(SHAKE.boss); game.flash = 0.6; game.flashCol = [0.5, 1, 1]; game.hitFlash = 1; game.rings.push({ x: ev.x, y: ev.y, t: 0.35 });
       sparks(ev.x, ev.y, 30, [255, 240, 190]); if (audio.deflect) audio.deflect(); if (audio.slowOut) audio.slowOut();
       game.slow.on = false; game.slow.lock = true; game.slow.forced = true;
     }
@@ -1106,7 +1125,6 @@ function update(dt) {
   if (game.paused) {
     // settings (rec 25): 1 = screen shake, 2 = hit-pause, saved for next time
     if (input.pressed.has('Digit1')) { game.settings.shake = !game.settings.shake; saveSettings(); }
-    if (input.pressed.has('Digit2')) { game.settings.hitpause = !game.settings.hitpause; saveSettings(); }
     if (game.state === 'title' || game.state === 'end') { if (input.mouse.clicked || input.jumpPressed()) game.paused = false; }
     else updatePause();
     input.endStep(); return;
@@ -1238,11 +1256,13 @@ function update(dt) {
   // one hit point: a zap or a fall is death, straight back to the start of the scene
   if (!p.caught && room.hazards && room.hazards.some((z) => !(z.arc && !z.fence && p.roll > 0) && !z.off && p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - p.h < z.y + z.h))
     zapKill(p, events);
-  else if (!p.caught && p.y > room.h + 12) events.push({ type: 'die', why: '' });
+  // the room's bottom edge is solid to the engine (world.js), so a hole open to the last row used to be a floor Kit
+  // stood on (Justin, Dec 4: "falling in is supposed to kill you"). Feet at the bottom edge = he fell out: death.
+  else if (!p.caught && p.y >= room.h - 1) events.push({ type: 'die', why: '' });
   // cracked grates and shutters break under a slash or a roll
   if (room.doors) {
     const hitting = slashActive(p) || p.roll > 0 || p.invuln > 0;
-    updateDoors(room, { ...p, dashT: hitting ? 1 : 0, w: p.w + (slashActive(p) ? 16 : 0) }, () => { say('CRASH!', 1); audio.land(); game.flash = 0.25; game.shake = Math.max(game.shake, 3); });
+    updateDoors(room, { ...p, dashT: hitting ? 1 : 0, w: p.w + (slashActive(p) ? 16 : 0) }, () => { say('CRASH!', 1); audio.land(); game.flash = 0.25; shakeBy(SHAKE.explosion); });
   }
   if (game.time > 1 && !game.floor) hint('move', 'CLICK SLASHES TOWARD THE CURSOR. HOLD SHIFT FOR SANDEVISTAN.', 5);
 
@@ -1293,6 +1313,11 @@ function update(dt) {
     }
   }
 
+  if (game.floor && game.nav) { // alerted men plan routes (nav.js), then the melee men on Kit's floor share him out
+    spotBodies(game.enemies, room, events, game.zone.id);
+    steerEnemies(game.nav, game.enemies, p, room, wdt, game.zone.id);
+    coordinate(game.enemies, p, room, game.zone.id);
+  }
   if (game.floor && game.props) updateCorridors(game.props, game.enemies, p, wdt, events, game.zone.id); // alerted men change storeys
   for (const e of game.enemies) {
     if (e.hidden) continue; // inside a corridor
@@ -1330,56 +1355,64 @@ function update(dt) {
     if (ev.type === 'jump' || ev.type === 'walljump') audio.jump();
     if (ev.type === 'land') { audio.land(); if (inPuddle(ev.x)) { splash(ev.x, ev.y, 10); audio.splash(); } }
     if (ev.type === 'roll' || ev.type === 'dash') { if (audio.dash) audio.dash(ev.type); else audio.slide(); }
-    if (ev.type === 'slash') { audio.slash ? audio.slash() : audio.slide(); game.used.slash = (game.used.slash || 0) + 1; }
-    if (ev.type === 'alert') { if (!ev.quiet) audio.alert(); if (ev.e && !ev.aggro) alertNearby(game.enemies, ev.e, room, events); }
+    if (ev.type === 'slash') { audio.slash ? audio.slash() : audio.slide(); game.used.slash = (game.used.slash || 0) + 1; (game.whiffs || (game.whiffs = [])).push({ a: Math.atan2(ev.dy || 0, ev.dx || 1), t: SWING_T }); } // Dec 4 cold play: a miss showed nothing
+    if (ev.type === 'alert') {
+      if (!ev.quiet) audio.alert();
+      if (ev.e && !ev.aggro) alertNearby(game.enemies, ev.e, room, events);
+      if (ev.e && ev.e.group != null) for (const o of game.enemies) { // a group notices together (stage defs: group: '<name>')
+        if (o === ev.e || o.dead || o.group !== ev.e.group || o.state !== 'patrol' || (game.floor && o.zone !== ev.e.zone)) continue;
+        o.state = 'notice'; o.timer = ev.e.timer ?? 0.07; o.facing = Math.sign(p.x - o.x) || o.facing; o.hunt = true;
+        events.push({ type: 'alert', e: o, aggro: true, quiet: true });
+      }
+    }
     if (ev.type === 'enemyZapped') { sparks(ev.x, ev.y, 16, [150, 230, 255]); game.rings.push({ x: ev.x, y: ev.y, t: 0.22 }); if (audio.zap) audio.zap(); game.popups.push({ x: ev.x, y: ev.y - 16, s: 'ZAPPED', t: 0.7, c: [150, 230, 255] }); }
-    if (ev.type === 'shoot') { if (audio.gunshot) audio.gunshot(ev); game.shake = Math.max(game.shake, 1.5); for (const e of game.enemies) hearNoise(e, ev.x, ev.y, 160); }
-    if (ev.type === 'deflect') { game.hitFlash = 1; /* impact frame */ recEvent('deflect', ev.x ?? p.x, ev.y ?? p.y - 10, ev.dx ?? p.facing, ev.dy ?? 0); game.popups.push({ x: ev.x ?? p.x, y: (ev.y ?? p.y - 10) - 12, s: 'RETURNED', t: 0.7, c: [140, 230, 255] }); game.rings.push({ x: ev.x ?? p.x, y: ev.y ?? p.y - 10, t: 0.22 }); if (audio.deflect) audio.deflect(); if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.05); game.shake = Math.max(game.shake, 2); sparks(ev.x, ev.y, 8, [255, 240, 160]); }
+    if (ev.type === 'shoot') { if (audio.gunshot) audio.gunshot(ev); for (const e of game.enemies) if (!game.floor || e.zone === game.zone.id) hearShot(e, ev.x, ev.y, room); }
+    if (ev.type === 'deflect') { game.hitFlash = 1; /* impact frame */ recEvent('deflect', ev.x ?? p.x, ev.y ?? p.y - 10, ev.dx ?? p.facing, ev.dy ?? 0); game.popups.push({ x: ev.x ?? p.x, y: (ev.y ?? p.y - 10) - 12, s: 'RETURNED', t: 0.7, c: [140, 230, 255] }); game.rings.push({ x: ev.x ?? p.x, y: ev.y ?? p.y - 10, t: 0.22 }); if (audio.deflect) audio.deflect(); hitPause(0.05); sparks(ev.x, ev.y, 8, [255, 240, 160]); }
     if ((ev.type === 'parry' || ev.type === 'block') && ev.e && !events.some((q) => q.type === 'stagger' && q.e === ev.e)) { // say what happened and what works (floor 4 fun check: three slashes, no idea why)
       game.popups.push({ x: ev.x ?? p.x, y: (ev.y ?? p.y) - 18, s: ev.type === 'parry' ? 'PARRIED' : 'BLOCKED', t: 0.6, c: ev.type === 'parry' ? [255, 220, 120] : [170, 220, 255] });
       game.rings.push({ x: ev.x ?? p.x, y: ev.y ?? p.y, t: 0.22 });
     }
-    if (ev.type === 'parry' || ev.type === 'block') { game.hitFlash = 0.8; if (audio.deflect) audio.deflect(); game.shake = Math.max(game.shake, 2.5); sparks(ev.x ?? p.x, ev.y ?? p.y - 10, 10, ev.type === 'parry' ? [255, 220, 120] : [200, 220, 255]); game.staggerT = Math.max(game.staggerT || 0, 0.35); }
+    if (ev.type === 'parry' || ev.type === 'block') { hitPause(HITSTOP_PARRY); game.hitFlash = 0.8; if (audio.deflect) audio.deflect(); sparks(ev.x ?? p.x, ev.y ?? p.y - 10, 10, ev.type === 'parry' ? [255, 220, 120] : [200, 220, 255]); game.staggerT = Math.max(game.staggerT || 0, 0.35); }
     if (ev.type === 'propKill' && ev.e) ev.e.styleTag = 'ENVIRONMENT';
     if (ev.type === 'propKill' && ev.e) killEnemy(ev.e, ev.dx || 0, ev.dy || 0, events);
     if (ev.type === 'noise') for (const e of game.enemies) if (!e.dead && (!game.floor || e.zone === game.zone.id)) hearNoise(e, ev.x, ev.y, ev.r || 140);
-    if (ev.type === 'shake') game.shake = Math.max(game.shake, ev.amount || 3);
-    if (ev.type === 'bossHit') { recEvent('boss', ev.x ?? p.x, ev.y ?? p.y - 10, p.slash ? p.slash.dx : p.facing, p.slash ? p.slash.dy : 0); game.hitFlash = 1; game.hitRay = { x: ev.x ?? p.x, y: ev.y ?? p.y - 10, dx: p.slash ? p.slash.dx : p.facing, dy: p.slash ? p.slash.dy : 0, t: 0.18 }; if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.08); game.shake = Math.max(game.shake, 4); sparks(ev.x ?? p.x, ev.y ?? p.y - 10, 14, [255, 230, 200]); if (audio.kill) audio.kill(); }
+    if (ev.type === 'shake' && (ev.k || ev.amount || ev.v || 3) >= 3) shakeBy(SHAKE.explosion);
+    if (ev.type === 'bossHit') { recEvent('boss', ev.x ?? p.x, ev.y ?? p.y - 10, p.slash ? p.slash.dx : p.facing, p.slash ? p.slash.dy : 0); game.hitFlash = 1; game.hitRay = { x: ev.x ?? p.x, y: ev.y ?? p.y - 10, dx: p.slash ? p.slash.dx : p.facing, dy: p.slash ? p.slash.dy : 0, t: 0.18 }; hitPause(0.08); shakeBy(SHAKE.boss); sparks(ev.x ?? p.x, ev.y ?? p.y - 10, 14, [255, 230, 200]); if (audio.kill) audio.kill(); }
     if (ev.type === 'bossBlock') {
-      game.shake = Math.max(game.shake, 1.5); game.hitFlash = Math.max(game.hitFlash, 0.5);
+      game.hitFlash = Math.max(game.hitFlash, 0.5);
       game.popups.push({ x: ev.x ?? p.x, y: (ev.y ?? p.y) - 18, s: 'BLOCKED', t: 0.6, c: [170, 220, 255] }); game.rings.push({ x: ev.x ?? p.x, y: ev.y ?? p.y, t: 0.22 });
     }
     if (ev.type === 'drop' && ev.item) game.items.push(ev.item);
-    if (ev.type === 'shake') game.shake = Math.max(game.shake, ev.k || 3);
+    if (ev.type === 'shake' && (ev.k || ev.amount || ev.v || 3) >= 3) shakeBy(SHAKE.explosion); // tells and skids don't shake
     if (ev.type === 'bossGib') { // the last cut: he comes apart. Blood every way, a red flash, the wettest gore there is
       for (let i = 0; i < 10; i++) { const a = i / 10 * 6.283; bloodSpray(blood, ev.x, ev.y + (i % 3 - 1) * 10, Math.cos(a), Math.sin(a) - 0.4, 70, 1.6); }
       sparks(ev.x, ev.y, 30, [255, 120, 110]); game.rings.push({ x: ev.x, y: ev.y, t: 0.3 });
       game.hitFlash = 1; if (audio.splat) { audio.splat(1.6); audio.splat(1.2); } if (audio.gunshot) audio.gunshot();
     }
     if (ev.type === 'roninHit') { // they bounce apart; in Kit's slow time the slow snaps off and he must let go of Shift (Justin, Dec 3)
-      game.hitFlash = 1; if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.08); sparks(ev.x, ev.y, 16, [200, 250, 255]);
+      game.hitFlash = 1; hitPause(HITSTOP_BOSS); sparks(ev.x, ev.y, 16, [200, 250, 255]);
       if (audio.kill) audio.kill(); if (audio.deflect) audio.deflect();
       if (ev.slow && game.slow.on) { game.slow.on = false; game.slow.lock = true; game.slow.forced = true; if (audio.slowOut) audio.slowOut(); game.flash = Math.max(game.flash, 0.25); game.flashCol = [0.4, 1, 1]; }
     }
-    if (ev.type === 'roninBlock') { sparks(ev.x, ev.y, 8, [255, 240, 170]); if (audio.deflect) audio.deflect(); game.shake = Math.max(game.shake, 2); }
+    if (ev.type === 'roninBlock') { sparks(ev.x, ev.y, 8, [255, 240, 170]); if (audio.deflect) audio.deflect(); }
     if (ev.type === 'roninOpen') { game.flash = Math.max(game.flash, ev.parried ? 0.22 : 0.12); game.flashCol = [1, 0.95, 0.85]; }
     if (ev.type === 'roninSlowEnd') { if (audio.slowOut) audio.slowOut(); }
     if (ev.type === 'roninJump' || ev.type === 'roninKick') { if (audio.jump) audio.jump(); }
-    if (ev.type === 'roninClash') { sparks(ev.x, ev.y, 12, [255, 240, 170]); game.rings.push({ x: ev.x, y: ev.y, t: 0.2 }); if (audio.deflect) audio.deflect(); if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.05); }
+    if (ev.type === 'roninClash') { sparks(ev.x, ev.y, 12, [255, 240, 170]); game.rings.push({ x: ev.x, y: ev.y, t: 0.2 }); if (audio.deflect) audio.deflect(); hitPause(0.05); }
     if (ev.type === 'roninSlowTell') { game.flash = Math.max(game.flash, 0.28); game.flashCol = [0.3, 0.95, 1]; if (audio.roninTell) audio.roninTell(); } // Dec 4: the whole screen blinks aqua at the tell
     if (ev.type === 'roninSlow') {
       game.flash = Math.max(game.flash, 0.18); game.flashCol = [0.3, 0.95, 1]; if (audio.slowIn) audio.slowIn();
     }
     if (ev.type === 'roninMatched') { game.flash = 0.3; game.flashCol = [0.5, 1, 0.8]; game.rings.push({ x: ev.x, y: ev.y, t: 0.25 }); if (audio.deflect) audio.deflect(); } // Kit made the window: both in real time
-    if (ev.type === 'roninParryKit') { game.staggerT = Math.max(game.staggerT || 0, ev.stagger); game.hitFlash = 0.8; game.shake = Math.max(game.shake, 3); }
+    if (ev.type === 'roninParryKit') { game.staggerT = Math.max(game.staggerT || 0, ev.stagger); game.hitFlash = 0.8; }
     if (ev.type === 'roninSlash') { if (audio.slash) audio.slash(); }
     if (ev.type === 'roninDash' || ev.type === 'roninRoll') { if (audio.dash) audio.dash(); }
-    if (ev.type === 'roninParting') { game.hitstop = 0.25; game.shake = 6; game.flash = 0.4; game.flashCol = [0.5, 1, 1]; if (audio.deflect) audio.deflect(); }
+    if (ev.type === 'roninParting') { game.hitstop = 0.25; shakeBy(SHAKE.boss); game.flash = 0.4; game.flashCol = [0.5, 1, 1]; if (audio.deflect) audio.deflect(); }
     if (ev.type === 'roninGone') game.roninEndT = 1.4;
-    if (ev.type === 'roninDaze') { game.flash = Math.max(game.flash, 0.22); game.flashCol = [1, 0.95, 0.85]; game.hitFlash = 0.8; sparks(ev.x, ev.y, 12, [255, 240, 200]); game.rings.push({ x: ev.x, y: ev.y, t: 0.22 }); if (audio.deflect) audio.deflect(); if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.06); }
-    if (ev.type === 'roninShove') { game.kitShove = { vx: p.vx, t: 0.18 }; game.staggerT = Math.max(game.staggerT || 0, 0.18); game.shake = Math.max(game.shake, 5); game.rings.push({ x: ev.x, y: ev.y, t: 0.25 }); if (audio.land) audio.land(); }
+    if (ev.type === 'roninDaze') { game.flash = Math.max(game.flash, 0.22); game.flashCol = [1, 0.95, 0.85]; game.hitFlash = 0.8; sparks(ev.x, ev.y, 12, [255, 240, 200]); game.rings.push({ x: ev.x, y: ev.y, t: 0.22 }); if (audio.deflect) audio.deflect(); hitPause(0.06); }
+    if (ev.type === 'roninShove') { game.kitShove = { vx: p.vx, t: 0.18 }; game.staggerT = Math.max(game.staggerT || 0, 0.18); game.rings.push({ x: ev.x, y: ev.y, t: 0.25 }); if (audio.land) audio.land(); }
     if (ev.type === 'roninFreeze') { game.flash = 0.45; game.flashCol = [0.85, 1, 1]; game.hitFlash = 1; game.rings.push({ x: ev.x, y: ev.y, t: 0.3 }); if (audio.slowIn) audio.slowIn(); if (audio.setTimeScale) audio.setTimeScale(0.05); } // Kit's swing on him: time stops
-    if (ev.type === 'bossDead' && game.floor) { game.hitstop = 0.2; game.shake = 7; game.flash = 0.5; game.flashCol = [1, 0.9, 0.8]; game.bossEndT = 2.6; }
+    if (ev.type === 'bossDead' && game.floor) { game.hitstop = 0.2; shakeBy(SHAKE.boss); game.flash = 0.5; game.flashCol = [1, 0.9, 0.8]; game.bossEndT = 2.6; }
     if (ev.type === 'spawn' && game.zone) { // the Collector's door men step inside out of the door glare and come in hunting
       for (const d of ev.defs || []) { const e = createEnemy({ ...d, x: d.x + (d.face || 1) * 26 }); e.zone = game.zone.id; e.spawned = true; e.state = 'notice'; e.timer = 0.5; e.hunt = true; game.enemies.push(e); }
       game.flash = Math.max(game.flash, 0.25); game.flashCol = [1, 0.15, 0.2];
@@ -1387,12 +1420,12 @@ function update(dt) {
     if (ev.type === 'bossMissile') { sparks(ev.x, ev.y, 6, [255, 180, 90]); if (audio.missile) audio.missile(); }
     if (ev.type === 'bossMissileTell') { if (audio.alert) audio.alert(); }
     if (ev.type === 'bossMissileLock') { if (audio.lockOn) audio.lockOn(); }
-    if (ev.type === 'bossMissileBoom') { sparks(ev.x, ev.y, 18, [255, 190, 110]); game.rings.push({ x: ev.x, y: ev.y, t: 0.3 }); game.shake = Math.max(game.shake, 4); if (audio.boom) audio.boom(); }
+    if (ev.type === 'bossMissileBoom') { sparks(ev.x, ev.y, 18, [255, 190, 110]); game.rings.push({ x: ev.x, y: ev.y, t: 0.3 }); shakeBy(SHAKE.explosion); if (audio.boom) audio.boom(); }
     if (ev.type === 'bossMineHit') { sparks(ev.x, ev.y, 24, [255, 200, 110]); game.rings.push({ x: ev.x, y: ev.y, t: 0.3 }); game.flash = Math.max(game.flash, 0.3); game.flashCol = [1, 0.7, 0.4]; if (audio.gunshot) audio.gunshot(); }
     if (ev.type === 'bossStun') { game.rings.push({ x: ev.x ?? p.x, y: ev.y ?? p.y, t: 0.22 }); }
     if (ev.type === 'spark') sparks(ev.x, ev.y, 5, [255, 200, 120]);
     if (ev.type === 'doorBang') { // pounding from behind a shut door: dust off the shutter, a thud you feel
-      game.shake = Math.max(game.shake, ev.burst ? 4 : 1.2); sparks(ev.x, ev.y, ev.burst ? 12 : 3, [150, 140, 130]);
+      if (ev.burst) shakeBy(SHAKE.explosion); sparks(ev.x, ev.y, ev.burst ? 12 : 3, [150, 140, 130]); // a thud alone doesn't shake
       if (audio.land) audio.land();
     }
     if (ev.type === 'spark' && ev.item) { // a thrown item that hit a wall shatters where you can see it (fresh player: "it just vanished")
@@ -1402,11 +1435,11 @@ function update(dt) {
     }
     if (ev.type === 'enemyDown' && game.floor && game.combo) scoreKill(ev, p);
     if (ev.type === 'enemyDown') {
-      if (ev.e) aggroAll(game.enemies, ev.e, p, events, game.floor && game.zone ? game.zone.id : null); // one goes down, the room wakes up
+      if (ev.e) aggroAll(game.enemies, ev.e, p, events, game.floor && game.zone ? game.zone.id : null, room); // one goes down: the men who saw it wake up
       game.kills++; game.used.kill = (game.used.kill || 0) + 1;
       if (audio.kill) audio.kill(); else audio.coin();
-      if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, HITSTOP_KILL);
-      game.shake = Math.max(game.shake, 2.5); game.flash = Math.max(game.flash, 0.08); game.flashCol = [0.9, 0.85, 1];
+      hitPause(HITSTOP_KILL);
+      shakeBy(SHAKE.kill); game.flash = Math.max(game.flash, 0.08); game.flashCol = [0.9, 0.85, 1];
       if (ev.e && FAIR_KINDS.has(ev.e.kind)) game.bullets = game.bullets.filter((b) => !(b.owner === 'enemy' && b.from === ev.e)); // fairness (rec 6)
       refillDash(p); // kills don't refill the Sandevistan (Justin, Dec 3): it only recharges after Shift is let go
       const ex = ev.x ?? ev.e.x, ey = ev.y ?? ev.e.y - 16, loot = 5 + ((game.kills * 7) % 11);
@@ -1426,7 +1459,7 @@ function update(dt) {
     if ((ev.type === 'die' || ev.type === 'killPlayer') && game.state === 'play' && !p.caught) {
       game.state = 'caught'; game.caughtT = ev.type === 'die' ? 0.5 : 0.9; game.flash = 0.45; game.flashCol = [0.6, 0.05, 0.12];
       bloodSpray(blood, p.x, p.y - 8, ev.by ? Math.sign(p.x - ev.by.x) || 1 : 0, ev.by ? -0.3 : -1, 40, 0.8);
-      p.caught = true; game.shake = 4; game.slow.on = false; game.deaths = (game.deaths || 0) + 1;
+      p.caught = true; shakeBy(SHAKE.death); game.slow.on = false; game.deaths = (game.deaths || 0) + 1;
       if (audio.death) audio.death(); else audio.caught();
       if (ev.why) say(ev.why, 0.6); else if (ev.type === 'killPlayer') say('DEAD', 1.0); // free roam only
     }
@@ -1500,23 +1533,68 @@ function titleCam(dt) {
   updateParticles(dt);
 }
 
+// Camera (Justin, Dec 4: "the camera work also feels a little weird? like not smooth enough. i feel really dizzy").
+// The old one lerped toward Kit plus a look-ahead of half his speed (up to 50 px, flipping side on every turn) and a
+// vertical look on every jump, so the view swung on every step and hop. Now:
+// - horizontal: a dead zone (Kit moves DZ px either side of the focus before the camera does anything), a gentle
+//   look-ahead of LOOK px toward the way he has been running for TURN s (a quick turn back and forth doesn't swing the
+//   view), eased by its own slow spring, and a critically damped follow (no overshoot, no wobble);
+// - vertical: platform snapping. The camera holds the floor Kit last stood on and only moves when he lands on a new
+//   one, or when a fall or a climb takes him near the top or bottom of the screen;
+// - the zone and room limits clamp the TARGET, so at an edge the spring settles instead of fighting a clamp;
+// - shake is light and capped (SHAKE in render).
+const CAM = { DZ: 18, LOOK: 34, TURN: 0.25, LOOK_T: 0.9, X_T: 0.22, Y_T: 0.26, PRE: 0.12, PRE_Y: 0.12, ANCHOR: 0.62, TOP: 0.3, BOTTOM: 0.8, FALL: 40 };
+// Critically damped spring toward target (Game Programming Gems 4, 'Critically Damped Ease-In/Ease-Out Smoothing'),
+// stable at any dt. Returns [position, velocity].
+function smoothDamp(cur, target, vel, t, dt) {
+  const w = 2 / t, x = w * dt, k = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+  const ch = cur - target, tmp = (vel + w * ch) * dt;
+  return [target + (ch + tmp) * k, (vel - w * tmp) * k];
+}
 function updateCamera(dt) {
   if (game.freezeCam) return;
   const p = game.player, r = game.room;
-  const look = clamp(p.vx * 0.5, -50, 50);
-  // vertical look-ahead: climbing shows what's above, falling shows where he'll land (fun check: Kit near the top edge
-  // mid-climb, shot by a man the camera never showed)
-  const lookY = p.grounded ? 0 : clamp(p.vy * 0.12, -40, 45);
-  let tx = clamp(p.x + look - W / 2, 0, r.w - W);
-  let ty = clamp(p.y + lookY - H * 0.62, 0, Math.max(0, r.h - H));
+  if (!game.camS) snapCamera();
+  const S = game.camS;
+  // look-ahead: follows the way Kit has been running for TURN s, eased slowly
+  const runDir = Math.abs(p.vx) > 60 ? Math.sign(p.vx) : 0;
+  if (runDir && runDir !== S.dir) { S.dirT += dt; if (S.dirT >= CAM.TURN) { S.dir = runDir; S.dirT = 0; } } else S.dirT = 0;
+  const lookTo = S.dir * (runDir ? CAM.LOOK : CAM.LOOK * 0.6);
+  [S.look, S.lookV] = smoothDamp(S.look, lookTo, S.lookV, CAM.LOOK_T, dt);
+  // dead zone around the focus point
+  const fx = p.x + S.look;
+  if (fx > S.cx + CAM.DZ) S.cx = fx - CAM.DZ; else if (fx < S.cx - CAM.DZ) S.cx = fx + CAM.DZ;
+  // platform snapping: hold the last floor; move for a new floor, a long fall, or Kit near the top/bottom edge
+  if (p.grounded) S.floorY = p.y;
+  else if (p.y > S.floorY + CAM.FALL) S.floorY = p.y;
+  const top = game.cam.y + H * CAM.TOP, bottom = game.cam.y + H * CAM.BOTTOM;
+  let ay = S.floorY;
+  if (p.y - 20 < top) ay = Math.min(ay, p.y - 20 + H * (CAM.ANCHOR - CAM.TOP));
+  if (p.y > bottom) ay = Math.max(ay, p.y - H * (CAM.BOTTOM - CAM.ANCHOR));
+  let tx = clamp(S.cx - W / 2, 0, r.w - W);
+  let ty = clamp(ay - H * CAM.ANCHOR, 0, Math.max(0, r.h - H));
   const bx = game.floor && game.zone && game.zone.def.box;
   // camera stays inside the zone, unless Kit has left its box (dropped back into the zone before): then it follows him
   // (floor 4 fun check: falling back from 4-3 into 4-2 left Kit walking around off screen)
   const inside = bx && p.x >= bx.x0 - 8 && p.x <= bx.x1 + 8 && p.y - 20 <= bx.y1 && p.y >= bx.y0 - 8;
-  if (inside) ({ x: tx, y: ty } = clampCam(p.x + look - W / 2, p.y + lookY - H * 0.62, bx, r));
-  game.cam.x = lerp(game.cam.x, tx, 1 - Math.exp(-dt * 5));
-  game.cam.y = lerp(game.cam.y, ty, 1 - Math.exp(-dt * 5));
+  if (inside) ({ x: tx, y: ty } = clampCam(S.cx - W / 2, ay - H * CAM.ANCHOR, bx, r));
+  // two springs in a row: the target itself is eased first (PRE), so when it starts moving (a new floor, a fall past the
+  // bottom band) the camera's acceleration ramps up instead of stepping, and that step is what the eye reads as a lurch
+  if (S.tx == null) { S.tx = tx; S.ty = ty; S.tvx = 0; S.tvy = 0; }
+  [S.tx, S.tvx] = smoothDamp(S.tx, tx, S.tvx, CAM.PRE, dt);
+  [S.ty, S.tvy] = smoothDamp(S.ty, ty, S.tvy, CAM.PRE_Y, dt);
+  [game.cam.x, S.vx] = smoothDamp(game.cam.x, S.tx, S.vx, CAM.X_T, dt);
+  [game.cam.y, S.vy] = smoothDamp(game.cam.y, S.ty, S.vy, CAM.Y_T, dt);
+  // Kit never leaves the frame, whatever the springs are doing (a fast fall into a pit, a long dash)
+  const kx = clamp(game.cam.x, p.x - W + 16, p.x - 16), ky = clamp(game.cam.y, p.y - H + 4, p.y - 34);
+  if (kx !== game.cam.x) { game.cam.x = kx; S.vx = 0; }
+  if (ky !== game.cam.y) { game.cam.y = ky; S.vy = 0; }
+  game.cam.x = clamp(game.cam.x, 0, Math.max(0, r.w - W)); game.cam.y = clamp(game.cam.y, 0, Math.max(0, r.h - H));
 }
+// Screen shake (coordinator, Dec 4): light, and only for kills, explosions and boss hits. Nothing on swings, landings,
+// gunfire, deflects, parries or tells. Values are the max offset in px; render caps any shake at SHAKE.CAP.
+const SHAKE = { kill: 1.5, death: 2, explosion: 2, boss: 2, CAP: 2 };
+const shakeBy = (v) => { game.shake = Math.max(game.shake, v); };
 
 function splash(x, y, n) {
   for (let i = 0; i < n; i++) game.particles.push({ x: x + (R() - 0.5) * 6, y: y - 1, vx: (R() - 0.5) * 60, vy: -40 - R() * 70, t: 0.35 + R() * 0.2, c: [150, 160, 190] });
@@ -1532,6 +1610,7 @@ function updateParticles(rdt) {
   if (game.spawnPulse > 0) game.spawnPulse -= rdt;
   if (game.hitRay && (game.hitRay.t -= rdt) <= 0) game.hitRay = null;
   for (const r of game.rings) r.t -= rdt; game.rings = game.rings.filter((r) => r.t > 0);
+  if (game.whiffs) { for (const w of game.whiffs) w.t -= dt; game.whiffs = game.whiffs.filter((w) => w.t > 0); }
   // rain splashes on surfaces open to the sky (room.splashLines: [x0, x1, y]) and drips off edges (room.drips: [x0, x1, y, yEnd])
   const lines = (room.splashLines || []).filter((l) => l[1] > cam.x && l[0] < cam.x + W && l[2] > cam.y && l[2] < cam.y + H);
   for (let i = 0; i < 6 && lines.length; i++) {
@@ -1629,13 +1708,11 @@ function drawMeter() {
   if (game.ronin && game.floor && roninFrozen(game.ronin)) { drawFinaleHud(game.ronin, x0, y0, w, n, cw); return; }
   const label = 'SANDEVISTAN', lw = textWidth(label);
   hud.rect(x0 - 4, y0 - 10, w + 8, 18, [8, 7, 12], 150);
-  if (WORDS) drawText(hud, label, Math.floor((W - lw) / 2), y0 - 8, sl.lock && !sl.forced ? RED : sl.on ? [120, 255, 140] : DIM);
-  const lit = sl.meter * n;
-  for (let i = 0; i < n; i++) {
-    const full = i + 1 <= lit, part = !full && i < lit;
-    const c = sl.lock && !sl.forced ? [120, 40, 50] : full ? (sl.on ? [150, 255, 160] : [90, 220, 120]) : part ? [50, 130, 70] : [30, 40, 36];
-    hud.rect(x0 + i * cw, y0, cw - 1, 4, c);
-  }
+  drawText(hud, label, Math.floor((W - lw) / 2), y0 - 8, sl.lock && !sl.forced ? RED : sl.on ? [120, 255, 140] : DIM);
+  // One long bar, no ticks (Justin, Dec 4: "dont show ticks. just show one long bar"), drawn like the boss bars.
+  const fw = Math.round(clamp(sl.meter, 0, 1) * w), locked = sl.lock && !sl.forced;
+  hud.rect(x0, y0, w, 4, [30, 40, 36]);
+  if (fw > 0) { hud.rect(x0, y0, fw, 4, locked ? [120, 40, 50] : sl.on ? [150, 255, 160] : [90, 220, 120]); hud.rect(x0, y0, fw, 1, locked ? [170, 80, 90] : [200, 255, 210]); }
 }
 // ??? finale HUD (Justin, Dec 4). The Sandevistan meter holds still with ??? over it (this isn't the real bar);
 // PRESS SHIFT big in the middle while his blade is up (long and forgiving: a ring shows the time left); then the
@@ -1643,8 +1720,8 @@ function drawMeter() {
 function drawFinaleHud(r, x0, y0, w, n, cw) {
   const pulse = 0.5 + 0.5 * Math.sin(game.time * 9), AQ = [120, 240, 255];
   hud.rect(x0 - 4, y0 - 10, w + 8, 18, [8, 7, 12], 150);
-  const lit = game.slow.meter * n;
-  for (let i = 0; i < n; i++) hud.rect(x0 + i * cw, y0, cw - 1, 4, i < lit ? [60, 150, 160] : [30, 40, 36]);
+  const fw = Math.round(clamp(game.slow.meter, 0, 1) * w); // one long bar, like the live one
+  hud.rect(x0, y0, w, 4, [30, 40, 36]); if (fw > 0) hud.rect(x0, y0, fw, 4, [60, 150, 160]);
   const q = '???'; drawText(hud, q, Math.floor((W - textWidth(q)) / 2), y0 - 8, pulse > 0.5 ? AQ : [235, 255, 255]); // not the real bar: ??? over it
   if (r.state === 'finQte' || r.state === 'finRaise') {
     const show = r.state === 'finQte' ? 1 : clamp(r.t / RONIN.FIN_RAISE, 0, 1), left = r.state === 'finQte' ? 1 - r.t / RONIN.QTE_T : 1;
@@ -1665,11 +1742,22 @@ function drawFinaleHud(r, x0, y0, w, n, cw) {
     hud.rect(bx, by, split, 6, [255, 205, 70]); hud.rect(bx, by, split, 1, [255, 245, 190]);
     hud.rect(bx + split, by, bw - split, 6, [60, 200, 235]); hud.rect(bx + split, by, bw - split, 1, [190, 250, 255]);
     for (let j = -3; j < 9; j++) hud.px(bx + split, by + j, [255, 255, 255]); // where the blades meet
-    if (r.state === 'finMash') {
-      const urgent = (r.mashRate || 0) < RONIN.MASH_RATE * 0.6, on = urgent ? pulse > 0.3 : true;
-      const s2 = 'MASH', s3 = 'LEFT CLICK', ww = textWidth(s2) * 2 + 8 + textWidth(s3) + 4, mx = Math.floor((W - ww) / 2), my = by + 14;
-      if (on) { bigText(hud, s2, mx, my, 2, urgent ? [255, 255, 255] : [235, 235, 245]); keycap(s3, mx + textWidth(s2) * 2 + 8, my + 1); }
+    if (r.state === 'finMash') { // no word (Justin): a mouse with its left button lit on each click, blinking when Kit falls behind
+      const last = r.mashClicks.length ? r.t - r.mashClicks[r.mashClicks.length - 1] : 9, hit = last < 0.07;
+      const urgent = (r.mashRate || 0) < 6.5, on = hit || (urgent ? pulse > 0.4 : pulse > 0.85);
+      drawMouse(Math.floor(W / 2) - 8, by + 14, on, hit);
     }
+  }
+}
+// A 16x22 pixel mouse for the mash prompt; the left button fills white when lit and pops down a pixel on a click.
+function drawMouse(x, y, lit, hit) {
+  const O = [235, 235, 245], D = [40, 38, 52], B = [16, 14, 22], L = hit ? [255, 255, 255] : [255, 225, 120];
+  hud.rect(x - 2, y - 2, 20, 26, [6, 4, 12], 170);
+  for (let j = 0; j < 22; j++) for (let i = 0; i < 16; i++) {
+    const cx = i - 7.5, cy = j < 11 ? (j - 10.5) * 16 / 22 : (j - 10.5) * 16 / 22 * 0.75, d = Math.hypot(cx / 8, cy / 8);
+    if (d > 1) continue;
+    const edge = d > 0.86, left = i < 8 && j < 9, seam = i === 7 || i === 8 && j < 9 || j === 9;
+    hud.px(x + i, y + j + (left && hit ? 1 : 0), edge ? O : seam ? D : left && lit ? L : B);
   }
 }
 // Crosshair at the mouse: the slash, the lunge and throws all go this way. Justin, Dec 4: smaller and tighter, plain
@@ -1706,7 +1794,7 @@ function drawControls(title, top = 44, ox = 0) {
 function drawSettings(ox = 0) {
   if (game.state === 'title') return;
   const on = (b) => (b ? 'ON' : 'OFF');
-  const s = '1  SCREEN SHAKE: ' + on(game.settings.shake) + '      2  HIT-PAUSE: ' + on(game.settings.hitpause);
+  const s = '1  SCREEN SHAKE: ' + on(game.settings.shake); // hit pause is always on (Justin, Dec 4)
   hud.rect(110 + ox, 220, 260, 14, [8, 7, 12], 225);
   drawText(hud, s, Math.floor((W - textWidth(s)) / 2) + ox, 224, WHITE);
 }
@@ -1791,6 +1879,25 @@ function drawGuide(cam) {
   for (const [x, y] of pts) for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) hud.px(x + ox, y + oy, [10, 8, 14]);
   for (const [x, y] of pts) hud.px(x, y, col);
 }
+// The blade's path on every swing (Dec 4 cold play: "a missed slash gives no feedback"): a pale crescent at slash
+// reach around Kit along the aim, bright at the leading edge, gone in SWING_T. A hit adds its own blood and ring.
+const SWING_T = 0.13;
+function drawSwings(cam) {
+  const p = game.player; if (!game.whiffs || !game.whiffs.length || !p) return;
+  const cx = p.x - cam.x, cy = p.y - 7 - cam.y;
+  for (const w of game.whiffs) {
+    const k = w.t / SWING_T, sweep = 1 - k; // the edge runs from the back of the arc to the front
+    for (let i = 0; i <= 28; i++) {
+      const u = i / 28; if (u > sweep + 0.25) continue;
+      const ang = w.a - 1.15 + 2.3 * u, lead = Math.max(0, 1 - Math.abs(u - sweep) * 3);
+      for (const [rr, al] of [[T.SLASH_RANGE - 2, 0.95], [T.SLASH_RANGE - 5, 0.55]]) {
+        const x = Math.round(cx + Math.cos(ang) * rr), y = Math.round(cy + Math.sin(ang) * rr * 0.8);
+        dyn.px(x, y, lead > 0.5 ? [255, 255, 255] : [200, 215, 240], Math.round(255 * al * Math.max(0.3, k) * (0.45 + 0.55 * lead)));
+        if (lead > 0.3) dyn.aux(x, y, 0, Math.round(200 * lead * k));
+      }
+    }
+  }
+}
 // Kit is drawn last over particles and gore, and wherever he overlaps an enemy, blood or a prop he gets a 1 px ink
 // outline, so in a pile-up the one-hit hero never vanishes (fun check 4-7/4-8: "my yellow player was hidden").
 const kitMask = new Set();
@@ -1841,7 +1948,7 @@ function drawKit(cam) {
     const x = k % 4096, y = (k - x) / 4096;
     for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const nx = x + ox, ny = y + oy;
-      if (!kitMask.has(ny * 4096 + nx) && (slowInk || dyn.getA(nx, ny) > 0)) { dyn.set(nx, ny, ink, 255); for (let ch = 0; ch < 4; ch++) dyn.aux(nx, ny, ch, 0); }
+      if (!kitMask.has(ny * 4096 + nx)) { dyn.set(nx, ny, ink, 255); for (let ch = 0; ch < 4; ch++) dyn.aux(nx, ny, ch, 0); } // Dec 4 cold play ("hard to tell which one is Kit"): always a full ink outline
     }
     for (let ch = 0; ch < 4; ch++) dyn.aux(x, y, ch, 0); // an enemy's glow or keep-hue under Kit must not tint him
   }
@@ -1851,7 +1958,7 @@ function render() {
   if (!game.room) return;
   // rewind glitch: the Sandevistan green grade plus a sideways tear, fading out as control comes back
   const rewindK = game.state === 'rewind' ? clamp(game.rewindT / (game.rewindDur || REWIND), 0, 1) : 0;
-  const sk = game.settings.shake ? game.shake : 0;
+  const sk = game.settings.shake ? Math.min(game.shake, SHAKE.CAP) : 0;
   const shakeOff = { x: Math.round((R() - 0.5) * 2 * sk + (rewindK ? (R() - 0.5) * 8 * rewindK : 0)), y: Math.round((R() - 0.5) * 2 * sk) };
   dyn.clear(); hud.clear();
   const cam = { x: Math.round(game.cam.x), y: Math.round(game.cam.y) };
@@ -1866,7 +1973,7 @@ function render() {
   if (game.state !== 'title') { drawGuides(cam); drawLanterns(cam); }
   drawBlood(blood, dyn, cam);
   for (const q of game.particles) { dyn.px(q.x - cam.x, q.y - cam.y, q.c, 200); if (q.glow) dyn.aux(Math.round(q.x - cam.x), Math.round(q.y - cam.y), 0, 200); }
-  if (game.state !== 'title') drawKit(cam);
+  if (game.state !== 'title') { drawSwings(cam); drawKit(cam); }
   drawBullets(dyn, game.bullets, cam);
   for (const r of game.rings) { // impact ring: expands fast, thins, white-blue
     const k = 1 - r.t / 0.22, rad = 4 + k * 22, n = Math.ceil(rad * 6.3);
@@ -1878,6 +1985,7 @@ function render() {
   if (game.state !== 'title' && game.state !== 'replay' && game.floor) { drawZoneHud(); drawRestartPrompt(); drawKitTag(cam); drawLastEnemy(cam); } // no score, combo or numbers anywhere (Justin, Dec 3)
   if (game.state === 'results' && game.results) drawResults();
   if (game.state === 'replay' && game.replay) drawReplay();
+  if (rewindK > 0) drawRewind(rewindK);
   else if (game.revealT > 0) drawStageReveal();
   if (game.paused) {
     if (game.state === 'title' || game.state === 'end') drawControls('CONTROLS');
@@ -1888,10 +1996,12 @@ function render() {
   if (game.miss) drawMiss(cam);
   if (game.state === 'end') drawEnd();
   else if (game.state !== 'replay') drawCrosshair(game.state === 'title' ? null : game.player);
+  const frozen = !!(game.ronin && game.floor && roninFrozen(game.ronin)); // ??? finale: black and white but him
   renderer.render({
     cam, time: game.time, lights: game.lights.length ? game.lights : allLights(), dyn, hud,
     fade: game.state === 'title' ? 1 : game.fade, flash: game.flash, flashCol: game.flashCol || [0.55, 0.6, 0.6],
-    slow: Math.max(game.slow.vis, rewindK), rainTime: game.wtime, hitFlash: game.hitFlash,
+    slow: frozen ? 0 : game.slow.vis, mono: frozen ? 1 : 0, // Dec 4: the rewind no longer borrows the green grade (it read as the CRT replay)
+    rainTime: game.wtime, hitFlash: game.hitFlash,
     slowAt: game.player ? { x: game.player.x - cam.x, y: game.player.y - 10 - cam.y } : null,
     hitRay: game.hitRay ? { x: game.hitRay.x - cam.x, y: game.hitRay.y - cam.y, dx: game.hitRay.dx, dy: game.hitRay.dy, t: game.hitRay.t / 0.15 } : null, shake: shakeOff,
   });
