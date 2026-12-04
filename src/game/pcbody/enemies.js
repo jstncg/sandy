@@ -923,10 +923,13 @@ export function createEnemyBodies(o = {}) {
     if (!e.dead && !e.air) contactShadow(fx, rx, ry, (b.kind === 'brute' ? 15 : 11) * A, Z.ACTOR + 0.004, 0, 0.42);
     // the telegraph outline behind the figure: a halo ring, then the outline itself in front (below)
     const hot = b.glow >= 1;
+    // (a ring BEHIND the figure only: filling the silhouette in front turned a hot brute into a white blob, measured
+    // on the gang sheet; drawEnemy's tell is an outline too)
     if (b.tele) {
-      const L = b.fig.G.list, n = L.nSil || 0;
+      const L = b.fig.G.list, n = L.nSil || 0, c = hot ? G.TELE[4] : G.TELE[2], w = hot ? 2 : 1;
       fx.style(FX_HALO);
-      for (let i = 0; i < n; i++) fx.rect(rx + L.rx[i] - 1, ry + L.ry[i] - 1, L.rw[i] + 2, L.rh[i] + 2, G.TELE[0], 0.85);
+      for (let i = 0; i < n; i++) fx.rect(rx + L.rx[i] - w - 1, ry + L.ry[i] - w - 1, L.rw[i] + 2 * w + 2, L.rh[i] + 2 * w + 2, G.TELE[0], 0.7);
+      for (let i = 0; i < n; i++) fx.rect(rx + L.rx[i] - w, ry + L.ry[i] - w, L.rw[i] + 2 * w, L.rh[i] + 2 * w, c, 1);
     }
     bt.style(S_ACTOR);
     if (b.cutDrawn) {
@@ -941,10 +944,6 @@ export function createEnemyBodies(o = {}) {
       else bt.rect(rx + b.eyeX, ry + b.eyeY, 2, 3, INK);
     }
     fx.style(FX_UNLIT);
-    if (b.tele) {
-      const L = b.fig.G.list, n = L.nSil || 0, c = hot ? G.TELE[4] : G.TELE[2];
-      for (let i = 0; i < n; i++) fx.rect(rx + L.rx[i], ry + L.ry[i], L.rw[i], L.rh[i], c, 1);
-    }
     // the weapon's glowing edge (wind-up, swing, parry, pump), unlit
     if (b.glow > 0 && b.wn) {
       const c = b.glow > 0.8 ? G.TELE[4] : G.TELE[2], a = Math.min(1, b.glow + 0.2);

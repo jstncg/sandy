@@ -24,7 +24,7 @@ for (let tick = 1; tick <= max; tick++) {
   if (!fs.existsSync(f)) { console.log(`${label}: no capture`); continue; }
   const b = body.boxes()[0];
   const out = execFileSync('node', [path.join(skill, 'scripts/refkit.mjs'), 'figure', f, '--box', `${b.x},${b.y},${b.w},${b.h}`, '--state', label], { encoding: 'utf8' }).trim();
-  n++; if (!/fail|FAIL|weak/.test(out)) pass++;
+  n++; if (/^figure: reads/.test(out)) pass++;
   console.log(out);
 }
-console.log(`figure check: ${pass} of ${n} states read with no flag`);
+console.log(`figure check: ${pass} of ${n} states read (refkit figure)`);

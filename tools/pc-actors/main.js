@@ -81,6 +81,9 @@ const ENV = withUrlEnv(STACK.apply(mergeEnv({
 }, KEY)));
 
 const L_SODIUM = { x: 0, y: 0, color: SODIUM, intensity: 1.25, radius: 260, kind: 'point', important: true, name: 'sodium' };
+// the game's own follow light on Kit (main.js lights(): radius 40 world px, warm, flash → the bridge's ×0.6), so the
+// harness lights Kit the way every room does
+const L_KIT = { x: 0, y: 0, color: [1, 0.92, 0.72], intensity: 0.6, radius: 40 * A, kind: 'point', important: false, name: 'kit-follow' };
 const L_NEON = { x: 0, y: 0, color: NEON, intensity: 1.0, radius: 230, kind: 'point', important: true, name: 'neon' };
 
 /** @param {any} app */
@@ -116,7 +119,7 @@ function actorScene(app) {
       L_SODIUM.x = Lo.sodium.x; L_SODIUM.y = Lo.sodium.y + 4; r.addLight(L_SODIUM);
       L_NEON.x = Lo.neon.x; L_NEON.y = Lo.neon.y + 3; r.addLight(L_NEON);
       for (const e of sim.gang) sim.gangBody.draw(r, e, e.x * A, e.y * A);
-      if (sim.kit) sim.kitBody.draw(r, sim.kit.x * A, sim.kit.y * A);
+      if (sim.kit) { L_KIT.x = sim.kit.x * A; L_KIT.y = (sim.kit.y - 12) * A; r.addLight(L_KIT); sim.kitBody.draw(r, sim.kit.x * A, sim.kit.y * A); }
     },
     inspect() { return { kit: sim.state, ghosts: sim.kit ? sim.kit.ghosts.length : 0 }; },
     boxes() { return [...(sim.kit ? sim.kitBody.boxes() : []), ...sim.gangBody.boxes()]; },
