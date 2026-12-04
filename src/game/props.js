@@ -362,7 +362,9 @@ export function drawProps(state, D, cam, t) {
 // Key glyph: a little keycap with the key's letters in a 3x5 pixel font, bobbing and pulsing so the eye finds it.
 const FONT3 = { S: ['111', '100', '111', '001', '111'], H: ['101', '101', '111', '101', '101'], I: ['111', '010', '010', '010', '111'],
   F: ['111', '100', '110', '100', '100'], T: ['111', '010', '010', '010', '010'] };
-function drawGlyph(p, P, t) {
+function drawGlyph(p, P0, t) {
+  // drawn at 2x (Dec 4 cold play: a fresh player never noticed the 11 px keycap)
+  const G = 2, P = (x, y, ...r) => { for (let b = 0; b < G; b++) for (let a = 0; a < G; a++) P0(p.x + (x - p.x) * G + a, p.y + (y - p.y) * G + b, ...r); };
   const label = p.key, w = Math.max(11, label.length * 4 + 3), h = 11, x0 = Math.round(p.x - w / 2), tx = x0 + Math.floor((w - label.length * 4 + 1) / 2);
   const pulse = 0.5 + 0.5 * Math.sin(t * 6 + p.idx), y0 = Math.round(p.y - h - 2 - Math.round(pulse * 1.5));
   const a = Math.round(255 * clamp(p.a, 0, 1)), em = Math.round(110 + 120 * pulse);

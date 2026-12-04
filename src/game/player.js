@@ -61,6 +61,10 @@ export function slashHit(p, x, y, r = 0) {
 }
 
 const headroom = (room, p) => !overlapsSolid(room, p.x, p.y, p.w, T.HIT_H);
+// A live arc ('z' tile) under Kit's standing body: a roll that would end inside one carries on through (Dec 4 cold play:
+// a roll begun from the 1-1 spawn ended 3 px short of the far edge and killed him, so the same input won or died).
+const inArc = (room, p) => !!(room.hazards && room.hazards.some((z) => z.arc && !z.fence && !z.off
+  && p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - T.HIT_H < z.y + z.h));
 
 // Standing on a one-way platform with no solid tile under either foot.
 function onOneWayOnly(room, p) {
@@ -223,10 +227,10 @@ function stepPlayer(p, input, room, dt, events, cam) {
     const k = clamp(1 - p.roll / T.ROLL_TIME, 0, 1);
     p.vx = p.rollDir * (T.ROLL_SPEED + (T.ROLL_END_SPEED - T.ROLL_SPEED) * k);
     p.invuln = Math.max(p.invuln, p.roll);
-    const head = headroom(room, p);
+    const head = headroom(room, p) && !inArc(room, p);
     if (p.buffer > 0 && p.coyote > 0 && head) { endRoll(p); p.fling = 1; } // roll-jump: the jump below keeps the roll speed
     else if (!p.grounded && head) endRoll(p); // rolled off a ledge
-    else if (p.roll <= 0) { if (head) endRoll(p); else p.roll = 0.05; } // stay curled under a low ceiling
+    else if (p.roll <= 0) { if (head) endRoll(p); else p.roll = 0.05; } // stay curled under a low ceiling or in an arc
   } else if (p.h !== T.HIT_H) {
     if (headroom(room, p)) p.h = T.HIT_H; else { p.roll = 0.05; p.rollDir = p.facing; }
   }
