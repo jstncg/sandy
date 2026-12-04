@@ -150,29 +150,84 @@ void main(){
   // Haze in-scatter: light glows in the rain.
   col += air * 0.16;
 
-  // Rain: three depths of streaks, visible mainly where light is. uTime is world time (frame.rainTime), so drops
-  // crawl in time slow. Streaks fall DOWN (+y on screen) along a slant: each column runs top-right to bottom-left,
-  // so a drop drifts left as it falls (wind from the right). The head (bottom end) is brightest. In time slow the
-  // streak shortens toward a dot, since a crawling drop leaves almost no motion blur.
+  // Rain at art res, four depths. Far drops are 1 art px hairlines, short and dim; near drops are longer, 2 px wide
+  // with a bright head and a tail that fades up; the nearest layer is a few big soft streaks past the lens. Every
+  // column runs on a slant (wind from the right), speed and length grow with nearness. uTime is world time, so drops
+  // crawl in time slow and their streaks shorten toward dots. Rain shows mainly where light reaches.
   float rain = 0.;
-  for (int k = 0; k < 3; k++) {
+  for (int k = 0; k < 4; k++) {
     float fk = float(k);
-    float colw = 3. + fk * 2.;
-    vec2 rp = s + vec2(s.y * (0.12 + fk * 0.03), 0.);
-    float cx = floor((rp.x + fk * 37.) / colw);
-    float h = hash(vec2(cx, fk));
-    if (h > 0.55 - fk * 0.1) continue;
-    float speed = 260. + fk * 140. + h * 60.;
-    float period = 70. + h * 90.;
-    float y = mod(rp.y - uTime * speed + h * 400., period);
-    float len = (5. + fk * 4.) * mix(1., 0.3, uSlow);
-    float inCol = step(abs(mod(rp.x + fk * 37., colw) - colw * 0.5), 0.5);
-    rain += inCol * step(y, len) * (0.6 + 0.6 * y / len) * (0.35 + fk * 0.3);
+    float colw = (4. + fk * 3.) * uS / 3. * 3.;       // art px between columns: denser far away
+    float slant = 0.16 + fk * 0.035;
+    vec2 rp = sa + vec2(sa.y * slant, 0.);
+    float cx = floor((rp.x + fk * 113.) / colw);
+    float h = hash(vec2(cx, fk + 7.));
+    if (h > 0.62 - fk * 0.12) continue;
+    float speed = (230. + fk * 150. + h * 70.) * uS;
+    float period = (60. + h * 110. + fk * 30.) * uS;
+    float y = mod(rp.y - uTime * speed + h * 977., period);
+    float len = (4. + fk * 5.5 + h * 3.) * uS * mix(1., 0.25, uSlow);
+    float wid = k < 2 ? 1. : 2.;                        // art px wide
+    float xin = mod(rp.x + fk * 113., colw) - colw * 0.5;
+    if (abs(xin) > wid * 0.5) continue;
+    if (y > len) continue;
+    float head = y / len;                               // 0 at the tail, 1 at the head
+    float b = (0.25 + 0.75 * head * head) * (0.22 + fk * 0.22);
+    if (k == 3) b *= 0.55;                              // lens layer: big and faint
+    rain += b;
+  }
+  // Splashes: where rain lands on a solid top, a short-lived crown of droplets jumps up and falls (per 7 art px cell,
+  // random period), and wet ground gets expanding ripple rings.
+  float splash = 0.;
+  if (uIndoor < 0.5 && a < 0.5) {
+    // the surface below this px within 3 world px
+    float sy = -1.;
+    for (int q = 1; q <= 3; q++) { if (occ(wp + vec2(0., float(q))) > 0.5) { sy = floor(wp.y) + float(q); break; } }
+    if (sy > 0.) {
+      float cw = 7.;
+      float cell = floor(sa.x / cw);
+      for (int c = -1; c <= 1; c++) {
+        float ci = cell + float(c);
+        float hh = hash(vec2(ci, 3.1));
+        float P = 0.45 + hh * 0.9;
+        float age = mod(uTime + hh * 7.3, P);
+        if (age > 0.22) continue;
+        float x0 = (ci + 0.5) * cw;
+        float surf = (sy - uCam.y) * uS;                 // art y of the surface on screen
+        for (int d = 0; d < 3; d++) {
+          float fd = float(d) - 1.;
+          float vx = fd * (28. + hh * 20.) * uS / 3., vy = (70. + hash(vec2(ci, fd)) * 40.) * uS / 3.;
+          vec2 dp = vec2(x0 + vx * age * 3., surf - 1. - vy * age * 3. + 900. * uS / 3. * age * age);
+          if (dp.y > surf - 0.5) continue;
+          vec2 dd = abs(sa - dp);
+          if (dd.x < 0.75 && dd.y < 0.75) splash += (1. - age / 0.22) * 0.9;
+        }
+      }
+    }
+  }
+  float ripple = 0.;
+  if (uIndoor < 0.5 && playX.g > 0.01 && playX.b * 255. < 8.) {
+    float cw = 23.;
+    vec2 cell = floor(vec2(sa.x / cw, wp.y / 3.));
+    for (int c = -1; c <= 1; c++) {
+      float ci = cell.x + float(c);
+      float hh = hash(vec2(ci, cell.y + 5.));
+      float P = 0.6 + hh * 1.1;
+      float age = mod(uTime + hh * 9.1, P) / P;
+      if (age > 0.55) continue;
+      float x0 = (ci + 0.3 + hh * 0.4) * cw;
+      float y0 = (floor(wp.y) - uCam.y + 0.5 + playX.b * 255.) * uS - uS * 0.5;
+      float r = (1. + age * 16.) * uS / 3. * 3.;
+      vec2 e = vec2((sa.x - x0) / r, (sa.y - y0) / (r * 0.28));
+      float ring = abs(length(e) - 1.) * r;
+      if (ring < 0.7) ripple += (1. - age / 0.55) * 0.5;
+    }
   }
   // Indoors (room.indoor) it only rains behind see-through pixels, such as window glass.
   if (uIndoor > 0.5) rain *= step(a, 0.5);
   float lum = dot(air, vec3(0.3, 0.5, 0.2));
-  col += uRain * rain * (vec3(0.025, 0.028, 0.04) + air * 0.55 + vec3(lum) * 0.3);
+  col += uRain * rain * (vec3(0.03, 0.034, 0.048) + air * 0.6 + vec3(lum) * 0.32);
+  col += uRain * (splash + ripple) * (vec3(0.05, 0.055, 0.07) + air * 0.7 + vec3(lum) * 0.4);
 
   o = vec4(col, clamp(keepHue, 0., 1.));
 }`;

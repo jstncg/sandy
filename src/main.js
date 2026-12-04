@@ -1938,19 +1938,21 @@ function drawKitDeath(cam) {
 }
 function drawKit(cam) {
   if (game.kitDeath) { drawKitDeath(cam); return; }
-  const p = game.player, sx = p.x - cam.x, sy = p.y - cam.y, rx = Math.round(sx), ry = Math.round(sy);
+  const p = game.player, sx = p.x - cam.x, sy = p.y - cam.y, rx = Math.round(sx) * ART, ry = Math.round(sy) * ART;
+  // Kit's mask in ART px, for a 1 art px ink outline (Dec 4 cold play: "hard to tell which one is Kit")
   kitMask.clear();
-  const rec = { px: (x, y, c, a = 255) => { x |= 0; y |= 0; if (a >= 160 && Math.abs(x - rx) <= 14 && y >= ry - 32 && y <= ry + 3) kitMask.add(y * 4096 + x); },
-    aux() {}, set() {}, getA: (x, y) => (kitMask.has((y | 0) * 4096 + (x | 0)) ? 255 : 0), rect() {}, line() {}, noGhosts: true };
+  const inBox = (X, Y) => Math.abs(X - rx) <= 14 * ART && Y >= ry - 32 * ART && Y <= ry + 3 * ART;
+  const rec = { s: ART, hp: (X, Y, c, a = 255) => { X = Math.floor(X); Y = Math.floor(Y); if (a >= 160 && inBox(X, Y)) kitMask.add((Y + 1024) * 8192 + X + 1024); },
+    haux() {}, px() {}, aux() {}, set() {}, hgetA: (X, Y) => (kitMask.has((Math.floor(Y) + 1024) * 8192 + Math.floor(X) + 1024) ? 255 : 0), getA: () => 0, rect() {}, line() {}, noGhosts: true };
   drawPlayer(rec, p, sx, sy, game.time);
-  const ink = [8, 6, 14], slowInk = game.slow.vis > 0.3; // in the green of slow time he gets a full outline (fun check: 'nearly invisible')
+  const ink = [8, 6, 14];
   for (const k of kitMask) {
-    const x = k % 4096, y = (k - x) / 4096;
+    const X = k % 8192 - 1024, Y = Math.floor(k / 8192) - 1024;
     for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const nx = x + ox, ny = y + oy;
-      if (!kitMask.has(ny * 4096 + nx)) { dyn.set(nx, ny, ink, 255); for (let ch = 0; ch < 4; ch++) dyn.aux(nx, ny, ch, 0); } // Dec 4 cold play ("hard to tell which one is Kit"): always a full ink outline
+      const nx = X + ox, ny = Y + oy;
+      if (!kitMask.has((ny + 1024) * 8192 + nx + 1024)) { dyn.hset(nx, ny, ink, 255); for (let ch = 0; ch < 4; ch++) dyn.haux(nx, ny, ch, 0); }
     }
-    for (let ch = 0; ch < 4; ch++) dyn.aux(x, y, ch, 0); // an enemy's glow or keep-hue under Kit must not tint him
+    for (let ch = 0; ch < 4; ch++) dyn.haux(X, Y, ch, 0); // an enemy's glow or keep-hue under Kit must not tint him
   }
   drawPlayer(dyn, p, sx, sy, game.time);
 }
