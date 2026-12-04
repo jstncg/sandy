@@ -8,6 +8,6 @@ Format per request:
 
 ## Open
 
-(The first batch is in `refs/GPT-IMAGE-PROMPTS.md`.)
+(none)
 
 ## Done
