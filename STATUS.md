@@ -3,6 +3,18 @@
 The global tracking file from `PROMPT.md`. Every agent reads it before work and adds to it after: round number, what
 changed, who changed it, why, what the critics found, what was reverted.
 
+## Dec 4, 08:40 UTC: integrator, batch landed (boss2, ??? Round 2, camera, AI, arcs)
+
+- Merged boss2 (Collector pace pass, aimed rocket finale, thanks card, ??? at SLOWER 1.0) over ??? Round 2.
+- Arcs: a roll that would end inside 'z' arcs carries on through (player.js inArc). Before, a roll begun 40+ px out
+  died (the 1-1 spawn is 41 px out): 25 of 28 strips failed in tools/e2e-arcs.mjs; after, 0 of 28 x 32 distances.
+  Key glyphs drawn 2x. Second cold play: rolls 19 of 20 through (was about 2 of 7).
+- Test fixes after boss2: e2e-solve 5-1 clears boss shots fired during the invulnerable wait (he chains now);
+  e2e-ronin round-5 check waits 20 frames, not 60 (an idle Kit next to an equal-speed ??? gets lunged).
+- Open from cold play 2 (handed to the level-redesign thread jo5q7i): 1-1's car park climb has no readable route
+  (check-reach finds it, a fresh player didn't); the fight after the second crate killed 7 of 12 times; a death
+  replays the whole 2-3 screen street; the arcs read as scenery before the S glyph is noticed.
+
 ## Dec 4, 08:45 UTC: art scale, 3x pixel density (Justin's 07:56 ask; branch claude/project-thread-e2b34f)
 
 - Engine renders 1440x810 art px over the unchanged 480x270 world (`ART=3` in core.js; `?art=1` for A/B). Hitboxes,
