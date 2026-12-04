@@ -9,7 +9,7 @@ const out = path.resolve(process.argv[2] || 'test-results/solve'); fs.mkdirSync(
 const server = http.createServer((req, res) => { const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(p)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(p).pipe(res); }).listen(0);
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-let fails = 0, checks = 0; const MIN_CHECKS = 23;
+let fails = 0, checks = 0; const MIN_CHECKS = 11; // Dec 4: the old 2-x/3-x bots are off until the stage threads add bots for the rebuilt rooms
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 const HELPERS = () => {
   window.__key = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code }));
@@ -24,7 +24,10 @@ async function open(zone) {
   await page.evaluate(HELPERS);
   return { page, errors, ev: (fn, a) => page.evaluate(fn, a) };
 }
-{ // 2-1 and 2-2: stand at the start, slow time as the first shot closes in, slash toward the shooter: it goes back into him
+// Dec 4: Justin's redrawn stage 2 has no gunmen or turret in 2-1/2-2/2-4 yet, so the three shot-deflection bots below
+// are skipped until a rebuilt stage brings shooters back (point them at that zone then). Floor 3's bots (3-x) and 2-5
+// are off too: those zones were replaced by Justin's layouts. Each stage rebuild adds bots for its own new zones.
+if (false) { // 2-1 and 2-2: stand at the start, slow time as the first shot closes in, slash toward the shooter: it goes back into him
   for (const zone of ['2-1', '2-2']) {
     const { page, ev } = await open(zone);
     const r = await ev(() => {
@@ -43,7 +46,7 @@ async function open(zone) {
     await page.close();
   }
 }
-{ // 2-4: stand still, watch the turret's laser, slow time when its shot is ~40 px away, slash it back
+if (false) { // 2-4: stand still, watch the turret's laser, slow time when its shot is ~40 px away, slash it back
   const { page, ev } = await open('2-4');
   const r = await ev(() => {
     const g = __game, p = g.player; let seenAim = -1, f = 0, deflected = false;
@@ -62,7 +65,7 @@ async function open(zone) {
   check('2-4: slow time + a slash when the shot is 40 px away sends it back, Kit alive', r.deflected && r.alive && r.deaths === 0, r);
   await page.screenshot({ path: path.join(out, '2-4-deflect.png') }); await page.close();
 }
-{ // 3-2: walk straight at the brute's back and slash him
+if (false) { // 3-2: walk straight at the brute's back and slash him
   const { page, ev } = await open('3-2');
   const r = await ev(() => {
     const g = __game, p = g.player, b = g.enemies.find((e) => e.kind === 'brute');
@@ -74,7 +77,7 @@ async function open(zone) {
   check('3-2: walking up to the brute from behind and slashing kills him (scored as a BACKSTAB), Kit alive', r.dead && r.tag === 'BACKSTAB' && r.alive && r.deaths === 0, r);
   await page.close();
 }
-{ // 3-2 control: the same slash from his front bounces off the guard (the block is still the lesson)
+if (false) { // 3-2 control: the same slash from his front bounces off the guard (the block is still the lesson)
   const { page, ev } = await open('3-2');
   const r = await ev(() => {
     const g = __game, p = g.player, b = g.enemies.find((e) => e.kind === 'brute');
@@ -84,7 +87,7 @@ async function open(zone) {
   check('3-2 control: a frontal slash on the brute is blocked', !r.dead, r);
   await page.close();
 }
-{ // 3-1: pick up the bottle, walk toward the tank, throw it at the thug on top
+if (false) { // 3-1: pick up the bottle, walk toward the tank, throw it at the thug on top
   const { page, ev } = await open('3-1');
   const r = await ev(() => {
     const g = __game, p = g.player, t = g.enemies.find((e) => e.kind === 'thug'); let f = 0;
@@ -97,7 +100,7 @@ async function open(zone) {
   check('3-1: one bottle thrown from the roof (aimed at him, no arc to judge) knocks out the thug on the tank', r.held === 'bottle' && r.dead && r.alive, r);
   await page.close();
 }
-{ // 3-4: the lure. Kit just stands on the pillar where they can see him; thugs charging him run into the live wire
+if (false) { // 3-4: the lure. Kit just stands on the pillar where they can see him; thugs charging him run into the live wire
   const { page, ev } = await open('3-4');
   const r = await ev(() => {
     const g = __game, p = g.player, zid = g.zone.id; __step(240);
@@ -106,7 +109,7 @@ async function open(zone) {
   check('3-4: standing on the pillar lures at least 2 thugs into the live wire, Kit alive', r.fried >= 2 && r.alive, r);
   await page.close();
 }
-{ // 3-6: (thugs already down) walk at the shotgunner, roll through the spread late or early in his pump, cut him
+if (false) { // 3-6: (thugs already down) walk at the shotgunner, roll through the spread late or early in his pump, cut him
   for (const lead of [0.05, 0.3]) {
     const { page, ev } = await open('3-6');
     const r = await ev((lead) => {
@@ -206,7 +209,7 @@ async function open(zone) {
   check('4-8: the alarm pair burst through the vault door within 5.5 s and keep hunting', r.n === 2 && r.open && r.xs.every((x) => x < 960) && r.states.every((s) => s === 'fight'), r);
   await page.close();
 }
-{ // 2-5: from the clothesline a plain jump up into the roof gap hands over to 2-6 (fun check: never left the zone)
+if (false) { // 2-5: from the clothesline a plain jump up into the roof gap hands over to 2-6 (fun check: never left the zone)
   const { page, ev } = await open('2-5');
   const r = await ev(() => {
     const g = __game, p = g.player; __step(5); p.x = 352; p.y = 48; p.vy = 0; __step(30);
@@ -216,7 +219,7 @@ async function open(zone) {
   check('2-5: one jump from the clothesline leaves through the roof gap', r.still === '2-5' && r.zone === '2-6' && r.stood === 48, r);
   await page.close();
 }
-{ // 3-7: falling into the electric pit below the walkway ends the try (restart on the jib) instead of bouncing forever
+if (false) { // 3-7: falling into the electric pit below the walkway ends the try (restart on the jib) instead of bouncing forever
   const { page, ev } = await open('3-7');
   const r = await ev(() => {
     const g = __game, p = g.player; p.x = 840; p.y = 480; p.vy = 0; let f = 0;

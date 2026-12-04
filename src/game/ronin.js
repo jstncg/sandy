@@ -1,5 +1,5 @@
-// The Ronin: the last fight, in the sewers under the tower (Justin, Dec 3). Our own design: a kasa hat over aqua eyes,
-// a long black coat (ronin-sprites.js, painted by tools/ronin-art.mjs). He is Kit's mirror and faster than him: he
+// The Ronin: the last fight, in the sewers under the tower (Justin, Dec 3). Art: Justin's sprites
+// (refs/ronin-sprites/, converted into ronin-sprites.js by tools/ronin-from-png.py). He is Kit's mirror and faster than him: he
 // never stands still, runs Kit down, jumps to the catwalks, kicks off walls, rolls through Kit's swings, blocks
 // everything else, and attacks with the slash lunge (a cut that dashes along its aim), which Kit no longer has.
 // He cannot be hurt in normal time. His Sandevistan (a short tell: eyes flare, a ring snaps in) slows the whole world
@@ -11,21 +11,31 @@
 import { clamp, sign } from '../engine/core.js';
 import { drawText, textWidth } from '../engine/painter.js';
 import { moveX, moveY, onGround } from './world.js';
-import { RONIN_PAL, RONIN_ANIMS, RONIN_EM } from './ronin-sprites.js';
+import { drawHealthBar } from './boss.js';
+import { T } from './tuning.js';
+import { RONIN_PAL, RONIN_ANIMS, RONIN_EM, RONIN_EYE } from './ronin-sprites.js';
 
+// Kit's dash is his roll (ROLL_SPEED); the Ronin's lunge, slide, air dash and roll are all 10% under it.
+export const SLOWER = 0.9;
 export const RONIN = {
-  HITS: 5, W: 8, H: 26, G: 900, MAX_FALL: 420, RUN: 178, ACC: 1500, JUMP: 300, WJ_VX: 210, WJ_VY: 290, INTRO: 1.1,
+  // Justin, Dec 4: Kit is the fastest thing in the game and the Ronin is always 10% slower than him in every movement
+  // speed, so every number here is derived from Kit's (tuning.js): retune Kit and he follows. e2e-ronin asserts it.
+  // Jump heights match Kit's (same gravity, same take-off speed): at 90% he topped out 8 px short and couldn't follow
+  // Kit onto the high catwalk or the wall shelves. Speed is horizontal; height is reach.
+  HITS: 5, W: 8, H: 28, G: T.GRAVITY, MAX_FALL: 420, RUN: SLOWER * T.RUN, ACC: SLOWER * T.ACCEL, JUMP: T.JUMP,
+  WJ_VX: SLOWER * T.WALL_JUMP_AWAY_VX, WJ_VY: T.WALL_JUMP_VY, INTRO: 1.1,
   SPACE: [44, 70, 56, 84], // the gaps he likes to keep while he circles
-  LUNGE_TELL: 0.14, LUNGE: 440, LUNGE_T: 0.16, LUNGE_END: 0.14, BLADE_R: 13, CLASH: 0.2, CLASH_PUSH: 180,
-  ROLL: 270, ROLL_T: 0.3, BLOCK: 0.18,
-  SANDE_FIRST: 3.2, SANDE_TELL: 0.25, SANDE_K: 0.1, SANDE_RUN: 250, SANDE_WIND: 0.13, SANDE_STRIKE: 0.14,
-  SANDE_LUNGE: 400, OPEN: 0.5, OPEN_MISS: 0.75, // a parry leaves him close (0.5 s); a dodge leaves Kit further away (0.75 s to turn and run back) SANDE_MAX: 1.2, HURT: 0.4,
-  MATCH_EARLY: 0, MATCH_WINDOWS: [0.45, 0.38, 0.33, 0.3, 0.3], // Kit's Sandevistan must go on within this of the tell starting: easy first, tighter after, never below human reaction time + input lag (Justin, Dec 3)
+  LUNGE_TELL: 0.2, LUNGE: SLOWER * T.ROLL_SPEED, LUNGE_T: 0.16, LUNGE_END: 0.14, BLADE_R: 13, CLASH: 0.2, CLASH_PUSH: 180,
+  ROLL: SLOWER * T.ROLL_SPEED, ROLL_T: 0.3, BLOCK: 0.18,
+  SANDE_FIRST: 3.2, SANDE_TELL: 0.5, SANDE_K: 0.1, SANDE_RUN: SLOWER * T.RUN, SANDE_WIND: 0.13, SANDE_STRIKE: 0.14,
+  SANDE_LUNGE: SLOWER * T.ROLL_SPEED, OPEN: 0.5, OPEN_MISS: 0.75, // a parry leaves him close (0.5 s); a dodge leaves Kit further away (0.75 s to turn and run back)
+  SANDE_MAX: 1.2, HURT: 0.4,
+  MATCH_EARLY: 0, MATCH_WINDOWS: [0.8, 0.7, 0.62, 0.56, 0.5], // Kit's Sandevistan must go on within this of the tell starting. Dec 4 (Justin: 'more forgiving, i cant even react'): was 0.45 to 0.30; now never under 0.5 s, the whole 0.5 s tell plus a beat
   SANDE_GAPS: [5.2, 4.1, 6.3, 4.6, 5.7, 4.0, 6.5, 4.9], // seconds between his Sandevistans: a fixed pattern, not a beat to count
   BLINK_T: 0.12, // missed the window: Kit never sees him move; he is simply through Kit
-  SLIDE: 330, SLIDE_T: 0.26, PARRY_EVERY: 3, PARRY_STAGGER: 0.15, COUNTER_TELL: 0.2,
+  SLIDE: SLOWER * T.ROLL_SPEED, SLIDE_T: 0.26, PARRY_EVERY: 3, PARRY_STAGGER: 0.15, COUNTER_TELL: 0.2,
   REFILL: 5.5, // Kit's meter refill time in this fight (7 elsewhere): a duel costs about a third of the bar; other uses leave him short
-  AIR_DASH: 430, AIR_DASH_T: 0.12, AIR_DASHES: 2, // air dashes: up to 2 in a row, chained into a cut
+  AIR_DASH: SLOWER * T.ROLL_SPEED, AIR_DASH_T: 0.14, AIR_DASHES: 2, // air dashes: up to 2 in a row, chained into a cut
   PART_PUSH: 260, LINE_T: 2.8, LEAVE: 900,
   LINE: 'WE CAN CONTINUE THIS ANOTHER TIME..', // Justin's line
 };
@@ -201,7 +211,7 @@ export function updateRonin(r, ctx, dt, events) {
     case 'hurt': { r.vx = approach(r.vx, 0, K.ACC * 0.4 * dt); if (r.t >= K.HURT) { set(r, 'hunt'); r.actT = 0.1; r.sandeT = nextGap(r); } break; }
     case 'parting': { // the 5th cut: both bounce apart; he lands, straightens, and speaks
       r.vx = approach(r.vx, 0, K.ACC * 0.3 * dt);
-      if (r.t > 0.5 && r.grounded && !r.line) { r.line = { s: K.LINE, t: 0 }; events.push({ type: 'roninLine', x: r.x, y: r.y - 40 }); }
+      if (r.t > 0.5 && r.grounded && !r.line) { r.line = { s: K.LINE, t: 0 }; events.push({ type: 'roninLine', x: r.x, y: r.y - 34 }); }
       if (r.line) { r.line.t += dt; face(); }
       if (r.line && r.line.t >= K.LINE_T) { set(r, 'leave'); events.push({ type: 'roninSlow', x: r.x, y: r.y - 20, leave: true }); }
       break;
@@ -368,9 +378,9 @@ export function slashRonin(r, hitFn, p, events, slowOn) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Art: our own Ronin frames (tools/ronin-art.mjs), flipped by facing; afterimages in aqua; the tell ring; sparks.
+// Art: Justin's Ronin frames (tools/ronin-from-png.py), flipped by facing; afterimages in aqua; the tell ring; sparks.
 
-const ANIM = { intro: 'idle', hunt: 'dash', vault: 'jump', airDash: 'dash', blink: 'slash', slide: 'roll', counter: 'slash', lungeTell: 'slash', lunge: 'slash', lungeEnd: 'slash', clash: 'slash', block: 'slash', roll: 'roll', kick: 'jump', sandeTell: 'idle', sandeRun: 'dash', sandeWind: 'slash', sandeStrike: 'slash', open: 'slash', hurt: 'roll', parting: 'idle', leave: 'dash' };
+const ANIM = { intro: 'idle', hunt: 'dash', vault: 'jump', airDash: 'dash', blink: 'slash', slide: 'roll', counter: 'slash', lungeTell: 'slash', lunge: 'slash', lungeEnd: 'slash', clash: 'slash', block: 'slash', roll: 'roll', kick: 'jump', sandeTell: 'slash', sandeRun: 'dash', sandeWind: 'slash', sandeStrike: 'slash', open: 'slash', hurt: 'roll', parting: 'idle', leave: 'dash' };
 function frameOf(r) {
   let a = ANIM[r.state] || 'idle';
   if ((r.state === 'hunt' || r.state === 'sandeRun') && !r.grounded) a = 'jump';
@@ -379,6 +389,7 @@ function frameOf(r) {
   let i;
   if (a === 'jump') i = r.grounded ? n - 1 : clamp(2 + Math.floor(((r.vy || 0) + 300) / 120), 1, n - 2);
   else if (r.state === 'lungeTell' || r.state === 'sandeWind') i = Math.min(1, Math.floor(t / 0.08));
+  else if (r.state === 'sandeTell') i = 1; // the draw stance: low, hand on the hilt, held through the whole tell
   else if (r.state === 'lunge' || r.state === 'sandeStrike') i = 2 + Math.min(2, Math.floor(t / 0.05));
   else if (['lungeEnd', 'clash', 'block', 'open'].includes(r.state)) i = 5 + Math.min(2, Math.floor(t / 0.1));
   else if (r.state === 'roll' || r.state === 'hurt') i = Math.min(n - 1, Math.floor(t / (K.ROLL_T / n)));
@@ -409,12 +420,14 @@ export function drawRonin(r, D, cam, t) {
   const white = r.flashT > 0.04;
   blitFrame(D, frameOf(r), sx, sy, f, white ? [255, 245, 240] : null, 255, white ? 200 : 0);
   // the eye under the fringe, aqua; it flares on the slow tell
-  const tell = r.state === 'sandeTell', ex = sx + f * 2, ey = sy - 29;
+  const tell = r.state === 'sandeTell', ex = sx + f * RONIN_EYE[0], ey = sy + RONIN_EYE[1];
   if (tell || roninSandeOn(r)) {
     for (const [ox, oy] of [[0, 0], [f, 0], [0, -1], [0, 1], [-f, 0]]) { D.px(ex + ox, ey + oy, [170, 255, 255]); D.aux(ex + ox, ey + oy, 0, 255); }
-    if (tell) { // the ring snapping in to him: the whole tell is 0.14 s
-      const rr = 26 * (1 - r.t / K.SANDE_TELL) + 3, n = Math.ceil(rr * 6);
-      for (let i = 0; i < n; i += 2) { const a = i / n * 6.283, x = Math.round(sx + Math.cos(a) * rr), y = Math.round(sy - 18 + Math.sin(a) * rr); D.px(x, y, [90, 240, 255], 220); D.aux(x, y, 0, 230); }
+    if (tell) { // Dec 4: two big rings closing on him over the whole tell (0.5 s), so it reads mid-fight
+      for (const [r0, lag] of [[64, 0], [40, 0.12]]) {
+        const k = clamp((r.t - lag) / (K.SANDE_TELL - lag), 0, 1), rr = r0 * (1 - k) + 4, n = Math.ceil(rr * 6);
+        for (let i = 0; i < n; i += 2) { const a = i / n * 6.283, x = Math.round(sx + Math.cos(a) * rr), y = Math.round(sy - 14 + Math.sin(a) * rr); D.px(x, y, [90, 240, 255], 230); D.aux(x, y, 0, 240); }
+      }
     }
   }
   // the glint on the blade during the wind-up (normal cut tell)
@@ -437,20 +450,18 @@ export function drawRonin(r, D, cam, t) {
 
 export function roninLights(r) {
   if (!r || r.gone) return [];
-  const out = [{ x: r.x, y: r.y - 26, radius: 34, r: 0.35, g: 0.7, b: 0.95, haze: 0.3, shadow: false, flash: true }];
-  if (r.state === 'sandeTell' || roninSandeOn(r)) out.push({ x: r.x, y: r.y - 28, radius: 80, r: 0.4, g: 2.4, b: 2.8, haze: 1.0, shadow: false, flash: true });
+  const out = [{ x: r.x, y: r.y - 21, radius: 34, r: 0.35, g: 0.7, b: 0.95, haze: 0.3, shadow: false, flash: true }];
+  if (r.state === 'sandeTell' || roninSandeOn(r)) out.push({ x: r.x, y: r.y - 22, radius: 80, r: 0.4, g: 2.4, b: 2.8, haze: 1.0, shadow: false, flash: true });
   if (r.state === 'lungeTell' || r.state === 'sandeWind') out.push({ x: r.x + r.facing * 10, y: r.y - 16, radius: 26, r: 1.6, g: 2.2, b: 2.6, haze: 0.6, shadow: false, flash: true });
   if (r.state === 'lunge' || r.state === 'sandeStrike') out.push({ x: r.x + r.facing * 16, y: r.y - 16, radius: 60, r: 1.4, g: 2.4, b: 2.8, haze: 0.9, shadow: false, flash: true });
   return out;
 }
 
-// HUD: his name and 5 segments; his line in a small box over his head (screen space).
+// HUD: '???' and one plain bar; his line in a small box over his head (screen space).
 export function drawRoninBar(r, hud) {
   if (!r || r.gone || r.state === 'leave' && !r.line) return;
-  const name = 'THE RONIN', W = 480, segW = 22, gap = 3, total = K.HITS * segW + (K.HITS - 1) * gap, x0 = Math.floor((W - total) / 2);
-  hud.rect(x0 - 4, 4, total + 8, 20, [8, 7, 12], 190);
-  drawText(hud, name, Math.floor((W - textWidth(name)) / 2), 7, r.barFlash > 0 ? [230, 255, 255] : [190, 235, 245]);
-  for (let i = 0; i < K.HITS; i++) { const left = i >= r.hits; hud.rect(x0 + i * (segW + gap), 16, segW, 4, left ? [70, 210, 240] : [30, 40, 48]); if (left) hud.rect(x0 + i * (segW + gap), 16, segW, 1, [190, 250, 255]); }
+  // Justin, Dec 4: one plain bar (no segments) and no name: he is '???'
+  drawHealthBar(hud, r, '???', 1 - r.hits / K.HITS, [70, 210, 240], [190, 250, 255], r.barFlash > 0 ? [230, 255, 255] : [190, 235, 245]);
 }
 export function drawRoninLine(r, hud, cam) {
   if (!r || !r.line) return;

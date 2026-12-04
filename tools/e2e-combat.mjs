@@ -61,24 +61,32 @@ async function open(q = 'room=m1') {
   check('no page errors', !errors.length, errors.slice(0, 3));
   await page.close();
 }
-{ // 2. no slash lunge (Justin, Dec 3: removed from Kit, given to the Ronin): a slash never moves Kit
+{ // 2. no slash lunge (Justin, Dec 3), but every air slash nudges Kit very slightly along the aim (Justin, Dec 4).
+  // The nudge must never replace a jump: a few px of extra height at most, even with every swing spammed.
   const { page, ev } = await open();
-  const r = await ev(() => { // in the air with Up held, slashing straight up: no boost
-    const p = __arena(); __key('Space', true); __step(2); __key('Space', false); __step(6);
-    __key('KeyW', true); const vy0 = p.vy; __click(0, p.x, p.y - 200); let minVy = 0; for (let i = 0; i < 12; i++) { __step(1); minVy = Math.min(minVy, p.vy); } __key('KeyW', false);
-    return { vy0: Math.round(vy0), minVy: Math.round(minVy) };
+  const r = await ev(() => {
+    const peak = (swings, sideways) => { // jump, then swing up (or sideways) on the way up; highest point and top side speed
+      const p = __arena(); __step(20); const y0 = p.y; __key('Space', true); __step(14); __key('Space', false);
+      let minY = p.y, maxVx = 0;
+      let n = 0, last = -99; for (let i = 0; i < 90; i++) { if (n < swings && (n ? i - last >= 20 : p.vy > -30)) { n++; last = i; __click(0, sideways ? p.x + 200 : p.x, sideways ? p.y - 7 : p.y - 200); } __step(1); minY = Math.min(minY, p.y); maxVx = Math.max(maxVx, Math.abs(p.vx)); if (p.grounded) break; }
+      return { h: y0 - minY, maxVx };
+    };
+    const plain = peak(0), one = peak(1), spam = peak(3), side = peak(1, true);
+    return { plain: +plain.h.toFixed(1), one: +one.h.toFixed(1), spam: +spam.h.toFixed(1), sideVx: Math.round(side.maxVx) };
   });
-  check('a slash in the air never boosts Kit (no air dash)', r.minVy >= r.vy0 - 5, r);
+  check('an air slash up lifts Kit a little (0.5 to 6 px over a plain jump)', r.one - r.plain >= 0.5 && r.one - r.plain <= 6, r);
+  check('spamming air slashes never adds more than 8 px (it can not replace a jump)', r.spam - r.plain <= 8, r);
+  check('a sideways air slash nudges Kit along the aim (side speed 40 to 200)', r.sideVx >= 40 && r.sideVx <= 200, r);
   const r3 = await ev(() => { // a plain click on the ground slashes in place
     const p = __arena(); __step(20); p.vx = 0; const x0 = p.x; __click(0, p.x + 80, p.y - 8); __step(15);
     return { moved: Math.round(Math.abs(p.x - x0)) };
   });
-  check('a plain click slashes in place', r3.moved <= 8, r3);
+  check('a plain click on the ground slashes in place', r3.moved <= 8, r3);
   const r4 = await ev(() => { // holding toward the aim: no faster than a run
     const p = __arena(); __step(20); p.vx = 0; const x0 = p.x; __key('KeyD', true); __click(0, p.x + 80, p.y - 8); let maxVx = 0; for (let i = 0; i < 8; i++) { __step(1); maxVx = Math.max(maxVx, Math.abs(p.vx)); } __key('KeyD', false);
     return { moved: Math.round(Math.abs(p.x - x0)), maxVx: Math.round(maxVx) };
   });
-  check('holding toward the aim while slashing never moves Kit faster than a run', r4.maxVx <= 130, r4);
+  check('a ground slash never moves Kit faster than a run (180)', r4.maxVx <= 182, r4);
   await page.close();
 }
 { // 3. time slow: Shift slows the world, drains the meter, snaps back when empty
@@ -162,7 +170,7 @@ async function open(q = 'room=m1') {
 }
 { // 7. every room has far more enemies and some items now
   const { page, ev } = await open();
-  const ids = fs.readdirSync(path.join(root, 'docs/blockouts')).map((f) => f.replace('.txt', '')).sort();
+  const ids = fs.readdirSync(path.join(root, 'docs/blockouts')).map((f) => f.replace('.txt', '')).filter((id) => /^(m[1-3]|s[1-4]|k[1-3]|t[1-4])$/.test(id)).sort(); // the free-roam world; Justin's stage rooms (m4+, s5+, k4+, t5+) are hand-placed only
   const counts = await ev(async (ids) => {
     const { ROOMS } = await import('/src/game/rooms/index.js'); const E = await import('/src/game/enemies.js');
     const o = {}; for (const id of ids) { const r = ROOMS[id](); o[id] = [r.enemies.length, E.populate(r, 1).length, E.populateItems(r, 2).length]; } return o;

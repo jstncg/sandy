@@ -7,6 +7,12 @@ import { C, sign, farLayer, midLayer, window_, acUnit, drainPipe, laundry } from
 
 export const THEMES = {
   market: { wall: hex('#2f2a33'), wallDark: hex('#1d1a22'), lip: hex('#5a5662'), back: hex('#16141c'), ambient: [0.13, 0.115, 0.18], sky: [0.02, 0.018, 0.034], backWall: false },
+  // Justin's hand-drawn Gom Market sections (m4-m6, Dec 4): lighter concrete with a bright lip so every wall and ledge reads
+  gom: { wall: hex('#4c4656'), wallDark: hex('#2c2834'), lip: hex('#9a94a8'), back: hex('#16141c'), ambient: [0.16, 0.14, 0.21], sky: [0.02, 0.018, 0.034], backWall: false, minDepth: 0.72 },
+  // Justin's hand-drawn stage 2 building (s5-s7, Dec 4): an interior, lighter walls with a bright lip, a lit back wall
+  block: { wall: hex('#474a58'), wallDark: hex('#2a2c36'), lip: hex('#a4a8bc'), back: hex('#22232e'), ambient: [0.16, 0.15, 0.21], sky: [0.02, 0.018, 0.034], backWall: true, indoor: true, minDepth: 0.72 },
+  // Justin's hand-drawn stage 3 roofs (k4-k6, Dec 4): outdoors, lighter concrete with a bright lip
+  rooftop: { wall: hex('#4a4452'), wallDark: hex('#2b2731'), lip: hex('#a29ab2'), back: hex('#120f16'), ambient: [0.16, 0.14, 0.21], sky: [0.02, 0.018, 0.034], backWall: false, minDepth: 0.72 },
   stacks: { wall: hex('#2c2e36'), wallDark: hex('#191a20'), lip: hex('#55586a'), back: hex('#14151b'), ambient: [0.12, 0.12, 0.17], sky: [0.016, 0.016, 0.03], backWall: true },
   skyline: { wall: hex('#2a2630'), wallDark: hex('#18151d'), lip: hex('#5c5466'), back: hex('#120f16'), ambient: [0.14, 0.125, 0.19], sky: [0.016, 0.014, 0.028], backWall: false },
   tower: { wall: hex('#2e2826'), wallDark: hex('#1a1614'), lip: hex('#6a5a4e'), back: hex('#141010'), ambient: [0.11, 0.1, 0.12], sky: [0.01, 0.01, 0.014], backWall: true, indoor: true },
@@ -51,7 +57,7 @@ export function dressRoom(room, themeName = 'market', opts = {}) {
         const px = x * TILE + i, py = y * TILE + j;
         const mortar = (py % 4 === 3) || ((px + (py >> 2) % 2 * 4) % 8 === 7);
         const base = mortar ? th.wallDark : shade(th.wall, 0.85 + hash2(px >> 3, py >> 2) * 0.25);
-        play.px(px, py, shade(base, 1.05 - depth * 0.16));
+        play.px(px, py, shade(base, Math.max(th.minDepth || 0, 1.05 - depth * 0.16)));
       }
       if (!T(x, y - 1)) { // walkable top
         play.rect(x * TILE, y * TILE, TILE, 1, th.lip);
@@ -105,6 +111,18 @@ export function dressRoom(room, themeName = 'market', opts = {}) {
         for (const z of room.hazards) {
           const sx = z.x - cx, sy = z.y - cy;
           if (sx < -8 || sx > W || sy < -8 || sy > H) continue;
+          if (z.off) continue; // its breaker is off: the wall is dead
+          if (z.arc) { // live arcs: jagged blue-white bolts flickering top to bottom of the tile (Dec 4: roll through)
+            for (let k = 0; k < 2; k++) {
+              const fr = Math.floor(t * 24) + k * 7; let ax = sx + 1 + Math.floor(hash2(z.x + k, fr) * (z.w - 2));
+              for (let j = 0; j < z.h; j++) {
+                ax += hash2(z.x + j, fr + j) < 0.33 ? -1 : hash2(z.x + j, fr + j) > 0.66 ? 1 : 0;
+                const c = hash2(ax, fr + j * 3) > 0.7 ? [255, 255, 255] : [120, 200, 255];
+                dyn.px(ax, sy + j, c); dyn.aux(ax, sy + j, 0, 255);
+              }
+            }
+            continue;
+          }
           for (let i = 0; i < z.w; i++) {
             const wy = sy + 2 + Math.round(Math.sin((z.x + i) * 0.7) * 1);
             dyn.px(sx + i, wy, [24, 22, 30]);

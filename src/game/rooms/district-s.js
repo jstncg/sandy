@@ -1083,6 +1083,7 @@ function shanty(L, x, base, w, h, seed) {
 // ---------------------------------------------------------------------------------------------------------------
 
 export function dress(room, id) {
+  if (!ROOMCFG[id]) return dressRoom(room, 'block', { seed: id.charCodeAt(1) * 13 + id.charCodeAt(0) }); // Justin's stage 2 (s5-s7, Dec 4)
   const cfg = ROOMCFG[id];
   const { tw, th, w, h, tiles } = room;
   const T = (x, y) => (x < 0 || y < 0 || x >= tw || y >= th) ? 1 : tiles[y * tw + x];
@@ -1231,3 +1232,5 @@ function buildDyn(room, cfg, out) {
     }
   };
 }
+
+import { dressRoom } from './dress.js';

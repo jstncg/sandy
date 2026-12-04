@@ -77,7 +77,7 @@ function err(_, m) { console.log('  ERROR ' + m); errors++; }
 function checkZone(z, room, E, W, nextZone) {
   const { tw, th } = room;
   const hazard = new Set();
-  for (const h of room.hazards || []) hazard.add(Math.floor((h.x + 1) / TILE) + ',' + Math.floor((h.y + 1) / TILE));
+  for (const h of room.hazards || []) if (!h.arc) hazard.add(Math.floor((h.x + 1) / TILE) + ',' + Math.floor((h.y + 1) / TILE)); // live arcs (z): a roll passes, so they're open ground here
   const base = (tx, ty) => (tx < 0 || tx >= tw ? SOLID : ty < 0 ? EMPTY : ty >= th ? SOLID : room.tiles[ty * tw + tx]);
   const g = z.gate;
   const inGate = (tx, ty) => g && tx >= g.tx && tx < g.tx + g.tw && ty >= g.ty && ty < g.ty + g.th;
@@ -90,7 +90,7 @@ function checkZone(z, room, E, W, nextZone) {
   if (z.prompt && z.prompt.length >= 40) E(`prompt is ${z.prompt.length} chars (keep it under 40)`);
   if (box.x0 < 0 || box.y0 < 0 || box.x1 > room.w || box.y1 > room.h) E(`box ${JSON.stringify(box)} leaves the room (${room.w}x${room.h})`);
   if (box.x1 - box.x0 > 720 || box.y1 - box.y0 > 420) W(`box is ${box.x1 - box.x0}x${box.y1 - box.y0} px (more than 1.5 screens)`);
-  if ((z.enemies || []).some((e) => e.kind !== 'turret') && !g) E('zone has enemies but no gate');
+  if ((z.enemies || []).some((e) => e.kind !== 'turret') && !g && !z.free) E('zone has enemies but no gate'); // free: a switch holds the exit instead (2-2)
   if (!z.next && !z.boss && !z.ronin) E('zone has no next rect'); // a boss zone ends on the boss's death, the sewers on the Ronin leaving
 
   // ---- standing spots

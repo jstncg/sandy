@@ -45,7 +45,7 @@ for (const a of order) {
   body += `__m[${JSON.stringify(name)}] = (() => {\n${src}\nreturn { ${names.join(', ')} };\n})();\n`;
 }
 const loader = `\n'use strict';\n{\nconst __m = {};\ntry {\n${body.replace(/<\/script/g, '<\\/script')}\n} catch (e) { document.body.insertAdjacentHTML('beforeend', '<pre style="color:#f88;padding:16px">' + String(e && e.stack || e).replace(/[<&]/g, '') + '</pre>'); throw e; }\n}`;
-const html = `<title>Small Change</title>
+const html = `<title>Sandy</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
   html, body { margin: 0; height: 100%; background: #050409; overflow: hidden; color-scheme: dark; }
@@ -57,10 +57,12 @@ const html = `<title>Small Change</title>
 fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
 fs.writeFileSync(path.join(root, 'dist/index.html'), html);
 console.log('dist/index.html', (html.length / 1024).toFixed(1) + ' KB,', order.length, 'modules');
-// optional real music: music/track.mp3 ships next to the page (fetched at runtime; the synth loop plays if missing)
-const trackSrc = path.join(root, 'music/track.mp3');
-if (fs.existsSync(trackSrc)) {
+// real music (Dec 4): music/main.mp3, boss.mp3 and ronin.mp3 ship next to the page (fetched at runtime; the synth loop
+// plays if one is missing)
+for (const name of ['main', 'boss', 'ronin']) {
+  const src = path.join(root, `music/${name}.mp3`);
+  if (!fs.existsSync(src)) continue;
   fs.mkdirSync(path.join(root, 'dist/music'), { recursive: true });
-  fs.copyFileSync(trackSrc, path.join(root, 'dist/music/track.mp3'));
-  console.log('dist/music/track.mp3', (fs.statSync(trackSrc).size / 1048576).toFixed(1) + ' MB');
+  fs.copyFileSync(src, path.join(root, `dist/music/${name}.mp3`));
+  console.log(`dist/music/${name}.mp3`, (fs.statSync(src).size / 1048576).toFixed(1) + ' MB');
 }

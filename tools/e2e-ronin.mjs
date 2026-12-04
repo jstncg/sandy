@@ -19,7 +19,7 @@ const server = http.createServer((req, res) => { const p = path.join(root, decod
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 let fails = 0, checks = 0;
-const MIN_CHECKS = 14; // vacuous-truth guard
+const MIN_CHECKS = 16; // vacuous-truth guard
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 
 const HELPERS = () => {
@@ -130,22 +130,25 @@ check('a death restarts the whole fight (no hits on him)', rs.state === 'play' &
 // 5. his Sandevistan, Kit misses the window (off, held from before, or too late): Kit never sees him move and dies
 const miss = await ev(() => {
   const out = {};
-  for (const mode of ['off', 'early', 'late']) {
+  for (const mode of ['off', 'early', 'late', 'slow']) {
     const { p, r, g } = __setup(140, null, 330, null, { sande: mode === 'early' ? 99 : 0, actT: 0 });
     if (mode === 'early') { __key('ShiftLeft', true); __step(20); r.sandeT = 0; r.actT = 0; }
     let tell = 0; for (let i = 0; i < 90 && r.state !== 'sandeTell'; i++) __step(1);
     const x0 = r.x; let deadAt = -1, f = 0;
-    for (; f < 60; f++) {
-      if (mode === 'late' && f === 29) __key('ShiftLeft', true); // 0.5 s after the tell started (the first window is 0.45 s)
+    for (; f < 90; f++) {
+      if (mode === 'late' && f === 53) __key('ShiftLeft', true); // 0.88 s after the tell started (the first window is 0.8 s)
+      if (mode === 'slow' && f === 40) __key('ShiftLeft', true); // 0.67 s: a slow reaction still makes the first window (Dec 4: forgiving)
       __step(1); if (r.state === 'sandeTell') tell++;
       if (__dead()) { deadAt = f; break; }
+      if (mode === 'slow' && r.matched) { r.state = 'hunt'; r.t = 0; r.sandeT = 99; r.actT = 99; break; } // matched: call off his strike so the next test starts clean
     }
     out[mode] = { tellSecs: +(tell / 60).toFixed(2), diedAfter: +(deadAt / 60).toFixed(2), jumped: Math.round(Math.abs(r.x - x0)), matched: !!r.matched };
     __key('ShiftLeft', false); __step(30); __click(240, 200); for (let i = 0; i < 240 && g.state !== 'play'; i++) __step(1);
   }
   return out;
 });
-check("missed window (off / held from before / pressed late): a 0.25 s tell, then he's through Kit and Kit dies when the 0.45 s window closes", ['off', 'early', 'late'].every((m) => !miss[m].matched && miss[m].tellSecs >= 0.2 && miss[m].tellSecs <= 0.28 && miss[m].diedAfter >= 0.4 && miss[m].diedAfter <= 0.5 && miss[m].jumped > 100), miss);
+check("missed window (off / held from before / pressed late): a 0.5 s tell, then he's through Kit and Kit dies when the 0.8 s window closes", ['off', 'early', 'late'].every((m) => !miss[m].matched && miss[m].tellSecs >= 0.45 && miss[m].tellSecs <= 0.55 && miss[m].diedAfter >= 0.75 && miss[m].diedAfter <= 0.85 && miss[m].jumped > 50), miss);
+check('a slow reaction (Shift 0.67 s after the tell starts) still makes the first window', miss.slow.matched, miss.slow);
 
 // 6. the duel: Kit's on too, both in real time; a parry opens him for one cut, and the cut snaps Kit's slow off
 const duel = await ev(() => {
@@ -220,6 +223,17 @@ const fin = await ev(() => {
 });
 check('the 5th cut: they part, he says his line, leaves up the manhole, and the game ends', fin.hits === 5 && fin.parting === 'parting' && fin.line === 'WE CAN CONTINUE THIS ANOTHER TIME..' && fin.gone && fin.state === 'end', fin);
 check('no page errors', !errors.length, errors.slice(0, 3));
+// movement ratios (Justin, Dec 4): Kit is faster than every enemy, and the ??? is exactly 10% slower than Kit in every stat
+{
+  const { T } = await import(path.join(root, 'src/game/tuning.js'));
+  const { RONIN, SLOWER } = await import(path.join(root, 'src/game/ronin.js'));
+  const pairs = { RUN: T.RUN, ACC: T.ACCEL, WJ_VX: T.WALL_JUMP_AWAY_VX, ROLL: T.ROLL_SPEED, SLIDE: T.ROLL_SPEED, LUNGE: T.ROLL_SPEED, AIR_DASH: T.ROLL_SPEED, SANDE_LUNGE: T.ROLL_SPEED, SANDE_RUN: T.RUN };
+  const off = Object.entries(pairs).filter(([k, v]) => Math.abs(RONIN[k] - 0.9 * v) > 1e-9).map(([k, v]) => ({ k, ronin: RONIN[k], kit: v }));
+  check('??? moves at exactly 90% of Kit in every speed stat, and jumps exactly as high', SLOWER === 0.9 && off.length === 0 && RONIN.JUMP === T.JUMP && RONIN.WJ_VY === T.WALL_JUMP_VY && RONIN.G === T.GRAVITY, { SLOWER, off });
+  const src = fs.readFileSync(path.join(root, 'src/game/enemies.js'), 'utf8');
+  const runs = [...src.matchAll(/(\w+): \{[^}]*\brun: (\d+)/g)].map((m) => ({ kind: m[1], run: +m[2] }));
+  check('Kit outruns every enemy kind, and ??? outruns them too', runs.length >= 5 && runs.every((e) => e.run < RONIN.RUN && RONIN.RUN < T.RUN), { kit: T.RUN, ronin: RONIN.RUN, fastest: runs.sort((a, b) => b.run - a.run)[0] });
+}
 await browser.close(); server.close();
 if (checks < MIN_CHECKS) { fails++; console.log(`FAIL  vacuous run: only ${checks} of ${MIN_CHECKS} checks ran`); }
 console.log(fails ? `${fails} FAILED` : `ALL PASS (${checks} checks)`);

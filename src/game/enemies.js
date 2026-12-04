@@ -65,7 +65,7 @@ export function resetEnemy(e, force) {
 
 export const isAlive = (e) => !e.dead;
 // Turrets (and anything else mounted) don't hold the gate shut.
-export const countsForClear = (e) => e.kind !== 'turret';
+export const countsForClear = (e) => e.kind !== 'turret' || !!e.mustKill; // a mustKill turret holds the gate too (Justin, Dec 4)
 
 // A turret's def x, y is its mount point. mount: 'ceiling' (hangs below) or 'wall' (sticks out toward `face`).
 // Unset: decided on the first update from the room (solid just above the point = ceiling).
@@ -93,7 +93,7 @@ export function sees(e, p, room) {
 }
 
 function hazardAt(room, x, y, pad = 0) {
-  for (const h of room.hazards || []) if (x >= h.x - pad && x <= h.x + h.w + pad && y >= h.y - pad && y <= h.y + h.h + pad) return true;
+  for (const h of room.hazards || []) if (!h.off && x >= h.x - pad && x <= h.x + h.w + pad && y >= h.y - pad && y <= h.y + h.h + pad) return true;
   return !!(room.propHazard && room.propHazard(x, y, pad)); // live zap strips from props.js
 }
 const floorAt = (room, x, y) => { const t = tileAt(room, Math.floor(x / TILE), Math.floor(y / TILE)); return t === SOLID || t === ONEWAY; };
@@ -187,6 +187,7 @@ export function updateEnemy(e, p, room, dt, events, time, bullets) {
     if (dist > ET.LOSE_DIST) e.farT += dt; else e.farT = 0;
     if (e.farT > ET.LOSE_TIME && !e.hunt) { /* alarm men (e.hunt) never give up */ e.state = 'patrol'; e.act = null; e.aim = null; e.timer = 0.6; e.farT = 0; }
     else if (p.caught) { e.aim = null; e.pump = 0; if (e.act !== 'recover') e.act = GUN[e.kind] ? 'move' : 'chase'; }
+    else if (e.goTo != null) { e.aim = null; e.act = 'chase'; e.facing = sign(e.goTo - e.x) || e.facing; targetVx = e.facing * K.run; } // to a corridor (corridors.js)
     else if (GUN[e.kind]) targetVx = fightGunman(e, p, room, dt, events, bullets, K, dx, dy, dist);
     else targetVx = fightMelee(e, p, room, dt, events, K, dx, dy);
   }

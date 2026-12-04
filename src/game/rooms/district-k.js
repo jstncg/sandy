@@ -1630,5 +1630,7 @@ export function dress(room, id) {
   if (id === 'k1') return dressK1(room);
   if (id === 'k2') return dressK2(room);
   if (id === 'k3') return dressK3(room);
-  return room;
+  return dressRoom(room, 'rooftop', { seed: id.charCodeAt(1) * 13 + id.charCodeAt(0) }); // Justin's stage 3 (k4-k6, Dec 4)
 }
+
+import { dressRoom } from './dress.js';

@@ -1,94 +1,72 @@
-// Floor 2, The Stacks (rooms s1 then s2): gunmen everywhere, so slowing time is the way to live.
-// Study section 15 (floor 2 table) and 15b templates; Celeste order: intro, test, harder test, new enemy (turret),
-// breather, combination, set piece. Check with `node tools/check-floors.mjs 2`.
-// s1 is one open room with a loop (under and over the towers), so its gates are full-height columns; zone 2-4 closes
-// the same column behind Kit that 2-3 opened. s2 is a canyon, so its gates are horizontal (wall to wall).
-const T = (x, y, face, patrol = null) => ({ kind: 'thug', x, y, face, patrol, turnEvery: 0 });
-const G = (x, y, face) => ({ kind: 'gunman', x, y, face, patrol: null, turnEvery: 0 });
+// Floor 2, The Stacks: Justin's own layout (Dec 4), built from his three drawings (rooms s5, s6, s7, one screen each).
+// Every climb is a plain jump (4 or 5 tiles up at most, Kit jumps 6); tools/check-reach.mjs --nowall proves it.
+// New this stage: shutter doors (slash one open with a man behind it and the flying panel kills him), corridors in the
+// back wall that alerted men use to change storeys and come out fighting, and a switch that kills an electric wall.
+// The old seven zones over s1/s2 are in git history (before Dec 4).
+const T = (x, y, face, patrol = null) => ({ kind: 'thug', x, y, face, patrol, turnEvery: patrol ? 0 : undefined });
+const door = (tx, ty, th, face = -1) => ({ kind: 'door', tx, ty, th, face });
+const corridor = (id, x, y, to) => ({ kind: 'corridor', id, x, y, to });
 
 export const FLOOR = {
-  id: 2, name: 'THE STACKS', sub: 'SLOW DOWN OR DIE',
+  id: 2, name: 'THE STACKS', sub: 'BREAK IN, GET OUT',
   zones: [
-    // 2-1 safe intro (template B, one gunman): a gunman on the first fire-escape landing above the street, nothing
-    // else. Slow time, slash his shot back or jump up through the landing and cut him.
+    // 2-1 (his drawing 1, room s5): a building. Lower corridor in from the left, stairs up the diagonal well to the upper
+    // storey. A shutter door on each storey; corridors (dark doorways) link the storeys: lower 29 <-> upper 37,
+    // lower 50 <-> upper 54. Men pace until they notice Kit; then they come up or down through the corridors to him.
+    // Every man down, then out of the upper storey on the right.
     {
-      id: '2-1', room: 's1',
-      box: { x0: 0, y0: 274, x1: 208, y1: 544 },
-      entry: { x: 28, y: 512 },
-      gate: { tx: 25, ty: 1, tw: 1, th: 63 },
-      next: { x0: 216, y0: 8, x1: 232, y1: 512 },
-      enemies: [G(170, 472, 1)],
-      items: [], props: [],
-      prompt: 'HOLD SHIFT: SANDEVISTAN SLOWS TIME',
-    },
-    // 2-2 first test (template A, two floors): one gunman on a fire-escape landing, one on the street ahead. They fire
-    // in turn; slow time, deflect one shot into the other gunman, then deal with the last.
-    {
-      id: '2-2', room: 's1',
-      box: { x0: 200, y0: 274, x1: 464, y1: 544 },
-      entry: { x: 232, y: 512 },
-      gate: { tx: 57, ty: 1, tw: 1, th: 63 },
-      next: { x0: 472, y0: 8, x1: 488, y1: 512 },
-      enemies: [G(280, 352, 1), G(440, 512, 1)],
-      items: [], props: [],
-    },
-    // 2-3 harder test (template D, stacked landings): three gunmen in the passage under the towers, two on the
-    // stacked landings under the light well and one on the street. Slow time early and work up or around.
-    {
-      id: '2-3', room: 's1',
-      box: { x0: 456, y0: 274, x1: 696, y1: 544 },
-      entry: { x: 484, y: 512 },
-      gate: { tx: 85, ty: 1, tw: 1, th: 63 },
-      next: { x0: 696, y0: 8, x1: 712, y1: 512 },
-      enemies: [G(590, 472, 1), G(590, 432, 1), G(660, 512, 1)],
-      items: [], props: [],
-    },
-    // 2-4 new enemy (template D, lookout): the gate slams shut behind Kit. Climb the tall wall to the balcony while a
-    // lookout turret on the wall fires one shot, then cools down 2 s: roll or deflect its shot, climb in the gap.
-    // Three thugs hold the balcony. The way out is back over the tower, so the next rect is behind the gate.
-    {
-      id: '2-4', room: 's1',
-      box: { x0: 680, y0: 0, x1: 960, y1: 544 },
-      entry: { x: 716, y: 512 },
-      gate: { tx: 85, ty: 1, tw: 1, th: 63 },
-      next: { x0: 664, y0: 8, x1: 680, y1: 512 },
+      id: '2-1', room: 's5',
+      box: { x0: 0, y0: 0, x1: 480, y1: 272 },
+      entry: { x: 16, y: 232 },
+      gate: { tx: 59, ty: 6, tw: 1, th: 6 },
+      next: { x0: 472, y0: 48, x1: 488, y1: 96 },
       enemies: [
-        { kind: 'turret', id: 'lookout-s1', x: 800, y: 320, face: -1, patrol: null, turnEvery: 0 },
-        T(840, 160, -1), T(890, 160, 1), T(930, 160, -1),
+        T(256, 232, 1, [244, 280]), T(324, 232, -1, [304, 372]), T(340, 232, 1, [316, 392]), T(440, 232, -1, [416, 468]),
+        T(276, 96, 1, [256, 300]), T(396, 96, -1, [336, 424]), T(408, 96, 1, [376, 460]),
       ],
-      items: [], props: [{ kind: 'sign', x: 900, y: 330, w: 14, h: 30 }], // a tall neon sign so the dark right half reads at the start
+      items: [],
+      props: [
+        door(36, 23, 6), door(39, 6, 6),
+        corridor('L1', 236, 232, 'U1'), corridor('L2', 404, 232, 'U2'), corridor('U1', 300, 96, 'L1'), corridor('U2', 436, 96, 'L2'),
+      ],
+      prompt: 'SLASH A DOOR OPEN ON A MAN BEHIND IT',
     },
-    // 2-5 breather (template G): no enemies. Walk the tower tops in the rain toward the roofline gap and the canyon
-    // above; jump up through it.
+    // 2-2 (his drawing 2, room s6): up onto the long platform (four men, a door through the wall on top) or along the
+    // floor under it (four men, live arcs to roll through, a door). The switch on the high box kills the electric wall
+    // in front of the exit: up 4 from the platform's end, or floor -> pillar -> box. The pit has two more men on a
+    // platform. Only the switch holds the exit (Justin: "the orange is a switch that users need to hit").
     {
-      id: '2-5', room: 's1',
-      box: { x0: 296, y0: 0, x1: 696, y1: 544 },
-      entry: { x: 650, y: 64 },
-      next: { x0: 320, y0: -32, x1: 400, y1: 26 }, // any hop into or beside the gap counts (fun check: never left the zone)
-      enemies: [], items: [], props: [],
+      id: '2-2', room: 's6', free: true,
+      box: { x0: 0, y0: 0, x1: 480, y1: 272 },
+      entry: { x: 16, y: 176 },
+      next: { x0: 472, y0: 176, x1: 488, y1: 208 },
+      enemies: [
+        T(128, 160, 1, [100, 168]), T(157, 160, -1, [104, 170]), T(196, 160, 1, [192, 262]), T(246, 160, -1, [192, 262]),
+        T(102, 208, 1, [60, 166]), T(142, 208, -1, [60, 166]), T(206, 208, 1, [192, 226]), T(258, 208, -1, [246, 300]),
+        T(364, 224, 1), T(396, 224, -1),
+      ],
+      items: [],
+      props: [door(22, 17, 3), door(29, 22, 4), { kind: 'breaker', x: 356, y: 122, links: ['fence'] }],
+      prompt: 'SLASH THE SWITCH TO KILL THE POWER',
     },
-    // 2-6 combination (template A, zig-zag landings): three thugs rush on the canyon floor and the landings while two
-    // gunmen cover from the landings above. Kill the gunmen first under slow time, or use the thugs as cover. Then
-    // wall-jump up the chimney beside the pillar to the gate under the laundry floor.
+    // 2-3 (his drawing 3, room s7), the stage finale: in under the slab, up the right side (three small platforms, a
+    // laser on the slab's end), along the slab, up the floating platform and the pillar to the high left platform (a
+    // laser on the left wall), then a running jump onto the long top platform and out the top right. Every man and
+    // both lasers down first.
     {
-      id: '2-6', room: 's2',
-      box: { x0: 0, y0: 568, x1: 640, y1: 1088 },
-      entry: { x: 156, y: 1056 },
-      gate: { tx: 1, ty: 71, tw: 50, th: 1 },
-      next: { x0: 8, y0: 528, x1: 408, y1: 560 },
-      enemies: [T(400, 1056, 1), T(560, 1056, -1), T(330, 920, -1), G(200, 880, 1), G(470, 976, 1)],
-      items: [], props: [{ kind: 'sign', x: 388, y: 1000, w: 28, h: 12 }],
-    },
-    // 2-7 set piece (template D at full height): the open canyon climb. Three gunmen on the wall steps and a ledge
-    // fire across while Kit wall-climbs; one thug waits at the top step. Slow time on each exposed jump; the lantern
-    // halfway refills the lunge. The way out is up through the roofline gap.
-    {
-      id: '2-7', room: 's2',
-      box: { x0: 0, y0: 0, x1: 640, y1: 576 },
-      entry: { x: 40, y: 560 },
-      gate: { tx: 64, ty: 0, tw: 8, th: 1 },
-      next: { x0: 512, y0: -32, x1: 576, y1: 6 },
-      enemies: [G(416, 424, 1), G(432, 288, -1), G(240, 256, -1), T(456, 152, -1)],
+      id: '2-3', room: 's7',
+      box: { x0: 0, y0: 0, x1: 480, y1: 272 },
+      entry: { x: 16, y: 248 },
+      gate: { tx: 59, ty: 6, tw: 1, th: 8 },
+      next: { x0: 472, y0: 48, x1: 488, y1: 112 },
+      enemies: [
+        T(340, 248, 1, [300, 364]), T(444, 248, -1, [396, 470]), T(384, 224, -1), T(440, 208, -1),
+        { kind: 'turret', id: 'laser-2-3b', x: 368, y: 200, face: 1, mount: 'wall', mustKill: true, patrol: null, turnEvery: 0 },
+        T(96, 192, 1, [80, 112]), T(196, 192, -1, [168, 232]), T(256, 192, 1, [236, 290]), T(320, 192, -1, [296, 356]),
+        T(140, 152, -1),
+        { kind: 'turret', id: 'laser-2-3a', x: 48, y: 124, face: 1, mount: 'wall', mustKill: true, patrol: null, turnEvery: 0 },
+        T(260, 112, -1, [200, 320]),
+      ],
       items: [], props: [],
     },
   ],

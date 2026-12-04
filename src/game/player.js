@@ -90,6 +90,12 @@ function startSlash(p, input, room, cam, events) {
     const f = Math.pow(0.5, p.airSwings || 0);
     p.airSwings = (p.airSwings || 0) + 1;
     if (p.vy > 0) p.vy *= 1 - (1 - T.SLASH_AIR_FLOAT) * f;
+    // Justin, Dec 4: the cut is strong enough to nudge Kit along it, very slightly. Up: at most n px/s of rise
+    // (about 3 px), never added on top of a jump's rise. Sideways: capped just over a run, and the carry drag fades it.
+    const n = T.SLASH_NUDGE * f, vx0 = Math.abs(p.vx);
+    p.vx += a.x * n; if (Math.abs(a.x) > 0.2) p.nudgeT = T.SLASH_NUDGE_T; // the side push eases off instead of being braked at once
+    const cap = Math.max(vx0, T.RUN + 30); if (Math.abs(p.vx) > cap) p.vx = sign(p.vx) * cap;
+    if (a.y < 0) p.vy = Math.min(p.vy, Math.max(p.vy + a.y * n, -n)); else p.vy += a.y * n * 0.5;
   }
   events.push({ type: 'slash', x: p.x, y: p.y, cx: p.x, cy: p.y - 7, dx: a.x, dy: a.y, boost });
 }
@@ -172,7 +178,8 @@ function stepPlayer(p, input, room, dt, events, cam) {
   p.grounded = onGround(room, p);
   if (p.grounded) {
     p.coyote = T.COYOTE; p.fling = 0;
-    if (!wasGrounded && p.vy >= 0) { p.landT = 0.12; if ((p.lastVy || 0) > 200) { dust(p, 3, -1, 0.7); dust(p, 3, 1, 0.7); } events.push({ type: 'land', x: p.x, y: p.y, v: p.lastVy || 0 }); }
+    if (!wasGrounded && p.vy >= 0) { p.landT = 0.12; p.airSwings = 0; p.nudgeT = 0; // a landing resets the air float and nudge
+      if ((p.lastVy || 0) > 200) { dust(p, 3, -1, 0.7); dust(p, 3, 1, 0.7); } events.push({ type: 'land', x: p.x, y: p.y, v: p.lastVy || 0 }); }
     if (p.dashT <= 0 && p.dashes < 1) p.dashes = 1;
   } else p.coyote -= dt;
   p.dropThrough = Math.max(0, p.dropThrough - dt);
@@ -229,8 +236,11 @@ function stepPlayer(p, input, room, dt, events, cam) {
     const max = p.walking && p.grounded ? T.WALK : T.RUN;
     const air = p.grounded ? 1 : T.AIR_MULT;
     const sl = p.slash && p.slash.t < T.SLASH_ACTIVE + 0.03 ? T.SLASH_CONTROL : 1;
+    if (p.nudgeT > 0) p.nudgeT -= dt;
     if (p.wallLock > 0) p.wallLock -= dt;
-    else if (p.fling && !p.grounded && (dir === 0 || dir === sign(p.vx)) && Math.abs(p.vx) > max) {
+    else if (p.nudgeT > 0 && !p.grounded && (dir === 0 || dir === sign(p.vx)) && Math.abs(p.vx) > (dir ? max : 0)) {
+      p.vx = approach(p.vx, dir * max, T.SLASH_NUDGE_DRAG * dt); // an air slash's nudge fading (Dec 4)
+    } else if (p.fling && !p.grounded && (dir === 0 || dir === sign(p.vx)) && Math.abs(p.vx) > max) {
       p.vx = approach(p.vx, dir * max, T.CARRY_DRAG * dt); // keep lunge momentum, fade it
     } else if (dir !== 0) {
       const turning = sign(p.vx) !== dir && p.vx !== 0;
@@ -457,14 +467,16 @@ function poseFor(s, f, time) {
     const sp = Math.abs(s.vx), k = clamp(sp / T.RUN, 0, 1);
     if (sp > 6) {
       const ph = (s.anim || 0) * 2.0, s1 = Math.sin(ph), c1 = Math.cos(ph);
-      const hip = [0.8 * k, -10.5 - 0.8 * k * Math.abs(s1)];
-      const chest = add(hip, [1.9 * k + 0.3, -6.8]);
+      // Dec 4 (Justin: 'sprinting low like the ronin'): at full speed the hips drop about 2 px and the chest pitches
+      // well forward, longer strides, hands trailing back: a low, sleek sprint.
+      const hip = [1.0 * k, -10.5 + 1.9 * k - 0.7 * k * Math.abs(s1)];
+      const chest = add(hip, [4.0 * k + 0.3, -6.8 + 1.4 * k]);
       const run = {
         hip, chest,
-        aF: [hip[0] + s1 * 4.6 * k + 0.4, -1 - Math.max(0, c1) * 3.4 * k],
-        aB: [hip[0] - s1 * 4.6 * k - 0.4, -1 - Math.max(0, -c1) * 3.4 * k],
-        hB: add(chest, [s1 * 3.0 * k - 0.6, 4.6 - Math.max(0, s1) * 1.6 * k]),
-        hF: add(chest, [-s1 * 1.6 * k + 0.9, 4.4 - Math.max(0, -s1) * 0.8 * k]),
+        aF: [hip[0] + s1 * 5.6 * k + 0.4, -1 - Math.max(0, c1) * 3.0 * k],
+        aB: [hip[0] - s1 * 5.6 * k - 0.4, -1 - Math.max(0, -c1) * 3.0 * k],
+        hB: add(chest, [s1 * 2.0 * k - 0.6 - 2.6 * k, 4.2 - Math.max(0, s1) * 1.2 * k]),
+        hF: add(chest, [-s1 * 1.2 * k + 0.9 - 2.0 * k, 4.4 - Math.max(0, -s1) * 0.8 * k]),
         blade: 1.15 + (2.55 - 1.15) * k + s1 * 0.12,
         hemB: [hip[0] - 4.6 - 2.0 * k + Math.sin(time * 17) * 0.6 * k, -5.2 - 1.8 * k + Math.cos(time * 13) * 0.5 * k],
         hemF: [hip[0] + 2.2 - 0.6 * k, -5.6 - 0.6 * k],
