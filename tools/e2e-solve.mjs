@@ -24,46 +24,111 @@ async function open(zone) {
   await page.evaluate(HELPERS);
   return { page, errors, ev: (fn, a) => page.evaluate(fn, a) };
 }
-// Dec 4: Justin's redrawn stage 2 has no gunmen or turret in 2-1/2-2/2-4 yet, so the three shot-deflection bots below
-// are skipped until a rebuilt stage brings shooters back (point them at that zone then). Floor 3's bots (3-x) and 2-5
-// are off too: those zones were replaced by Justin's layouts. Each stage rebuild adds bots for its own new zones.
-if (false) { // 2-1 and 2-2: stand at the start, slow time as the first shot closes in, slash toward the shooter: it goes back into him
-  for (const zone of ['2-1', '2-2']) {
-    const { page, ev } = await open(zone);
-    const r = await ev(() => {
-      const g = __game, p = g.player, zid = g.zone.id; let f = 0, shooter = null;
-      __key('KeyD', true);
-      for (; f < 600 && !p.caught; f++) {
-        if (g.enemies.some((e) => e.zone === zid && e.state !== 'patrol')) __key('KeyD', false);
-        const b = g.bullets.find((q) => q.owner === 'enemy');
-        if (b && !shooter) shooter = g.enemies.filter((e) => e.zone === zid && !e.dead).sort((a, c) => Math.hypot(a.x - b.x, a.y - b.y) - Math.hypot(c.x - b.x, c.y - b.y))[0];
-        if (b && Math.hypot(b.x - p.x, b.y - (p.y - 8)) < 40) { __key('ShiftLeft', true); __step(1); __click(shooter.x, shooter.y - 14); for (let k = 0; k < 60 && !shooter.dead; k++) __step(1); __key('ShiftLeft', false); break; } // (the rest of the room now wakes up: alive is read the moment he drops)
-        __step(1);
-      }
-      return { secs: +(f / 60).toFixed(2), shooterDead: !!(shooter && shooter.dead), alive: !p.caught, deaths: g.floor.deaths };
-    });
-    check(`${zone}: walk in until seen, slow time, slash toward the shooter as his shot arrives, and it kills him`, r.shooterDead && r.alive, r);
+// Dec 4 pm: stage 2 rebuilt (s5-s7, 150 tiles wide, gunmen back). Its bots below: the back door, a shot slashed back
+// into the gunman on the cutting gantry (the shot-deflection bot), a corridor run, the live arcs, the switch and the
+// electric wall, the laser on the slab's end, and the running jump onto the skybridge. Floor 3's bots (3-x) and 2-5
+// are off: those zones were replaced by Justin's layouts. Each stage rebuild adds bots for its own new zones.
+const clearBut = (keep) => { for (const q of __game.enemies) if (!keep.includes(q) && q.kind !== 'turret') { q.dead = true; q.x = -999; } };
+{ // 2-1: walk up to the back door from the alley and slash it open into the man standing behind it
+  const { page, ev } = await open('2-1');
+  const r = await ev(() => {
+    const g = __game, p = g.player, t = g.enemies.filter((e) => e.zone === '2-1').sort((a, b) => a.x - b.x)[0]; let f = 0;
+    __key('KeyD', true); while (f++ < 300 && p.x < 116 && !p.caught) __step(1); __key('KeyD', false);
+    __click(p.x + 30, p.y - 12); __step(40);
+    return { frames: f, px: Math.round(p.x), manX: t.x, dead: t.dead, alive: !p.caught, deaths: g.floor.deaths };
+  });
+  check('2-1: slashing the back door open kills the man right behind it', r.dead && r.alive && r.deaths === 0, r);
+  await page.close();
+}
+{ // 2-1: the shot-deflection bot. Kit stands in the workshop where the gunman on the cutting gantry sees him; time slows
+  // as his first shot closes in and a slash toward him sends it back into him
+  const { page, ev } = await open('2-1');
+  const r = await ev((a) => {
+    const g = __game, p = g.player, gun = g.enemies.find((e) => e.kind === 'gunman' && e.y === 224); let f = 0, deflected = false;
+    eval(a)([gun]); p.x = 724; p.y = 256; p.facing = 1; __step(2);
+    for (; f < 600 && !p.caught && !gun.dead; f++) {
+      const b = g.bullets.find((q) => q.owner === 'enemy');
+      if (b && !deflected && Math.hypot(b.x - p.x, b.y - (p.y - 8)) < 40) { __key('ShiftLeft', true); __step(1); __click(gun.x, gun.y - 14); deflected = true; for (let k = 0; k < 60 && !gun.dead; k++) __step(1); __key('ShiftLeft', false); }
+      __step(1);
+    }
+    return { secs: +(f / 60).toFixed(2), deflected, shooterDead: gun.dead, alive: !p.caught, deaths: g.floor.deaths };
+  }, clearBut.toString());
+  check('2-1: slow time and slash toward the gantry gunman as his shot arrives: it goes back and kills him', r.deflected && r.shooterDead && r.alive, r);
+  await page.close();
+}
+{ // 2-1: corridors. A ground-floor man who is fighting Kit upstairs ducks into a corridor and comes out on Kit's storey
+  const { page, ev } = await open('2-1');
+  const r = await ev((a) => {
+    const g = __game, p = g.player, e = g.enemies.find((q) => q.zone === '2-1' && q.y === 256 && q.x > 480 && q.x < 620);
+    eval(a)([e]); p.x = 760; p.y = 128; __step(2); p.invuln = 99;
+    e.state = 'fight'; e.act = 'chase'; e.hunt = true; let f = 0, went = false;
+    for (; f < 420 && !(e.y < 140 && e.y > 100); f++) { if (e.inCorr) went = true; __step(1); }
+    return { secs: +(f / 60).toFixed(2), went, y: Math.round(e.y), x: Math.round(e.x) };
+  }, clearBut.toString());
+  check('2-1: an alerted ground-floor man takes a corridor up to Kit\'s storey within 7 s', r.went && r.y === 128, r);
+  await page.close();
+}
+{ // 2-1: the gate. With every man in 2-1 down, the east door on the upper floor opens and Kit walks out into 2-2
+  const { page, ev } = await open('2-1');
+  const r = await ev(() => {
+    const g = __game, p = g.player;
+    const last = g.enemies.filter((q) => q.zone === '2-1').sort((a, b) => a.x - b.x)[0]; // keep the westmost man alive, far from Kit
+    for (const q of g.enemies) if (q.zone === '2-1' && q !== last) { q.dead = true; q.x = -999; }
+    p.x = 1100; p.y = 128; __step(2); __key('KeyD', true); let f = 0; while (f++ < 90 && g.zone.id === '2-1') __step(1); const shut = g.zone.id === '2-1';
+    for (const q of g.enemies) if (q.zone === '2-1') { q.dead = true; q.x = -999; }
+    f = 0; while (f++ < 240 && g.zone.id === '2-1' && !p.caught) __step(1); __key('KeyD', false);
+    return { shut, zone: g.zone.id, alive: !p.caught, frames: f };
+  });
+  check('2-1: the east gate holds while men stand, then opens and leads into 2-2 once they are down', r.shut && r.zone === '2-2' && r.alive, r);
+  await page.close();
+}
+{ // 2-2: the live arcs under the deck: a roll gets through, walking in kills
+  for (const roll of [true, false]) {
+    const { page, ev } = await open('2-2');
+    const r = await ev(([a, roll]) => {
+      const g = __game, p = g.player; eval(a)([]); p.x = 296; p.y = 288; __step(2);
+      __key('KeyD', true); if (roll) { __step(4); __key('KeyS', true); __step(1); __key('KeyS', false); }
+      let f = 0; while (f++ < 60 && !p.caught && p.x < 340) __step(1); __key('KeyD', false); __step(10);
+      return { roll, x: Math.round(p.x), caught: !!p.caught, deaths: g.floor.deaths };
+    }, [clearBut.toString(), roll]);
+    if (roll) check('2-2: a roll carries Kit through the live arcs under the deck', !r.caught && r.deaths === 0 && r.x >= 330, r);
+    else check('2-2 control: walking into the live arcs kills Kit', r.caught || r.deaths > 0, r);
     await page.close();
   }
 }
-if (false) { // 2-4: stand still, watch the turret's laser, slow time when its shot is ~40 px away, slash it back
-  const { page, ev } = await open('2-4');
-  const r = await ev(() => {
-    const g = __game, p = g.player; let seenAim = -1, f = 0, deflected = false;
-    for (; f < 400 && !p.caught && g.state === 'play'; f++) {
-      const t = g.enemies.find((e) => e.kind === 'turret');
-      if (seenAim < 0 && t && t.aim) seenAim = f;
-      const b = g.bullets.find((q) => q.owner === 'enemy');
-      if (b && Math.hypot(b.x - p.x, b.y - (p.y - 8)) < 40 && !g.slow.on) { __key('ShiftLeft', true); __step(1); __click(b.x, b.y); }
-      if (g.bullets.some((q) => q.owner === 'player')) { deflected = true; break; }
-      __step(1);
-    }
-    __key('ShiftLeft', false); __step(1);
-    return { seenAimAt: +(seenAim / 60).toFixed(2), deflected, alive: !p.caught && g.state === 'play', deaths: g.floor.deaths };
-  });
-  check('2-4: the turret waits about 1 s after a (re)start before it aims (faster guns, Justin Dec 3)', r.seenAimAt >= 0.9, r);
-  check('2-4: slow time + a slash when the shot is 40 px away sends it back, Kit alive', r.deflected && r.alive && r.deaths === 0, r);
-  await page.screenshot({ path: path.join(out, '2-4-deflect.png') }); await page.close();
+{ // 2-2: the switch. On the switch house, slash the breaker: the electric wall dies and Kit walks out east into 2-3
+  const { page, ev } = await open('2-2');
+  const r = await ev((a) => {
+    const g = __game, p = g.player; eval(a)([]); p.x = 740; p.y = 160; __step(2);
+    const br = g.props.list.find((q) => q.kind === 'breaker'); __click(br.x, br.y); __step(20);
+    const off = g.room.hazards.filter((z) => z.fence).every((z) => z.off);
+    p.x = 1000; p.y = 288; __step(2); __key('KeyD', true); let f = 0; while (f++ < 300 && g.zone && g.zone.id === '2-2' && !p.caught) __step(1); __key('KeyD', false);
+    return { off, zone: g.zone && g.zone.id, alive: !p.caught, deaths: g.floor.deaths, frames: f };
+  }, clearBut.toString());
+  check('2-2: slashing the switch kills the electric wall and the east floor leads out to 2-3', r.off && r.zone === '2-3' && r.deaths === 0, r);
+  await page.close();
+}
+{ // 2-3: from the top of the fire escape, slash the laser on the slab's end
+  const { page, ev } = await open('2-3');
+  const r = await ev((a) => {
+    const g = __game, p = g.player, t = g.enemies.find((e) => e.id === 'laser-2-3b'); eval(a)([]); p.x = 940; p.y = 256; p.facing = -1; p.invuln = 99; __step(2);
+    __click(t.x, t.y); __step(20);
+    return { dead: !!t.dead, alive: !p.caught };
+  }, clearBut.toString());
+  check('2-3: the laser on the slab\'s end dies to a slash from the fire escape', r.dead && r.alive, r);
+  await page.close();
+}
+{ // 2-3: the finale's honest gap: a running jump from the west balcony lands on the skybridge (7 tiles across, 4 up)
+  const { page, ev } = await open('2-3');
+  const r = await ev((a) => {
+    const g = __game, p = g.player; eval(a)([]); for (const e of g.enemies) if (e.kind === 'turret') { e.dead = true; e.x = -999; }
+    p.x = 150; p.y = 96; __step(2); __key('KeyD', true); let f = 0;
+    while (f++ < 120 && p.x < 222) __step(1);
+    __key('KeyW', true); for (let k = 0; k < 60 && !(p.grounded && p.y <= 64 && k > 5); k++) __step(1); __key('KeyW', false); __key('KeyD', false); __step(5);
+    return { x: Math.round(p.x), y: Math.round(p.y), grounded: p.grounded, alive: !p.caught };
+  }, clearBut.toString());
+  check('2-3: a running jump off the west balcony lands on the skybridge', r.y === 64 && r.x > 288 && r.grounded && r.alive, r);
+  await page.close();
 }
 if (false) { // 3-2: walk straight at the brute's back and slash him
   const { page, ev } = await open('3-2');
