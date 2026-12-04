@@ -3,6 +3,23 @@
 The global tracking file from `PROMPT.md`. Every agent reads it before work and adds to it after: round number, what
 changed, who changed it, why, what the critics found, what was reverted.
 
+## Dec 4, 08:05 UTC: enemy AI, fights, feel (integrator, Justin's 06:00-06:52 notes)
+
+- Enemy AI (enemies.js, new nav.js): a nav graph per zone (floor runs; hop, drop and corridor links; shut doors count as
+  open floor and get pounded). Alerted men plan routes every 0.35 s; gunmen go to the nearest reachable spot with a clear
+  shot. A footing guard refuses any step into a hazard or past a ledge; drops are only planned ones with a 0.22 s pause.
+  Alerts need line of sight (witnesses(): forward view, clear line; 40 px behind); bodies are spotted later; gunshots
+  carry 220 px with a clear line, 90 through walls. Melee: the nearest man each side presses, the rest hold 52-84 px,
+  partners' wind-ups sync within 0.1 s. Def field `group` notices together. Every tell 20% shorter.
+  `tools/e2e-ai.mjs`: all 14 zones, 0 self-kills, 0 ledge falls (204 planned drops), 37/39 gunmen reach a shot.
+- A deflected bullet breaks a wall gun. Replays start at 1x. Hit pause always on (0.06 kill/parry, 0.08 boss hit,
+  0.14 section clear, halved in the Sandevistan). SANDEVISTAN label back over one continuous bar.
+- Audio: music +5.4 dB, rain -2.8 dB (`tools/mix-check.mjs`); Collector = Turbo Killer, fight tracks gain-matched to
+  the theme (`tools/e2e-music.mjs`, within 0.2 dB). Death Racer .m4a from Downloads is corrupt (ffmpeg can't decode).
+- Merged: stage 1 teaching (0jeucz: roll shop + Sandevistan pincer + key glyphs), pits (stage 3 gaps kill, the engine's
+  invisible floor under the room; `tools/e2e-pits.mjs` 30/30), the 2-2 lever, the camera (smoothDamp springs, dead zone,
+  floor snapping; jerk p95 down 10-100x on stages 1-3, stage 4 wall climb worse on acceleration), ??? Round 2 (j6xkw8).
+
 ## Dec 4, 05:35 UTC: polish pass and cold play (integrator)
 
 - Measured: `tools/difficulty.mjs` stage threat 32 / 59 / 71.5 / 86.5 (RAMP OK); `tools/light-meter.mjs` every section
