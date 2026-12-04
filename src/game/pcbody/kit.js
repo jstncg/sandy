@@ -189,7 +189,8 @@ export function createKitBody() {
     disc(at(J.head, [-0.5, -0.1]), 3.25, P.hood);
     poly([at(J.head, [0.6, -3.4]), at(J.head, [-4.1 - hoodPx * 0.6, -3.7 + hoodPx]), at(J.head, [-3.4, -0.6]), at(J.head, [-0.5, -1.0])], P.hood);
     fig.ellipse(U(at(J.head, [1.8, 0.7])), V(at(J.head, [1.8, 0.7])), 1.7 * A, 2.1 * A, P.hair, -rot);
-    fig.ellipse(U(at(J.head, [2.25, 1.65])), V(at(J.head, [2.25, 1.65])), 0.95 * A, 1.15 * A, P.face, -rot);
+    // the face is a sliver inside the dark hood opening (legacy: three skin px), so the opening reads black
+    fig.ellipse(U(at(J.head, [2.25, 1.75])), V(at(J.head, [2.25, 1.75])), 0.6 * A, 0.85 * A, P.face, -rot);
     cap(at(J.head, [2.9, -0.8]), at(J.head, [3.3, -0.2]), 0.5, 0.45, P.hair);   // the fringe over the brow
     cap(at(J.head, [-2.6, 2.6]), at(J.head, [1.0, 3.0]), 0.5, 0.5, P.hoodRim);  // hood rim under the chin
     for (const t of [0.25, 0.55, 0.85]) disc(lerpP(at(J.chest, [0.0, -0.6]), at(J.hip, [0.2, -0.5]), t), 0.4, P.toggle);
@@ -311,7 +312,7 @@ export function createKitBody() {
     b.style(S_HERO); fig.draw(b, rx, ry);
     if (s.eyeOn && !s.blink) {
       b.style(S_EYE);
-      b.rect(rx + s.eyeX, ry + s.eyeY, 2, 3, KIT.EYE[2]); b.rect(rx + s.eyeX + (turn.f > 0 ? 1 : 0), ry + s.eyeY, 1, 1, KIT.EYE[3]);
+      b.rect(rx + s.eyeX, ry + s.eyeY, 2, 2, KIT.EYE[3]); b.rect(rx + s.eyeX + (turn.f > 0 ? 1 : 0), ry + s.eyeY + 2, 1, 1, KIT.EYE[1]);
     }
     if (s.glow && s.edgeN) {                                          // the hot edge: unlit, opaque, over a low-emis line
       b.style(S_EDGE);

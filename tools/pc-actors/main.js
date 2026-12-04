@@ -4,7 +4,8 @@
 // driven by scripted state tracks that carry the game's own fields (tracks.js). Served from the repo root:
 //   node $S/scripts/serve.mjs --root . --port $PX_PORT --detach
 //   node $S/scripts/shot.mjs tools/pc-actors/index.html --out shots/a.png --view final,albedo,normal,light
-// URL params (besides the page contract): demo=kit|gang|all (default all) · only=<kind> (one enemy kind)
+// URL params (besides the page contract): demo=kit|gang|all (default all) · only=<kind> (one enemy kind) ·
+// light=neutral (white lamps)
 import {
   createApp, STEP, withUrlEnv, mergeEnv, setFrame, bakeScene, layerStack, Z,
   rampFrom, buildPalette, registerPalette, hexToLinear, mixRamps,
@@ -22,7 +23,9 @@ const A = 3;                                                    // art px per wo
 // ---- palette: the street (wet blue-grey brick, the floor), the lamps' lit steps, and every actor ramp
 const BRICK = rampFrom([0x08090e, 0x1a1c28, 0x2e2c3c, 0x4a3e4c, 0x6e5a62], 10);
 const FLOOR = rampFrom([0x06070b, 0x14161f, 0x262a36, 0x3e4452], 8);
-const SODIUM = hexToLinear(0xffa850), NEON = hexToLinear(0xff3c9c);
+// ?light=neutral: both lamps warm white, to judge the bodies' own colours (the default is the street's sodium + pink)
+const NEUTRAL = new URLSearchParams(location.search).get('light') === 'neutral';
+const SODIUM = hexToLinear(NEUTRAL ? 0xfff0dc : 0xffa850), NEON = hexToLinear(NEUTRAL ? 0xe8ecff : 0xff3c9c);
 const LIT = mixRamps([BRICK.slice(1, 7), FLOOR.slice(1, 6)], [SODIUM.map((c) => c * 0.9), NEON.map((c) => c * 0.9)], { fill: [0.05, 0.06, 0.09], steps: 6 });
 const ACTOR_LIT = actorLitRamps([SODIUM.map((c) => c * 0.8), NEON.map((c) => c * 0.8)], { fill: [0.07, 0.075, 0.1], full: true });
 const GLOW = rampFrom([0xff8a30, 0xffd8a0, 0xfff6e8], 3), PINK = rampFrom([0xc0186c, 0xff4cae, 0xffd0ec], 3);

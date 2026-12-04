@@ -32,19 +32,24 @@ import { enemyPose, ENEMY_RIG, enemyPalette, ENEMY_KINDS, ENEMY_TUNE, muzzle } f
 import { A, INK, ramp, hx, st, S_ACTOR, createHeld } from './common.js';
 import { KIT } from './kit.js';
 
-// ---- materials. Ramps Kit already registered are reused as they are (same colours, no palette cost): dark cloth,
-// near-black, red, blue, steel, gun metal, gold, cyan, pale. The rest are the legacy PAL anchors spread in Oklab.
-const R = (/** @type {string[]} */ a, /** @type {number} */ n) => ramp(a.map(hx), n);
+// ---- materials. Ramps Kit already registered are reused as they are (same colours, no palette cost): near-black
+// cloth, red, blue, steel, gold, cyan. The rest are the legacy PAL anchors spread in Oklab. Each kind's ONE key
+// material (the colour that reads at gameplay distance) is tagged { key: <e.kind> } for the room palettes; a key
+// that is a Kit colour is registered again under the kind's name (same colours: the palette count does not grow).
+// fx-only ramps (telegraph and laser, muzzle flash and stars) are { lit: false }.
+const R = (/** @type {string[]} */ a, /** @type {number} */ n, /** @type {any} */ o) => ramp(a.map(hx), n, o);
 export const GANG = {
   SKIN: R(['#3c2216', '#5e3826', '#87573c', '#a9714f', '#c98d66', '#dba67f', '#f2c8a2'], 8),   // PAL.skins on one ramp
   WOOD: R(['#2e1a0e', '#5a3418', '#8a5a30', '#c08850', '#f0b050'], 5),                         // handle, bat, stock, orange bandana
   CREAM: R(['#4e4a52', '#7c7a84', '#a09c90', '#d4d2cc', '#f4f2ea'], 5),                        // sneakers, shirt, tee, tank, tape
-  MAROON: R(['#1c0810', '#3b1019', '#5c1d2b', '#80303f', '#a8505c'], 5),                       // hoodie 0, vest 1
-  TEAL: R(['#0a1816', '#123026', '#1f4a3a', '#3a7460', '#5aa080'], 5),                         // hoodie 1, vest 0, tattoos
+  MAROON: R(['#1c0810', '#3b1019', '#5c1d2b', '#80303f', '#a8505c'], 5, { key: 'thug' }),      // hoodie 0 (key: thug), vest 1
+  TEAL: R(['#0a1816', '#123026', '#1f4a3a', '#3a7460', '#5aa080'], 5, { key: 'brute' }),       // vest 0 (key: brute), hoodie 1, tattoos
   PLUM: R(['#0e0a14', '#1c1826', '#2f2a3d', '#46405a', '#6a6284'], 5),                         // hoodie 2
-  OLIVE: R(['#141610', '#262a1f', '#3c4231', '#5a6443', '#7e8a60'], 5),                        // bomber
-  TELE: R(['#8c1020', '#ff283c', '#ff4646', '#ff9696', '#ffecec'], 5),                         // telegraph, laser (fx)
-  FLASH: R(['#ffc85a', '#ffe45a', '#fff6d0', '#ffffff'], 4),                                   // muzzle flash, glint, stars (fx)
+  OLIVE: R(['#141610', '#262a1f', '#3c4231', '#5a6443', '#7e8a60'], 5, { key: 'shotgunner' }), // bomber
+  SUIT: R(['#07060a', '#100e16', '#1a1822', '#262330', '#3c384a'], 5, { key: 'gunman' }),      // = Kit's CLOTH: the black suit
+  FLANNEL: R(['#0a1228', '#121e3e', '#1e3466', '#2e5a9a', '#5488cc'], 5, { key: 'parry' }),    // = Kit's BOOTR: flannel, jeans
+  TELE: R(['#8c1020', '#ff283c', '#ff4646', '#ff9696', '#ffecec'], 5, { lit: false }),         // fx: telegraph, laser
+  FLASH: R(['#ffc85a', '#ffe45a', '#fff6d0', '#ffffff'], 4, { lit: false }),                   // fx: muzzle flash, glint, stars
   DARK: KIT.PANTS, BLACK: KIT.SHIRT, RED: KIT.BOOTL, BLUE: KIT.BOOTR, STEEL: KIT.STEEL, GUN: KIT.METAL,
   GOLD: KIT.COIN, CYAN: KIT.EDGE, PALE: KIT.EYE,
 };
@@ -158,25 +163,42 @@ const P_STUMP = (/** @type {number} */ u, /** @type {number} */ v) => {
   return h < 0.3 ? 2 : h < 0.65 ? 0 : 1;
 };
 const P_SHELLS = (/** @type {number} */ u, /** @type {number} */ v) => ((Math.floor(local(u, v)[1]) & 1) ? 1 : -1);
+// a wrap, tape or stitch: diagonal bands two art px wide (grips, tape, slings, ties, tails)
+const P_WRAP = (/** @type {number} */ u, /** @type {number} */ v) => {
+  const L = local(u, v);
+  return ((Math.floor(L[0] * A) + Math.floor(L[1] * A)) & 3) < 2 ? -1 : 0;
+};
+const P_SPECK = (/** @type {number} */ u, /** @type {number} */ v) => {   // rust flecks, brow stubble: a seeded speck
+  const L = local(u, v);
+  return hash01((Math.floor(L[0] * A) * 7919) ^ (Math.floor(L[1] * A) * 104729) ^ 0x5bd1) < 0.3 ? -1 : 0;
+};
+// a far limb's root in the body's shadow: the shoulder seam (arms), the crotch (legs), the collar (a shirt front)
+const P_SHOULDER = (/** @type {number} */ u, /** @type {number} */ v) => (local(u, v)[1] < CUR.shY + 2 ? -1 : 0);
+const P_CROTCH = (/** @type {number} */ u, /** @type {number} */ v) => (local(u, v)[1] < CUR.hipY + 2 ? -1 : 0);
+const P_COLLAR = (/** @type {number} */ u, /** @type {number} */ v) => (local(u, v)[1] < CUR.shY + 1.5 ? -1 : 0);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Parts per kind, BACK → FRONT (the order is the layering of seams; the shapes are put in the same order).
-const Pt = (/** @type {number[]} */ ramp, o = {}) => ({ ramp, ...o });
+const Pt = (/** @type {number[]} */ ramp, /** @type {any} */ o = {}) => {
+  const p = { ramp, ...o };
+  if (p.dim && !p.flat) p.base = Math.min(ramp.length - 2, Math.max(p.base ?? (ramp.length <= 4 ? 1 : 2), 1 + p.dim));   // far parts keep a shadow band
+  return p;
+};
 /** @param {string} kind */
 function weaponParts(kind) {
   if (kind === 'thug') return {
     handle: Pt(G.WOOD, { base: 2 }), blade: Pt(G.STEEL, { finish: 'metal', base: 3 }), hole: Pt(G.BLACK, { flat: true, base: 0 }),
   };
-  if (kind === 'gunman') return { grip: Pt(G.GUN, { base: 1 }), slide: Pt(G.GUN, { finish: 'metal', base: 2 }) };
+  if (kind === 'gunman') return { grip: Pt(G.GUN, { base: 2, pattern: P_WRAP, seam: false }), slide: Pt(G.GUN, { finish: 'metal', base: 2 }) };
   if (kind === 'brute') return {
-    wrapGrip: Pt(G.RED, { base: 2 }), tape: Pt(G.BLACK, { base: 1 }), pipe: Pt(G.STEEL, { finish: 'metal', base: 3 }),
-    flange: Pt(G.STEEL, { finish: 'metal', base: 3 }), rust: Pt(G.WOOD, { flat: true, base: 2 }),
+    wrapGrip: Pt(G.RED, { base: 2, pattern: P_WRAP, seam: false }), tape: Pt(G.BLACK, { base: 1, pattern: P_WRAP, seam: false }), pipe: Pt(G.STEEL, { finish: 'metal', base: 3 }),
+    flange: Pt(G.STEEL, { finish: 'metal', base: 3 }), rust: Pt(G.WOOD, { base: 2, pattern: P_SPECK }),
   };
   if (kind === 'shotgunner') return {
-    sling: Pt(G.DARK, { base: 2 }), stock: Pt(G.WOOD, { base: 2 }), barrel: Pt(G.GUN, { finish: 'metal', base: 2 }),
+    sling: Pt(G.DARK, { base: 2, pattern: P_WRAP, seam: false }), stock: Pt(G.WOOD, { base: 2 }), barrel: Pt(G.GUN, { finish: 'metal', base: 2 }),
     pump: Pt(G.WOOD, { base: 3 }),
   };
-  return { batGrip: Pt(G.CREAM, { base: 3 }), tape: Pt(G.BLACK, { base: 1 }), bat: Pt(G.WOOD, { finish: 'gloss', base: 2 }), batBand: Pt(G.STEEL, { base: 4 }) };
+  return { batGrip: Pt(G.CREAM, { base: 3 }), tape: Pt(G.BLACK, { base: 1, pattern: P_WRAP, seam: false }), bat: Pt(G.WOOD, { finish: 'gloss', base: 2 }), batBand: Pt(G.STEEL, { base: 4 }) };
 }
 /** @param {string} kind @param {ReturnType<typeof matsFor>} m */
 function partsFor(kind, m) {
@@ -185,55 +207,55 @@ function partsFor(kind, m) {
   if (kind === 'thug') {
     const c = m.hood, cl = (/** @type {any} */ o = {}) => Pt(c.ramp, { base: c.base, ...o });
     return {
-      armFar: cl({ dim: 1 }), handFar: sk({ dim: 1 }), legFar: Pt(G.DARK, { dim: 1 }), shoeFar: Pt(G.CREAM, { base: 2, dim: 1 }),
+      armFar: cl({ dim: 1, pattern: P_SHOULDER }), handFar: sk({ dim: 1 }), legFar: Pt(G.DARK, { dim: 1, pattern: P_CROTCH }), shoeFar: Pt(G.CREAM, { base: 3, dim: 1, pattern: P_SOLE }),
       bandTail: Pt(m.band.ramp, { base: m.band.base }),
       torso: cl({ pattern: P_HEM }), patch: Pt(G.TEAL, { base: 3 }), string: Pt(G.CREAM, { base: 3, seam: false }),
       stump: Pt(G.RED, { base: 2, pattern: P_STUMP }),
-      legNear: Pt(G.DARK), legStripe: Pt(G.RED, { base: 3, seam: false }), shoeNear: Pt(G.CREAM, { base: 2 }),
+      legNear: Pt(G.DARK), legStripe: Pt(G.RED, { base: 3, join: 'legNear' }), shoeNear: Pt(G.CREAM, { base: 2 }),
       sole: Pt(G.CREAM, { base: 3 }), lace: Pt(G.RED, { flat: true, base: 3 }),
       hood: cl(), face: sk(), faceBand: Pt(m.band.ramp, { base: m.band.base }),
       ...W, armNear: cl(), cuff: cl({ base: c.base + 1 }), handNear: sk(),
     };
   }
   if (kind === 'gunman') return {
-    armFar: Pt(G.DARK, { dim: 1 }), handFar: sk({ dim: 1 }), legFar: Pt(G.DARK, { dim: 1 }), shoeFar: Pt(G.BLACK, { base: 2 }),
-    torso: Pt(G.DARK, { base: 2 }), shirt: Pt(G.CREAM, { base: 3 }), tie: Pt(G.RED, { base: 2 }), lapel: Pt(G.DARK, { base: 4, flat: true }),
+    armFar: Pt(G.SUIT, { dim: 1, pattern: P_SHOULDER }), handFar: sk({ dim: 1 }), legFar: Pt(G.SUIT, { dim: 1, pattern: P_CROTCH }), shoeFar: Pt(G.BLACK, { base: 2 }),
+    torso: Pt(G.SUIT, { base: 2 }), shirt: Pt(G.CREAM, { base: 3, pattern: P_COLLAR, seam: false }), tie: Pt(G.RED, { base: 2, pattern: P_WRAP, seam: false }), lapel: Pt(G.SUIT, { base: 4, flat: true }),
     pocket: Pt(G.RED, { flat: true, base: 3 }), button: Pt(G.GOLD, { flat: true, base: 2 }), belt: Pt(G.BLACK, { base: 1 }),
     stump: Pt(G.RED, { base: 2, pattern: P_STUMP }),
-    legNear: Pt(G.DARK), shoeNear: Pt(G.BLACK, { base: 2 }),
+    legNear: Pt(G.SUIT), shoeNear: Pt(G.BLACK, { base: 2 }),
     face: sk(), hair: Pt(G.BLACK, { base: 2 }), shades: Pt(G.BLACK, { base: 1, finish: 'gloss' }),
-    ...W, armNear: Pt(G.DARK), cuff: Pt(G.CREAM, { base: 3 }), handNear: sk(),
+    ...W, armNear: Pt(G.SUIT), cuff: Pt(G.CREAM, { base: 3 }), handNear: sk(),
   };
   if (kind === 'brute') {
     const v = m.vest, vl = (/** @type {any} */ o = {}) => Pt(v.ramp, { base: v.base, ...o });
     return {
-      armFar: sk({ dim: 1 }), wrapFar: Pt(G.RED, { base: 2, dim: 1 }), legFar: Pt(G.DARK, { dim: 1 }), bootFar: Pt(G.BLACK, { base: 2 }),
-      wrapTail: Pt(G.RED, { base: 3 }),
+      armFar: sk({ dim: 1, pattern: P_SHOULDER }), wrapFar: Pt(G.RED, { base: 2, dim: 1 }), legFar: Pt(G.DARK, { dim: 1 }), bootFar: Pt(G.BLACK, { base: 2, pattern: P_SOLE }),
+      wrapTail: Pt(G.RED, { base: 3, pattern: P_WRAP, seam: false }),
       torso: vl(), tank: Pt(G.CREAM, { base: 2 }), waist: Pt(G.DARK, { base: 1 }), belt: Pt(G.BLACK, { base: 1 }),
       chain: Pt(G.GOLD, { base: 1 }), emblem: Pt(G.TEAL, { base: 3 }),
       stump: Pt(G.RED, { base: 2, pattern: P_STUMP }),
       legNear: Pt(G.DARK), bootNear: Pt(G.BLACK, { base: 2 }),
-      head: sk(), hair: Pt(G.BLACK, { base: 2 }), jaw: sk({ dim: 2 }), brow: Pt(G.BLACK, { flat: true, base: 0 }),
+      head: sk(), hair: Pt(G.BLACK, { base: 2 }), jaw: sk({ dim: 2, join: 'head' }), brow: Pt(G.BLACK, { base: 1, pattern: P_SPECK }),
       ...W, armNear: sk(), tattoo: Pt(G.TEAL, { base: 3, seam: false }), wrap: Pt(G.RED, { base: 2 }),
     };
   }
   if (kind === 'shotgunner') return {
-    armFar: Pt(G.OLIVE, { dim: 1 }), handFar: sk({ dim: 1 }), legFar: Pt(G.DARK, { dim: 1 }), bootFar: Pt(G.BLACK, { base: 2 }),
+    armFar: Pt(G.OLIVE, { dim: 1, pattern: P_SHOULDER }), handFar: sk({ dim: 1 }), legFar: Pt(G.DARK, { dim: 1, pattern: P_CROTCH }), bootFar: Pt(G.BLACK, { base: 2 }),
     torso: Pt(G.OLIVE, { pattern: P_BOMBER }), zip: Pt(G.STEEL, { base: 4, seam: false }), patch: Pt(G.RED, { base: 2 }),
     strap: Pt(G.WOOD, { base: 1, pattern: P_SHELLS }),
     stump: Pt(G.RED, { base: 2, pattern: P_STUMP }),
     legNear: Pt(G.DARK), pocket: Pt(G.OLIVE, { base: 3 }), bootNear: Pt(G.BLACK, { base: 2 }),
-    face: sk(), jaw: sk({ dim: 2 }), hat: Pt(G.RED, { base: 2 }), hatCuff: Pt(G.RED, { base: 1 }),
+    face: sk(), jaw: sk({ dim: 2, join: 'face' }), hat: Pt(G.RED, { base: 2 }), hatCuff: Pt(G.RED, { base: 1 }),
     ...W, armNear: Pt(G.OLIVE), cuff: Pt(G.OLIVE, { base: 1 }), handNear: sk(),
   };
   return { // parry
-    armFar: Pt(G.BLUE, { base: 1, dim: 1 }), handFar: sk({ dim: 1 }), legFar: Pt(G.BLUE, { base: 1, dim: 1 }), shoeFar: Pt(G.CREAM, { base: 2, dim: 1 }),
-    torso: Pt(G.BLUE, { base: 1, pattern: P_CHECK }), tee: Pt(G.CREAM, { base: 3 }), shirtTail: Pt(G.BLUE, { base: 2, pattern: P_CHECK }),
+    armFar: Pt(G.FLANNEL, { base: 1, dim: 1 }), handFar: sk({ dim: 1 }), legFar: Pt(G.FLANNEL, { base: 1, dim: 1 }), shoeFar: Pt(G.CREAM, { base: 2, dim: 1, pattern: P_SOLE }),
+    torso: Pt(G.FLANNEL, { base: 1, pattern: P_CHECK }), tee: Pt(G.CREAM, { base: 3, pattern: P_COLLAR, seam: false }), shirtTail: Pt(G.FLANNEL, { base: 2, pattern: P_CHECK }),
     belt: Pt(G.BLACK, { base: 1 }),
     stump: Pt(G.RED, { base: 2, pattern: P_STUMP }),
-    legNear: Pt(G.BLUE, { base: 1 }), shoeNear: Pt(G.CREAM, { base: 2 }), sole: Pt(G.CREAM, { base: 3 }), lace: Pt(G.RED, { flat: true, base: 3 }),
+    legNear: Pt(G.FLANNEL, { base: 1 }), shoeNear: Pt(G.CREAM, { base: 2 }), sole: Pt(G.CREAM, { base: 3 }), lace: Pt(G.RED, { flat: true, base: 3 }),
     face: sk(), hair: Pt(G.BLACK, { base: 2 }), hat: Pt(G.DARK, { base: 3 }),
-    ...W, armNear: Pt(G.BLUE, { base: 2 }), wrist: sk(), handNear: sk(),
+    ...W, armNear: Pt(G.FLANNEL, { base: 2 }), wrist: sk(), handNear: sk(),
   };
 }
 
@@ -282,7 +304,7 @@ function weapon(kind, P, hx0, hy0, ang, rack, sling, record) {
   if (kind === 'thug') {                                             // cleaver: wooden handle, a wide blade, the hole
     wcap(-1, 0, 3, 0, 0.6, 0.55, P.handle);
     wpt(2.8, -1.3); wpt(10.3, -1.3); wpt(10.4, 3.3); wpt(3.4, 3.6); wpt(2.8, 2.6); polyEnd(P.blade);
-    ell(wx(8, 0.4), wy(8, 0.4), 0.6, 0.6, P.hole);
+    ell(wx(8, 0.4), wy(8, 0.4), 0.48, 0.48, P.hole);
   } else if (kind === 'gunman') {                                    // pistol: a raked grip, the slide
     wcap(-0.6, 0.4, -1.8, 3.1, 0.75, 0.7, P.grip);
     wpt(-1.2, -1.3); wpt(6.6, -1.3); wpt(6.6, 0.8); wpt(-1.2, 0.8); polyEnd(P.slide);
@@ -290,7 +312,7 @@ function weapon(kind, P, hx0, hy0, ang, rack, sling, record) {
     wcap(-4, 0.25, 0, 0.25, 1.0, 1.0, P.wrapGrip);
     for (let t = -3.4; t < 0; t += 1.4) wcap(t, -0.7, t, 1.2, 0.4, 0.4, P.tape);
     wcap(0, 0.25, 15.8, 0.25, 1.0, 1.0, P.pipe);
-    wcap(15.8, 0.25, 18.2, 0.25, 1.9, 1.9, P.flange);
+    wpt(15.4, -1.6); wpt(18.4, -1.6); wpt(18.4, 2.1); wpt(15.4, 2.1); polyEnd(P.flange);
     ell(wx(6.3, 0.9), wy(6.3, 0.9), 0.5, 0.5, P.rust); ell(wx(11, 0.9), wy(11, 0.9), 0.45, 0.45, P.rust);
   } else if (kind === 'shotgunner') {                                // pump gun: sling, stock, double tube, fore-grip
     const sg = 1.2 + sling;
@@ -327,8 +349,12 @@ function torso(Rg, hipY, shX, shY, ya, yb, p, relL = null, relR = null) {
     if (relR) r = Math.min(r, cx + relR(t));
     XL[i] = l; XR[i] = Math.max(l, r); YY[i] = y;
   }
-  for (let i = 0; i <= n; i++) pt(XL[i], YY[i]);
-  for (let i = n; i >= 0; i--) pt(XR[i], YY[i]);
+  const ch = !relL && !relR && y0 <= shY + 0.01 ? 0.9 : 0;          // the shoulders rounded off
+  pt(XL[0] + ch, YY[0]); pt(XR[0] - ch, YY[0]);
+  if (ch) pt(XR[0], YY[0] + ch);
+  for (let i = 1; i <= n; i++) pt(XR[i], YY[i]);
+  for (let i = n; i >= 1; i--) pt(XL[i], YY[i]);
+  if (ch) pt(XL[0], YY[0] + ch);
   polyEnd(p);
 }
 const XL = new Float64Array(7), XR = new Float64Array(7), YY = new Float64Array(7);
@@ -344,7 +370,7 @@ function createBody(e) {
   const fig = createFigure(opts);
   const b = {
     kind, e, fig, P: fig.part, opts, /** @type {any} */ up: null, /** @type {any} */ drop: null, dropW: '',
-    turn: createTurn(e.facing || 1), sa: createSpring(0), sb: createSpring(0), ha: createHeld(HOLD_HZ), hb: createHeld(HOLD_HZ),
+    turn: createTurn(e.facing || 1), js: Array.from({ length: 11 }, () => createSpring(0)), wasDead: !!e.dead, sa: createSpring(0), sb: createSpring(0), ha: createHeld(HOLD_HZ), hb: createHeld(HOLD_HZ),
     light: createLightFollower({ rise: 0.06, fall: 0.04 }), tick: 0, built: -1, drawn: -1e9, init: false,
     blink: 0, blinkAt: 60 + Math.floor(hash01(e.seed + 11) * 180), phase: hash01(e.seed + 3), anim: e.anim, wasAir: !!e.air,
     act: /** @type {any} */ (null), st: /** @type {any} */ (null), dead: false, restBuilt: false,
@@ -372,6 +398,12 @@ function heldView(Q, e) {
   return Q;
 }
 
+// per-tick caps outside a strike, world px / rad: [wind-up, everything else]. A tip ~11 world px out moves ≤ ~4 art px
+const MAX_HAND = [0.9, 0.7], MAX_ANG = [0.09, 0.07];
+
+/** a triangle wave over one cycle of t, stepped to 0, 1, 2 (art px) @param {number} t */
+const tri2 = (t) => Math.round(2 * (1 - Math.abs(2 * (t - Math.floor(t)) - 1)));
+
 /** the state name the checks and boxes see @param {any} e */
 function stateOf(e) {
   if (e.dead) return e.cut ? (e.rest && e.upper && e.upper.rest ? 'cut-rest' : 'cut') : (e.rest ? 'ko-rest' : 'ko');
@@ -386,6 +418,8 @@ function stateOf(e) {
   return sp > K.walk + 8 ? 'run' : sp > 4 ? 'walk' : 'idle';
 }
 
+const SM_T = new Float64Array(11);
+const wrapA = (/** @type {number} */ a) => Math.atan2(Math.sin(a), Math.cos(a));
 /** what the held values of springs a / b count: 1 = art px (or the sling's tenths of a world px), 40 = 1/40 rad */
 const HELD_SCALE = /** @type {Record<string, number[]>} */ ({ thug: [1, 40], gunman: [40, 1], brute: [1, 40], shotgunner: [1, 1], parry: [1, 1] });
 
@@ -451,7 +485,7 @@ function paint(b, fig, e, pose, which) {
     cap(jx + o1, jy + o1, ex + o1, ey + o1, w1 / 2 * 0.95, w1 / 2 * 0.85, part);
     if (kind === 'thug' && !back) { cap(hx0 + 1.5, hipY + 1.2, jx + 1.6, jy + 0.6, 0.32, 0.32, P.legStripe); cap(jx + 1.6, jy + 0.6, ex + 1.5, ey, 0.32, 0.32, P.legStripe); }
     if (kind === 'shotgunner' && !back) ell(jx + 1.5, jy + 1.8, 0.75, 0.9, P.pocket);
-    shoe(Math.round(ex), Math.round(ey + 1), back);
+    shoe(ex, ey + 1, back);
   };
   /** @param {number} x @param {number} y @param {boolean} back */
   const shoe = (x, y, back) => {
@@ -599,7 +633,7 @@ function head(/** @type {any} */ b, /** @type {Record<string, number>} */ P, /**
     E(5.5, 4.8, 4.55, 4.2, P.head);
     Q([1.7, 6.3, 9.2, 6.4, 8.6, 8.2, 7.2, 9.1, 3.5, 9.1, 2.0, 7.8], P.jaw);
     E(4.1, 0.9, 1.2, 0.95, P.hair); E(3.6, 1.8, 0.8, 0.5, P.hair);
-    cap(ox + 6, oy + 4.55, ox + 8.2, oy + 4.45, 0.42, 0.42, P.brow);
+    cap(ox + 6.1, oy + 4.25, ox + 8.1, oy + 4.15, 0.3, 0.3, P.brow);
   }
   // remember the eye and the head's centre (local coords; mapped once the figure is finished)
   b._eye = H.eye ? [ox + H.eye[0] + 0.5, oy + H.eye[1] + 0.5] : null;
@@ -741,13 +775,17 @@ export function createEnemyBodies() {
     const st = stateOf(e);
     const urgent = !!(e.dead || st === 'windup' || st === 'swing' || st === 'aim' || st === 'recoil' || st === 'notice' || st === 'guard' || st === 'stagger' || st === 'recover');
     if (!b.init) { b.turn.faceS = (e.facing || 1) < 0 ? -1 : 1; b.turn.f = b.turn.faceS; }
-    turnFacing(b.turn, e.facing || 1, 0.34, 0.34, urgent);           // ~3 ticks through a narrowed view; urgent snaps
+    // a turn narrows through a three-quarter view in ~3 ticks, as Kit's does; every urgent action snaps
+    turnFacing(b.turn, e.facing || 1, 0.34, 0.34, urgent);
     secondary(b, e, dt, st);
     // blink: 6 ticks every 3–6 s from a seeded hash (§12)
     if (b.tick >= b.blinkAt) { b.blink = 6; b.blinkAt = b.tick + 180 + Math.floor(hash01(b.tick + e.seed) * 180); }
     if (b.blink > 0) b.blink--;
     const Q = heldView(b.Q, e), pose = enemyPose(Q);
-    if (!e.dead) feet(b, e, pose);
+    let gait = false;
+    if (!e.dead) gait = feet(b, e, pose);
+    if (!e.dead) smooth(b, e, pose, dt, st, gait);
+    b.wasDead = !!e.dead;
     b.pose = pose;
     b.state = st; b.st = st;
     if (e.dead) {
@@ -775,41 +813,94 @@ export function createEnemyBodies() {
     b.light.update(want, b.wn || b.hasGun ? lx : 0, b.wn || b.hasGun ? ly : -K.h * A * 0.7);
   }
 
-  /** planted feet: a no-slide walk / run cycle from the distance moved (e.anim), in place of the legacy sine feet */
+  /**
+   * The pose bank (characters.md §7.1): lean, bob, feet, hands and the weapon angle follow computePose's targets on
+   * springs, so a change of state eases over 2–4 ticks instead of popping; the strike, the aim and the recoil snap
+   * (f 40), the wind-up is quick (f 22), everything else follows through (f 14, z 0.85). A gait's feet are already
+   * continuous and planted: they are set, not sprung. A respawn or a first build snaps everything.
+   * @param {any} b @param {any} e @param {any} pose @param {number} dt @param {string} st @param {boolean} gait
+   */
+  function smooth(b, e, pose, dt, st, gait) {
+    const J = b.js, snap = !b.init || b.wasDead || !(dt > 0);
+    const f = st === 'swing' || st === 'aim' || st === 'recoil' ? 40 : st === 'windup' ? 22 : 14, z = f >= 22 ? 1 : 0.85;
+    const T = SM_T;
+    T[0] = pose.lean; T[1] = pose.bob; T[2] = pose.footF[0]; T[3] = pose.footF[1]; T[4] = pose.footB[0]; T[5] = pose.footB[1];
+    T[6] = pose.handF[0]; T[7] = pose.handF[1]; T[8] = pose.handB[0]; T[9] = pose.handB[1];
+    const hasW = pose.wAng !== null && pose.wAng !== undefined;
+    T[10] = hasW ? J[10].x + wrapA(pose.wAng - J[10].x) : J[10].x;
+    // outside a strike the hands and the weapon move at most MAX_HAND world px / MAX_ANG rad a tick (the wind-up
+    // raise, the startle, a guard and a stop from a run ease over a few ticks instead of jumping the silhouette)
+    const lim = f !== 40 && st !== 'stagger' && !snap, k60 = dt * 60, wi = st === 'windup' ? 0 : 1;
+    for (let i = 0; i < 11; i++) {
+      if (snap || (gait && i >= 1 && i <= 5) || (i === 10 && !hasW)) { springSet(J[i], T[i]); continue; }
+      const x0 = J[i].x;
+      springStep(J[i], T[i], f, z, dt);
+      if (!lim || i < 2) continue;                                    // feet (not in a gait), hands, weapon
+      // a wind-up still lands its raise within 60% of the kind's wind-up time (thug 0.16 s, parry 0.24 s: those raise
+      // faster than the cap, a real reason: the telegraph must read before the strike)
+      let m = (i === 10 ? MAX_ANG[wi] : MAX_HAND[wi]) * k60;
+      if (!wi && dt > 0) m = Math.max(m, Math.abs(T[i] - x0) / Math.max(1, 0.6 * (ENEMY_KINDS[b.kind].windup || 0.3) / dt));
+      const d = J[i].x - x0;
+      if (d > m) J[i].x = x0 + m; else if (d < -m) J[i].x = x0 - m;
+    }
+    pose.lean = J[0].x; pose.bob = Math.round(J[1].x * A) / A;    // the body moves in whole art px
+    pose.footF = [J[2].x, J[3].x]; pose.footB = [J[4].x, J[5].x];
+    pose.handF = [J[6].x, J[7].x]; pose.handB = [J[8].x, J[9].x];
+    if (hasW) {
+      pose.wAng = J[10].x;
+      if (pose.smear) pose.smear = { a0: pose.smear.a0, a1: Math.max(pose.smear.a0, pose.wAng) };
+      if (pose.gunAng !== null && pose.gunAng !== undefined) pose.gunAng = pose.wAng;
+    }
+  }
+
+  /**
+   * Planted feet: a no-slide walk / run cycle from the distance moved (e.anim) in place of the legacy sine feet. The
+   * cycle is 2 · halfStride / stance of travel; a stance foot moves back exactly as fast as the body moves on, the
+   * swing foot comes forward at an even speed (v / (1 − stance): the walk stays under 4 art px a tick). Blended from
+   * the standing feet by speed. @returns {boolean} the gait drove the feet
+   */
   function feet(/** @type {any} */ b, /** @type {any} */ e, /** @type {any} */ pose) {
     const K = ENEMY_KINDS[b.kind], sp = Math.abs(e.vx || 0), f = e.facing || 1;
     const dA = (e.anim || 0) - b.anim; b.anim = e.anim || 0;
     const override = e.act === 'windup' || e.act === 'swing' || e.act === 'recover' || e.act === 'guard' || e.parryT > 0 ||
       e.staggerT > 0 || (GUN[b.kind] && (e.act === 'aim' || e.recoil > 0)) || e.state === 'notice';
     if (e.air || sp <= 4 || override) {
-      if (!e.air && sp <= 4 && !override) {                          // idle: breathe in art px, not whole world px
-        const c = Math.floor((e.clock || 0) * HOLD_HZ) / HOLD_HZ;
-        pose.bob = Math.round((0.5 + 0.5 * Math.sin(c * 2.4 + e.seed)) * 2) / A;
+      if (!e.air && sp <= 4 && !override) {
+        // idle: breathe in art px, not whole world px. Three stepped channels (chest, front hand, back hand) a twelfth
+        // of a 2.7 s cycle apart, each 0–2 art px: a px changes about every 13 ticks, so he never freezes (§13 still)
+        const c = Math.floor((e.clock || 0) * HOLD_HZ) / HOLD_HZ, t = c / 2.7 + hash01(e.seed + 17);
+        pose.bob = tri2(t) / A;
+        if (pose.handF) pose.handF = [pose.handF[0], pose.handF[1] - tri2(t + 1 / 12) / A];
+        if (pose.handB) pose.handB = [pose.handB[0] + tri2(t + 2 / 12) / A, pose.handB[1]];
       }
-      return;
+      return false;
     }
-    const run = sp > K.walk + 8, big = b.kind === 'brute';
-    const hs = run ? (big ? 6.5 : 7.5) : (big ? 4 : 3.6), stance = run ? 0.42 : 0.62;
-    const lift = run ? (big ? 3 : 3.5) : 2, cycle = 2 * hs / stance;   // world px of travel per cycle, no slide
+    const big = b.kind === 'brute', r = Math.max(0, Math.min(1, (sp - K.walk) / Math.max(1, K.run - K.walk)));
+    const k = Math.max(0, Math.min(1, (sp - 4) / Math.max(1, K.walk - 4)));
+    const hs = (big ? 4 : 3.6) + r * (big ? 2.5 : 3.6), stance = 0.5 - r * 0.1;
+    const lift = (big ? 1.6 : 2) + r * 1.5, cycle = 2 * hs / stance;  // world px of travel per cycle, no slide
     const dist = dA / 0.16;                                           // e.anim += |vx| dt 0.16 (updateEnemy)
     const dir = Math.sign(e.vx) * f >= 0 ? 1 : -1;
     b.phase = ((b.phase + dir * dist / cycle) % 1 + 1) % 1;
-    const legAt = (/** @type {number} */ q, /** @type {number[]} */ out) => {
-      if (q < stance) { out[0] = hs - (q / stance) * 2 * hs; out[1] = 0; }
-      else { const s = (q - stance) / (1 - stance), e2 = s * s * (3 - 2 * s); out[0] = -hs + 2 * hs * e2; out[1] = -Math.sin(Math.PI * s) * lift; }
+    const legAt = (/** @type {number} */ q, /** @type {number} */ x0, /** @type {number[]} */ out) => {
+      let u, v;
+      if (q < stance) { u = hs - (q / stance) * 2 * hs; v = 0; }
+      else { const s = (q - stance) / (1 - stance); u = -hs + 2 * hs * s; v = -Math.sin(Math.PI * s) * lift; }
+      out[0] = x0 + (u - x0) * k; out[1] = v * k;
       return out;
     };
-    pose.footF = legAt(b.phase, [0, 0]);
-    pose.footB = legAt((b.phase + 0.5) % 1, [0, 0]);
+    pose.footF = legAt(b.phase, 2.5, [0, 0]);
+    pose.footB = legAt((b.phase + 0.5) % 1, -2.5, [0, 0]);
     // the body is highest as a leg passes under it; arms swing against the legs (same phase)
     const pass = 0.5 + 0.5 * Math.cos(4 * Math.PI * (b.phase - stance / 2));
-    pose.bob = -Math.round(pass * (run ? 1.4 : 0.8) * A) / A;
-    const Rg = ENEMY_RIG[b.kind], legacySw = Math.sin(e.anim) * (run ? 4 : 2);
+    pose.bob = -Math.round(pass * (0.8 + r * 0.6) * k * A) / A;
+    const Rg = ENEMY_RIG[b.kind], run = sp > K.walk + 8, legacySw = Math.sin(e.anim) * (run ? 4 : 2);
     const lhx = 1 - legacySw + (run ? 2 : 0), lhy = Rg.sh + Rg.up + Rg.fore - 2 - (run ? 3 : 0);
-    const sw = Math.cos(2 * Math.PI * b.phase) * (run ? 4 : 2);
+    const sw = Math.cos(2 * Math.PI * b.phase) * (run ? 4 : 2) * k;
     if (pose.handF && Math.abs(pose.handF[0] - lhx) < 1e-6 && Math.abs(pose.handF[1] - lhy) < 1e-6) pose.handF = [1 - sw + (run ? 2 : 0), lhy];
     const lbx = -1 + legacySw;
     if (pose.handB && Math.abs(pose.handB[0] - lbx) < 1e-6 && Math.abs(pose.handB[1] - lhy) < 1e-6) pose.handB = [-1 + sw, lhy];
+    return true;
   }
 
   /**

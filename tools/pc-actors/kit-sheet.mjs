@@ -11,10 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { drawPlayer } from '../../src/game/player.js';
 import { makeKit, stepKit } from './tracks.js';
 
-export const SAMPLES = [
-  ['idle', 40], ['run', 115], ['slash', 151], ['slash-up', 173], ['rise', 200], ['fall', 226], ['dash-wind', 236],
-  ['lunge', 242], ['roll', 275], ['run-back', 320], ['wall', 360], ['slow-trail', 455],
-];
+import { SAMPLES } from './kit-samples.js';
 const A = 3, W = 480, H = 270, FLOOR = 216, BOX = { w: 150, h: 120, up: 102 };
 const dir = process.argv[2];
 const skill = (() => { const i = process.argv.indexOf('--skill'); return i > 0 ? process.argv[i + 1] : '/tmp/claude-0/ext/pixelcore/skills/pixelcore'; })();

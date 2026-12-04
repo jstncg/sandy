@@ -2,8 +2,11 @@
 //   node tools/pc-actors/bands-gang.mjs [kind]
 // Runs each kind's harness track (tracks-gang.js) through two loops (a KO death and a cut death) with the native
 // bodies (src/game/pcbody/enemies.js) at dt 1/60 and measures on the display list what is drawn:
-//   · body box step: the box of every non-weapon part's px, width ≤ 4 and height ≤ 3 px per tick (alive states)
-//   · whole silhouette step (weapon included): reported, not banded (a swing sweeps the weapon by design)
+//   · silhouette box step (the outline rects, weapon included, as bands-kit.mjs measures Kit): width ≤ 4 and
+//     height ≤ 3 px per tick within a state, alive states only. The strike states snap by design (SNAP, as Kit's
+//     slash / dash / roll): reported, not failed. A turn's ticks (the facing narrowing through ±0.34) are reported in
+//     their own column and not banded: a ~3-tick turn of a 50 px wide figure moves the width ~17 px a tick.
+//   · body box step: the non-weapon parts' visible px (informational: the weapon hides and shows the near knee)
 //   · longest still run: ticks without a changed px (display list, eye, blink), ≤ 20 while alive
 //   · fig.stats() (colours, tones, rects), figureCheck(fig, { role: 'actor' }) problems, drawn height vs the legacy
 //     sprite × 3, ms per step per enemy
@@ -18,6 +21,7 @@ const DT = 1 / 60, Y0 = 100, WORLD_W = 240;
 const BAND = { w: 4, h: 3, still: 20 };
 const WEAPON = new Set(['handle', 'blade', 'hole', 'grip', 'slide', 'wrapGrip', 'tape', 'pipe', 'flange', 'rust', 'sling', 'stock', 'barrel', 'pump', 'batGrip', 'bat', 'batBand']);
 const DEAD = new Set(['ko', 'ko-rest', 'cut', 'cut-rest']);
+const SNAP = new Set(['swing', 'recoil', 'stagger']);
 const nop = () => {};
 const FX = { style: nop, rect: nop, line: nop, star: nop, quad: nop, tri: nop, circle: nop, ellipse: nop };
 const BATCH = { style: nop, rect: nop };
@@ -52,15 +56,17 @@ for (const kind of only ? [only] : GANG_KINDS) {
       if (i < L.nSil) { X0 = Math.min(X0, L.rx[i]); Y0b = Math.min(Y0b, L.ry[i]); X1 = Math.max(X1, L.rx[i] + L.rw[i]); Y1 = Math.max(Y1, L.ry[i] + L.rh[i]); }
       else if (!b.weaponKeys[L.key[i]]) { x0 = Math.min(x0, L.rx[i]); y0 = Math.min(y0, L.ry[i]); x1 = Math.max(x1, L.rx[i] + L.rw[i]); y1 = Math.max(y1, L.ry[i] + L.rh[i]); }
     }
-    const cur2 = { w: x1 - x0, h: y1 - y0, W: X1 - X0, H: Y1 - Y0b, key, st };
+    const turning = Math.abs(b.turn.faceS) < 0.999;
+    const cur2 = { w: x1 - x0, h: y1 - y0, W: X1 - X0, H: Y1 - Y0b, key, st, turning };
     let s = per.get(st);
-    if (!s) { s = { ticks: 0, dw: 0, dh: 0, dW: 0, dH: 0, still: 0, colors: [99, 0], tones: [99, 0], rects: [1e9, 0], h: [1e9, 0], problems: new Set() }; per.set(st, s); }
+    if (!s) { s = { ticks: 0, dw: 0, dh: 0, dW: 0, dH: 0, tW: 0, tH: 0, still: 0, colors: [99, 0], tones: [99, 0], rects: [1e9, 0], h: [1e9, 0], problems: new Set() }; per.set(st, s); }
     s.ticks++;
-    if (prev && prev.st === st) {                                   // a band is measured within a state and across a change of state, both
-      s.dw = Math.max(s.dw, Math.abs(cur2.w - prev.w)); s.dh = Math.max(s.dh, Math.abs(cur2.h - prev.h));
-      s.dW = Math.max(s.dW, Math.abs(cur2.W - prev.W)); s.dH = Math.max(s.dH, Math.abs(cur2.H - prev.H));
-    } else if (prev && !DEAD.has(st) && !DEAD.has(prev.st)) {
-      s.dw = Math.max(s.dw, Math.abs(cur2.w - prev.w)); s.dh = Math.max(s.dh, Math.abs(cur2.h - prev.h));
+    if (prev && prev.st === st) {                                   // within a state; a change of state is a cut (as Kit's check)
+      if (turning || prev.turning) { s.tW = Math.max(s.tW, Math.abs(cur2.W - prev.W)); s.tH = Math.max(s.tH, Math.abs(cur2.H - prev.H)); }
+      else {
+        s.dw = Math.max(s.dw, Math.abs(cur2.w - prev.w)); s.dh = Math.max(s.dh, Math.abs(cur2.h - prev.h));
+        s.dW = Math.max(s.dW, Math.abs(cur2.W - prev.W)); s.dH = Math.max(s.dH, Math.abs(cur2.H - prev.H));
+      }
     }
     still = prev && prev.key === key ? still + 1 : 0;
     s.still = Math.max(s.still, still);
@@ -75,15 +81,16 @@ for (const kind of only ? [only] : GANG_KINDS) {
   }
   const msPer = ms / n;
   console.log(`\n${kind}: ${n} ticks (${[...segs].join(' → ')}), ${msPer.toFixed(3)} ms per step, idle height ${idleH} px (legacy ${LEGACY_H[kind]} + 2 outline = ${LEGACY_H[kind] + 2})`);
-  console.log('  state       ticks  body dw/dh   whole dW/dH  still  colours  tones  rects      h        figureCheck');
+  console.log('  state       ticks  sil dW/dH  turn dW/dH  body dw/dh  still  colours  tones  rects      h        figureCheck');
   for (const [st, s] of per) {
     const alive = !DEAD.has(st);
-    const bad = alive && (s.dw > BAND.w || s.dh > BAND.h || s.still > BAND.still);
+    const snap = SNAP.has(st);
+    const bad = alive && ((!snap && (s.dW > BAND.w || s.dH > BAND.h)) || s.still > BAND.still);
     if (bad) fail = true;
-    console.log(`  ${(bad ? '!' : ' ') + st.padEnd(10)} ${String(s.ticks).padStart(5)}  ${String(s.dw).padStart(4)}/${String(s.dh).padEnd(4)}  ${String(s.dW).padStart(5)}/${String(s.dH).padEnd(5)}  ${String(s.still).padStart(5)}  ${s.colors[0]}–${s.colors[1]}`.padEnd(78) +
-      `${s.tones[0]}–${s.tones[1]}`.padEnd(7) + `${s.rects[0]}–${s.rects[1]}`.padEnd(11) + `${s.h[0]}–${s.h[1]}`.padEnd(9) + (alive ? (s.problems.size ? [...s.problems].join(' / ') : 'ok') : '(dead: not banded)'));
+    console.log(`  ${(bad ? '!' : ' ') + st.padEnd(10)} ${String(s.ticks).padStart(5)}  ${String(s.dW).padStart(4)}/${String(s.dH).padEnd(4)}  ${String(s.tW).padStart(5)}/${String(s.tH).padEnd(4)}  ${String(s.dw).padStart(4)}/${String(s.dh).padEnd(4)}  ${String(s.still).padStart(5)}  ${s.colors[0]}–${s.colors[1]}`.padEnd(80) +
+      `${s.tones[0]}–${s.tones[1]}`.padEnd(7) + `${s.rects[0]}–${s.rects[1]}`.padEnd(11) + `${s.h[0]}–${s.h[1]}`.padEnd(9) + (alive ? (snap ? '(snap) ' : '') + (s.problems.size ? [...s.problems].join(' / ') : 'ok') : '(dead: not banded)'));
   }
   rows.push({ kind, msPer, idleH });
 }
-console.log(`\nbands: body box width ≤ ${BAND.w} px/tick, height ≤ ${BAND.h} px/tick, still ≤ ${BAND.still} ticks, alive states only. lights added: ${lights}`);
+console.log(`\nbands (art px): silhouette width ≤ ${BAND.w} px/tick, height ≤ ${BAND.h} px/tick within a state, still ≤ ${BAND.still} ticks, alive states; snap states (${[...SNAP].join(', ')}) and turn ticks reported, not failed. lights added: ${lights}`);
 process.exitCode = fail ? 1 : 0;
