@@ -12,7 +12,7 @@ const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 let fails = 0;
 let checks = 0; // vacuous-truth guard: a run that checks less than MIN_CHECKS things is a failure, not a green
-const MIN_CHECKS = 20;
+const MIN_CHECKS = 21;
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 
 const HELPERS = () => {
@@ -159,7 +159,8 @@ async function open(q) {
     let i = 0, held = false, maxFlash = 0; while (g.replay && !(g.replay.cuts >= 1) && i++ < 4000) { __step(1); held = held || g.replay.hold > 0; maxFlash = Math.max(maxFlash, g.hitFlash); }
     const fi0 = g.replay && g.replay.fi; __step(12); const moved = g.replay ? g.replay.fi !== fi0 || g.replay.si > 0 : true;
     held = held || (g.replay && g.replay.hold > 0);
-    return { st, frames, cuts: g.replay && g.replay.cuts, held, flash: +maxFlash.toFixed(2), moved, before };
+    const heard = g.replay && g.replay.heard ? [...new Set(g.replay.heard)] : [];
+    return { st, frames, cuts: g.replay && g.replay.cuts, held, flash: +maxFlash.toFixed(2), moved, before, heard };
   });
   await page.screenshot({ path: path.join(out, '2b-replay-kill.png') });
   const rp2 = await ev((before) => {
@@ -168,6 +169,7 @@ async function open(q) {
     return { closing, st: g.state, back: g.roomId === before.room && g.player.x === before.x && g.enemies.length === before.n, ghost: !!__blood.ghost };
   }, rp.before);
   check('R on the results card plays the replay straight through a kill (no impact frame, no freeze)', rp.st === 'replay' && rp.frames > 10 && rp.cuts >= 1 && rp.flash < 0.5 && !rp.held && rp.moved, rp);
+  check('the replay plays the real try\'s recorded sounds (the slash and the kill)', rp.heard.includes('slash') && rp.heard.includes('kill'), rp.heard);
   check('a key after the first beat switches the replay off (TV close) and goes back to the untouched results card', rp2.closing && rp2.st === 'results' && rp2.back && !rp2.ghost, rp2);
   const rp3 = await ev(() => { // an early key (still slashing from the fight) does not skip it
     const g = __game; __tap('KeyR'); __step(3); __tap('KeyX'); g.player && __step(10); const st = g.state, loops0 = g.replay && g.replay.loops;

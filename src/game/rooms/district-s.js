@@ -6,7 +6,7 @@
 // Dec 3 detail pass: lanterns replace the hook signs (wires and brackets only), about half the lights, darker
 // parallax, and a detail kit on every wall (tags, stickers, bills, conduit, cracks, damp, scaffolds, puddles, bags).
 import { TILE, W, H, rng, hash2 } from '../../engine/core.js';
-import { createLayer, hex, shade, mix, bayer } from '../../engine/painter.js';
+import { createLayer, hex, shade, mix, bayer, drawText } from '../../engine/painter.js';
 import {
   C, sign, window_, acBox, drainPipe, meterBox, poster, hanziBoard, wallBrick, wallPlaster, wallTile, streak,
   laundry, plant, cardboard, styroBox, bottleCrate, plasticCrate, slatCrate, shutterFront, awning, streetlight,
@@ -1083,7 +1083,8 @@ function shanty(L, x, base, w, h, seed) {
 // ---------------------------------------------------------------------------------------------------------------
 
 export function dress(room, id) {
-  if (!ROOMCFG[id]) return dressRoom(room, 'block', { seed: id.charCodeAt(1) * 13 + id.charCodeAt(0) }); // Justin's stage 2 (s5-s7, Dec 4)
+  if (id === 's5' || id === 's6' || id === 's7') return dressStage2(room, id); // Justin's stage 2 (Dec 4), hand-built below
+  if (!ROOMCFG[id]) return dressRoom(room, 'block', { seed: id.charCodeAt(1) * 13 + id.charCodeAt(0) });
   const cfg = ROOMCFG[id];
   const { tw, th, w, h, tiles } = room;
   const T = (x, y) => (x < 0 || y < 0 || x >= tw || y >= th) ? 1 : tiles[y * tw + x];
@@ -1229,6 +1230,675 @@ function buildDyn(room, cfg, out) {
         for (let i = 0; i < g.w; i++) dyn.px(g.x - cx + i + off, g.y - cy + j, shade(g.col, (i === 0 ? 1.15 : 0.95) - (j % 4 === 0 ? 0.08 : 0)));
       }
       dyn.px(g.x - cx + 1, g.y - cy - 1, [150, 150, 156]); dyn.px(g.x - cx + g.w - 2, g.y - cy - 1, [150, 150, 156]);
+    }
+  };
+}
+
+
+// ===============================================================================================================
+// Stage 2 (Justin's drawings, rebuilt Dec 4 pm): s5 Back Door, s6 Switch, s7 Climb Out. A tenement block broken into
+// from the back alley: the stairwell, a garment workshop under a triad gambling den, the block's electrical plant,
+// then out over the roof to a skybridge. Hand-built per room: interior back walls with real finishes (HK two-tone
+// paint, wall tile, damask paper, timber), furniture with silhouettes you can name, the city and the rain through
+// see-through window glass, fluorescent tubes, red shrine lamps, lanterns, a TV, and the exits lit teal.
+// The solids read as a building section: dark concrete with rebar, a floor finish on top, plaster on the underside.
+
+const S2 = {
+  cream: hex('#6a6452'), creamB: hex('#585342'), green: hex('#2e4a42'), greenB: hex('#263d36'), dado: hex('#1a2622'),
+  tileW: hex('#5a6662'), tileWB: hex('#4e5956'), grout: hex('#2a302e'), red: hex('#5a2228'), redB: hex('#46191e'),
+  gold: hex('#8a6a34'), wood: hex('#4a3224'), woodB: hex('#36251b'), woodHi: hex('#5a4030'), felt: hex('#1e4a34'),
+  feltHi: hex('#2e6a4a'), tileM: hex('#d8d0b8'), steel: hex('#3a3c44'), steelHi: hex('#6a6c76'), steelD: hex('#202228'),
+  conc: hex('#2c2d33'), concHi: hex('#3e3f47'), rebar: hex('#4a3428'), lino: hex('#3a3a34'), linoHi: hex('#6a6a5c'),
+  tube: hex('#e8f6ee'), tubeOff: hex('#4a5250'), hazard: hex('#a08020'), ink: hex('#0c0c10'), lamp: hex('#ffd8a0'),
+  redLamp: hex('#ff4030'), teal: hex('#5ae6dc'), blue: hex('#a8d8ff'), block: hex('#363840'), blockB: hex('#2e3037'),
+};
+const nz = (x, y, s) => smooth(x, y, s);
+
+// Paint rect only on air (and one-way) tiles; solids get painted later.
+function airRect(L, T, x0, y0, x1, y1, fn) {
+  for (let y = Math.max(0, y0); y < Math.min(L.h, y1); y++) for (let x = Math.max(0, x0); x < Math.min(L.w, x1); x++) {
+    if (T(x >> 3, y >> 3) === 1) continue;
+    const c = fn(x, y); if (c) L.px(x, y, c);
+  }
+}
+
+// Interior back walls. floorY = floor top of that space (for the dado), ceilY = ceiling underside.
+function wallHK(L, T, x0, x1, ceilY, floorY, seed, o = {}) {
+  const dadoTop = floorY - (o.dado ?? 34), up = o.up || S2.cream, low = o.low || S2.green;
+  airRect(L, T, x0, ceilY, x1, floorY, (x, y) => {
+    const g = 0.78 + nz(x, y * 1.4, seed) * 0.34, n = hash2(x, y);
+    if (y >= floorY - 3) return shade(S2.dado, 0.9 + n * 0.2); // skirting
+    if (y === dadoTop) return shade(S2.ink, 1.6);
+    if (y === dadoTop - 1) return shade(up, 1.12);
+    let c = y > dadoTop ? shade(low, g * (0.9 + n * 0.12)) : shade(up, g * (0.9 + n * 0.12));
+    const damp = nz(x * 0.5, y * 0.25, seed + 3); // rising damp and soot
+    if (damp > 0.62) c = shade(c, 1 - (damp - 0.62) * 1.2);
+    if (y < ceilY + 6) c = shade(c, 0.55 + (y - ceilY) * 0.075); // ceiling shadow line
+    return c;
+  });
+  const r = rng(seed * 5 + 1);
+  for (let k = 0; k < Math.floor((x1 - x0) / 16); k++) { const sx = r.int(x0, x1 - 1); if (T(sx >> 3, (ceilY + 2) >> 3) !== 1) streak(L, sx, ceilY + 1, r.int(8, Math.max(9, floorY - ceilY - 20)), 60); }
+}
+function wallTiled(L, T, x0, x1, ceilY, floorY, seed, tileTop) {
+  airRect(L, T, x0, ceilY, x1, floorY, (x, y) => {
+    const g = 0.8 + nz(x, y, seed) * 0.3, n = hash2(x, y);
+    if (y >= floorY - 2) return shade(S2.dado, 0.9);
+    if (y < tileTop) { let c = shade(S2.creamB, g * (0.9 + n * 0.12)); if (y < ceilY + 6) c = shade(c, 0.55 + (y - ceilY) * 0.075); return c; }
+    if (y === tileTop) return shade(S2.tileW, 1.2);
+    const tid = hash2(Math.floor(x / 6) + seed, Math.floor(y / 6));
+    if (x % 6 === 5 || y % 6 === 5) return shade(S2.grout, g);
+    if (tid > 0.97) return shade(S2.ink, 1.8); // a missing tile
+    return shade(tid < 0.5 ? S2.tileW : S2.tileWB, g * (0.9 + n * 0.1) * (y % 6 === 0 ? 1.08 : 1));
+  });
+}
+function wallDamask(L, T, x0, x1, ceilY, floorY, seed) {
+  airRect(L, T, x0, ceilY, x1, floorY, (x, y) => {
+    const g = 0.8 + nz(x, y, seed) * 0.28, n = hash2(x, y);
+    if (y >= floorY - 4) return shade(S2.woodB, y === floorY - 4 ? 1.5 : 0.9);
+    if (y === ceilY + 8) return shade(S2.gold, 0.6); // picture rail
+    const u = ((x % 12) + 12) % 12, v = ((y % 16) + 16) % 16, du = Math.abs(u - 6), dv = Math.abs(v - 8);
+    const motif = (du + dv * 0.7 < 4.5 && du + dv * 0.7 > 3) || (du < 1 && dv < 1.5);
+    let c = shade(motif ? S2.red : S2.redB, g * (0.9 + n * 0.1));
+    if (motif) c = mix(c, S2.gold, 0.18);
+    const peel = nz(x * 0.7, y * 0.5, seed + 9); if (peel > 0.7) c = shade(S2.creamB, 0.7); // paper torn off
+    if (y < ceilY + 6) c = shade(c, 0.55 + (y - ceilY) * 0.075);
+    return c;
+  });
+}
+function wallTimber(L, T, x0, x1, ceilY, floorY, seed) {
+  airRect(L, T, x0, ceilY, x1, floorY, (x, y) => {
+    const n = hash2(x, y), grain = nz(x * 4, y * 0.3, seed);
+    if (y >= floorY - 4) return shade(S2.woodB, 0.8);
+    if (x % 22 === 0) return shade(S2.ink, 1.5);
+    if (x % 22 === 1) return shade(S2.woodHi, 0.8);
+    let c = shade(S2.wood, (0.75 + grain * 0.35) * (0.94 + n * 0.08));
+    if (y < ceilY + 6) c = shade(c, 0.55 + (y - ceilY) * 0.075);
+    return c;
+  });
+}
+function wallBlock(L, T, x0, x1, ceilY, floorY, seed, stripeY) {
+  airRect(L, T, x0, ceilY, x1, floorY, (x, y) => {
+    const row = Math.floor(y / 8), off = (row % 2) * 8, g = 0.8 + nz(x, y, seed) * 0.3, n = hash2(x, y);
+    if (stripeY !== undefined && y >= stripeY && y < stripeY + 6) return ((x + y) >> 2) % 2 ? shade(S2.hazard, 0.55 * g) : shade(S2.ink, 1.4);
+    if (y % 8 === 7 || (x + off) % 16 === 15) return shade(S2.blockB, 0.7 * g);
+    let c = shade(hash2(Math.floor((x + off) / 16) + seed, row) < 0.5 ? S2.block : S2.blockB, g * (0.9 + n * 0.12));
+    if (y < ceilY + 6) c = shade(c, 0.55 + (y - ceilY) * 0.075);
+    return c;
+  });
+}
+
+// A window in the back wall: frame and bars opaque, glass see-through (alpha 40), so the parallax city and the rain
+// (indoor rooms rain only behind see-through pixels) show; a cold sheen from the street.
+function glassWindow(L, T, x, y, w, h, seed, o = {}) {
+  const ok = (px, py) => T(px >> 3, py >> 3) !== 1;
+  for (let j = -3; j < h + 4; j++) for (let i = -3; i < w + 3; i++) if (ok(x + i, y + j)) L.px(x + i, y + j, j >= h + 1 ? shade(S2.concHi, j === h + 1 ? 1.3 : 0.8) : S2.ink);
+  const pw = o.pane || 10, ph = o.paneH || 12;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    if (!ok(x + i, y + j)) continue;
+    const bar = i % pw === pw - 1 || j % ph === ph - 1;
+    if (bar) { L.px(x + i, y + j, shade(S2.steel, 0.9)); continue; }
+    const broken = o.broken && hash2(Math.floor(i / pw) + seed, Math.floor(j / ph)) > 0.8;
+    const wire = o.wired && (i + j) % 4 === 0 && (i - j + 64) % 4 === 0;
+    const sheen = (i + j + seed) % 17 < 2 ? 70 : 0;
+    if (broken) { L.set(x + i, y + j, S2.ink, 0); continue; }
+    L.set(x + i, y + j, wire ? shade(S2.steel, 0.8) : mix(hex('#1c2634'), hex('#56708a'), sheen / 100), wire ? 200 : 40 + sheen);
+    if (sheen) L.aux(x + i, y + j, 0, 20);
+  }
+  if (o.grille) for (let i = 2; i < w; i += 5) L.rect(x + i, y - 1, 1, h + 1, S2.steelD);
+}
+
+// Ceiling fixtures and the lights they cast.
+function tube(L, x, y, on, lights, o = {}) {
+  L.rect(x - 1, y - 2, 18, 1, S2.steelD); L.rect(x, y - 1, 16, 2, shade(S2.steel, 0.8)); // housing
+  L.rect(x + 1, y + 1, 14, 1, on ? S2.tube : S2.tubeOff);
+  if (on) { L.emit(x + 1, y + 1, 14, 1, 255); lights.push({ x: x + 8, y: y + 4, radius: o.radius || 120, r: 0.78, g: 1.0, b: 0.92, haze: 0.35, cone: 0.7, dirX: 0, dirY: 1, flicker: o.flicker || 0 }); }
+  if (o.chain) { L.rect(x + 2, y - 2 - o.chain, 1, o.chain, S2.steelD); L.rect(x + 13, y - 2 - o.chain, 1, o.chain, S2.steelD); }
+}
+function bulb(L, x, y, lights, col = S2.lamp, o = {}) {
+  L.line(x, y - (o.flex || 8), x, y, S2.ink); L.rect(x - 2, y, 5, 2, S2.steelD); L.rect(x - 1, y + 2, 3, 2, col); L.emit(x - 1, y + 2, 3, 2, 255);
+  lights.push({ x, y: y + 4, radius: o.radius || 100, r: (col[0] / 255) * 1.4, g: (col[1] / 255) * 1.1, b: (col[2] / 255) * 0.9, haze: 0.5, flicker: o.flicker || 0 });
+}
+function lantern(L, x, y, lights, o = {}) { // red paper lantern
+  L.line(x, y - (o.cord || 10), x, y, S2.ink);
+  for (let j = 0; j < 9; j++) { const half = Math.round(Math.sin(((j + 0.5) / 9) * Math.PI) * 4) + 1; for (let i = -half; i <= half; i++) { const rib = i % 2 === 0; L.px(x + i, y + 1 + j, rib ? hex('#ff6a40') : hex('#d8302a')); L.aux(x + i, y + 1 + j, 0, rib ? 200 : 150); } }
+  L.rect(x - 2, y, 5, 1, S2.gold); L.rect(x - 2, y + 10, 5, 1, S2.gold); L.rect(x, y + 11, 1, 3, hex('#d8302a'));
+  if (lights) lights.push({ x, y: y + 5, radius: o.radius || 80, r: 1.5, g: 0.35, b: 0.2, haze: 0.6 });
+}
+
+// Furniture and clutter (all stand on floor y = fy).
+function sewTable(L, x, fy, seed, lit) {
+  L.rect(x, fy - 12, 26, 2, S2.woodHi); L.rect(x, fy - 10, 26, 1, S2.woodB); // top
+  for (const lx of [x + 1, x + 24]) L.rect(lx, fy - 9, 1, 9, S2.steelD);
+  L.rect(x + 2, fy - 4, 22, 1, S2.steelD); L.rect(x + 8, fy - 3, 6, 2, S2.steelD); // treadle
+  // machine: arm and head
+  L.rect(x + 6, fy - 15, 12, 3, hex('#1c1c22')); L.rect(x + 15, fy - 20, 4, 5, hex('#1c1c22')); L.rect(x + 6, fy - 20, 13, 2, hex('#26262e'));
+  L.rect(x + 6, fy - 19, 3, 4, hex('#1c1c22')); L.px(x + 7, fy - 14, hex('#9a9aa2')); L.rect(x + 9, fy - 20, 5, 1, shade(S2.gold, 0.7));
+  L.rect(x + 19, fy - 13, 5, 1, mix(hex('#6a3a5a'), hex('#3a4a6a'), hash2(seed, 1))); // fabric
+  if (lit) { L.line(x + 3, fy - 12, x + 3, fy - 19, S2.steelD); L.rect(x + 2, fy - 21, 4, 2, S2.steelD); L.rect(x + 3, fy - 19, 2, 1, S2.lamp); L.emit(x + 3, fy - 19, 2, 1, 255); }
+  stool(atFloor(L, fy), x + 10, hash2(seed, 3) < 0.5 ? C.stoolRed : C.stoolBlue);
+}
+function rack(L, x, fy, w, seed, out) {
+  L.rect(x, fy - 30, w, 1, S2.steelHi); for (const lx of [x, x + w - 1]) L.rect(lx, fy - 30, 1, 30, S2.steel);
+  L.rect(x - 2, fy - 1, 5, 1, S2.steelD); L.rect(x + w - 3, fy - 1, 5, 1, S2.steelD);
+  out.garments.push(...hangClothes(L, x + 2, x + w - 2, fy - 29, seed));
+}
+function bolts(L, x, fy, seed) { // fabric bolts stacked on a pallet
+  L.rect(x, fy - 3, 22, 3, S2.woodB);
+  for (let k = 0; k < 6; k++) { const c = mix(hex('#5a2a3a'), hex('#2a4a5a'), hash2(seed + k, 2)), bx = x + (k % 3) * 7, by = fy - 3 - 6 - Math.floor(k / 3) * 6; L.rect(bx, by, 7, 6, c); L.rect(bx, by, 7, 1, shade(c, 1.3)); L.rect(bx + 3, by + 2, 1, 2, shade(c, 0.6)); }
+}
+function mahjong(L, x, fy, seed) {
+  L.rect(x, fy - 11, 30, 2, S2.felt); L.rect(x, fy - 11, 30, 1, S2.feltHi); L.rect(x - 1, fy - 9, 32, 2, S2.woodB);
+  for (let i = 3; i < 27; i += 2) L.px(x + i, fy - 12, hash2(i, seed) < 0.8 ? S2.tileM : hex('#2a7a4a'));
+  L.rect(x + 2, fy - 13, 3, 1, S2.tileM); L.rect(x + 25, fy - 13, 3, 1, S2.tileM);
+  for (const lx of [x + 2, x + 27]) L.rect(lx, fy - 7, 2, 7, S2.woodB);
+  // chairs either side
+  for (const [cx, d] of [[x - 7, 1], [x + 33, -1]]) { L.rect(cx, fy - 7, 5, 1, S2.woodHi); L.rect(cx + (d > 0 ? 0 : 4), fy - 16, 1, 16, S2.woodB); L.rect(cx + 4 * (d > 0 ? 1 : 0), fy - 6, 1, 6, S2.woodB); }
+  // cigarettes and cash
+  L.rect(x + 12, fy - 12, 4, 1, hex('#6a7a5a')); L.px(x + 20, fy - 12, hex('#ff8040')); L.aux(x + 20, fy - 12, 0, 200);
+}
+function shrine(L, x, y, lights) { // red wall shrine (Guan Yu): cabinet, red bulbs, incense, oranges
+  L.rect(x, y, 22, 18, hex('#3a0c10')); L.rect(x - 1, y - 2, 24, 2, S2.gold); L.rect(x - 2, y + 18, 26, 2, shade(S2.gold, 0.8));
+  L.rect(x + 2, y + 2, 18, 14, hex('#601418')); L.rect(x + 8, y + 4, 6, 9, hex('#2a1a12')); L.rect(x + 9, y + 5, 4, 3, hex('#7a4a30')); // figure
+  for (const bx of [x + 3, x + 18]) { L.rect(bx, y + 3, 2, 3, S2.redLamp); L.emit(bx, y + 3, 2, 3, 255); }
+  for (let i = 0; i < 3; i++) { L.px(x + 6 + i * 5, y + 20, hex('#d07020')); L.px(x + 7 + i * 5, y + 20, hex('#d07020')); }
+  for (let i = 0; i < 3; i++) { L.rect(x + 10 + i, y + 12 - i, 1, 3 + i, hex('#6a5a40')); L.px(x + 10 + i, y + 11 - i, hex('#ff6020')); L.aux(x + 10 + i, y + 11 - i, 0, 255); }
+  lights.push({ x: x + 11, y: y + 8, radius: 90, r: 1.6, g: 0.22, b: 0.16, haze: 0.7, flicker: 0.02 });
+}
+function tvSet(L, x, y, out) { L.rect(x - 1, y - 1, 22, 15, S2.ink); L.rect(x, y, 20, 13, hex('#0e1418')); L.rect(x + 8, y + 13, 4, 3, S2.steelD); out.tvs.push([x, y, 20, 13]); }
+function desk(L, x, fy, lights) {
+  L.rect(x, fy - 13, 36, 2, S2.woodHi); L.rect(x, fy - 11, 36, 11, S2.woodB); L.rect(x + 2, fy - 9, 14, 3, S2.wood); L.rect(x + 2, fy - 5, 14, 3, S2.wood);
+  for (const dy of [fy - 8, fy - 4]) L.rect(x + 8, dy, 2, 1, S2.gold);
+  L.rect(x + 24, fy - 18, 8, 5, hex('#1a3a2a')); L.rect(x + 27, fy - 13, 1, 0, S2.gold); L.rect(x + 25, fy - 13, 6, 1, S2.gold); // banker's lamp
+  L.rect(x + 25, fy - 14, 6, 1, hex('#e8d090')); L.emit(x + 25, fy - 14, 6, 1, 200);
+  L.rect(x + 4, fy - 15, 10, 2, hex('#8a7a5a')); L.rect(x + 5, fy - 16, 8, 1, hex('#6a8a5a')); // cash stacks
+  if (lights) lights.push({ x: x + 28, y: fy - 14, radius: 90, r: 1.3, g: 1.05, b: 0.55, haze: 0.4 });
+}
+function safeBox(L, x, fy) { L.rect(x, fy - 22, 18, 22, hex('#2a2c30')); L.rect(x + 1, fy - 21, 16, 20, hex('#36383e')); L.rect(x + 7, fy - 14, 5, 5, hex('#1a1a1e')); L.px(x + 9, fy - 12, hex('#9a9aa0')); L.rect(x + 13, fy - 12, 2, 1, hex('#8a8a90')); }
+function cabinet(L, x, fy) { L.rect(x, fy - 26, 14, 26, hex('#33373a')); for (let k = 0; k < 4; k++) { L.rect(x + 1, fy - 25 + k * 6, 12, 5, hex('#3e4346')); L.rect(x + 5, fy - 23 + k * 6, 4, 1, S2.steelHi); } }
+function sofa(L, x, fy) { L.rect(x, fy - 12, 40, 6, hex('#3a2220')); L.rect(x, fy - 16, 40, 5, hex('#4a2a26')); L.rect(x - 2, fy - 14, 4, 10, hex('#4a2a26')); L.rect(x + 38, fy - 14, 4, 10, hex('#4a2a26')); L.rect(x, fy - 6, 40, 4, hex('#24140f')); L.rect(x + 12, fy - 16, 1, 5, hex('#2a1814')); L.rect(x + 26, fy - 16, 1, 5, hex('#2a1814')); }
+function boiler2(L, x, fy) { // a gas water heater with pipes up to the ceiling
+  L.rect(x, fy - 40, 18, 34, hex('#5a5c5a')); L.rect(x + 1, fy - 40, 3, 34, hex('#727470')); L.rect(x + 14, fy - 40, 4, 34, hex('#3a3c3a'));
+  L.rect(x + 6, fy - 20, 6, 4, hex('#1a1a1a')); L.rect(x + 7, fy - 19, 4, 2, hex('#ff8030')); L.emit(x + 7, fy - 19, 4, 2, 200);
+  L.rect(x + 4, fy - 6, 2, 6, S2.steelD); L.rect(x + 12, fy - 6, 2, 6, S2.steelD);
+  L.rect(x + 7, fy - 80, 3, 40, hex('#5a4a3a')); L.rect(x + 7, fy - 80, 1, 40, hex('#7a6a5a'));
+  streak(L, x + 3, fy - 34, 20, 90, SP.rust);
+}
+function noticeBoard(L, x, y, seed) { L.rect(x, y, 26, 18, hex('#4a3a28')); L.rect(x + 1, y + 1, 24, 16, hex('#6a5438')); const r = rng(seed); for (let k = 0; k < 5; k++) { const px = x + 2 + r.int(0, 16), py = y + 2 + r.int(0, 9); L.rect(px, py, 7, 6, r.pick(PAPER)); L.px(px + 3, py, SP.red); } }
+function floorStencil(L, x, y, s, c = hex('#a8a090')) { drawText(L, s, x, y, c, 255); }
+function doorFlat(L, x, fy, seed, n) { // a flat's front door with a steel gate (top floor corridor)
+  L.rect(x - 1, fy - 28, 18, 28, S2.ink); L.rect(x, fy - 27, 16, 27, mix(hex('#4a2a22'), hex('#2a3a4a'), hash2(seed, 5)));
+  for (let i = 1; i < 16; i += 3) L.rect(x + i, fy - 27, 1, 27, shade(S2.steel, 0.9)); L.rect(x, fy - 20, 16, 1, S2.steel); L.rect(x, fy - 8, 16, 1, S2.steel);
+  L.rect(x + 3, fy - 33, 10, 4, hex('#6a1414')); L.rect(x + 4, fy - 32, 8, 2, S2.gold); // fai chun
+  if (n) drawText(L, n, x + 4, fy - 39, hex('#8a8478'), 255);
+}
+function fireDoor(L, x, fy) { L.rect(x - 1, fy - 26, 16, 26, S2.ink); L.rect(x, fy - 25, 14, 25, hex('#5a2a24')); L.rect(x + 2, fy - 22, 4, 6, hex('#1a2630')); L.rect(x + 10, fy - 13, 3, 1, S2.steelHi); L.rect(x + 2, fy - 31, 10, 4, hex('#1a5a2a')); L.rect(x + 3, fy - 30, 8, 2, hex('#4aff8a')); L.emit(x + 3, fy - 30, 8, 2, 220); }
+
+
+// More clutter for the interiors.
+function ceilingPipes(L, T, x0, x1, y, seed) { // pipes and a cable tray run under a ceiling, on brackets
+  const B = behind(L, T), r = rng(seed);
+  for (let x = x0; x < x1; x++) {
+    B.px(x, y, hex('#4e504c')); B.px(x, y + 1, hex('#6a6c66')); B.px(x, y + 2, hex('#3a3c3a')); B.px(x, y + 3, hex('#222422'));
+    B.px(x, y + 6, hex('#5a4434')); B.px(x, y + 7, hex('#3a2a20'));
+    if (x % 3 === 0) B.px(x, y + 9, hex('#2a2a2e'));
+  }
+  for (let x = x0 + 4; x < x1; x += 36) { B.rect(x, y - 2, 1, 12, S2.steelD); B.rect(x - 1, y + 9, 3, 1, S2.steelD); }
+  for (let k = 0; k < Math.floor((x1 - x0) / 70); k++) { const vx = r.int(x0 + 6, x1 - 6); B.rect(vx - 1, y + 4, 3, 2, hex('#7a2a22')); } // valves
+}
+function shelfUnit(L, x, fy, w, h, seed) { // steel shelving with boxes, tins and bags
+  const r = rng(seed);
+  for (const lx of [x, x + w - 1]) L.rect(lx, fy - h, 1, h, S2.steel);
+  for (let sy = fy - 2; sy > fy - h; sy -= 12) {
+    L.rect(x, sy, w, 1, S2.steelHi);
+    let bx = x + 1;
+    while (bx < x + w - 4) { const bw = r.int(3, 8), bh = r.int(4, 10), c = r.pick([D2.card, D2.cardHi, hex('#6a6a70'), hex('#3a4a6a'), hex('#6a2a2a'), hex('#c8c0a8')]); if (r() < 0.8) { L.rect(bx, sy - bh, bw, bh, shade(c, 0.8)); L.rect(bx, sy - bh, bw, 1, c); } bx += bw + r.int(0, 2); }
+  }
+}
+function boxStack(L, x, fy, n, seed) { const r = rng(seed); let y = fy; for (let k = 0; k < n; k++) { const bw = r.int(12, 18), bh = r.int(8, 12); cardboard(L, x + r.int(-2, 2), y - bh, bw, bh, r.int(1, 9)); y -= bh; } }
+function calendar(L, x, y, seed) { L.rect(x, y, 10, 14, hex('#c8c0a8')); L.rect(x, y, 10, 5, hex('#8a2222')); for (let j = 7; j < 13; j += 2) for (let i = 1; i < 9; i += 2) L.px(x + i, y + j, hex('#4a4440')); L.px(x + 5, y - 1, S2.steelD); }
+function bookshelf(L, x, fy, w, h, seed) {
+  const r = rng(seed); L.rect(x, fy - h, w, h, S2.woodB);
+  for (let sy = fy - h + 2; sy < fy - 4; sy += 11) { let bx = x + 2; L.rect(x + 1, sy + 9, w - 2, 1, S2.woodHi); while (bx < x + w - 3) { const bw = r.int(1, 3), bh = r.int(6, 9); L.rect(bx, sy + 9 - bh, bw, bh, r.pick([hex('#5a2a22'), hex('#2a3a4a'), hex('#4a4a2a'), hex('#6a5a3a'), hex('#2a2a2a')])); bx += bw; if (r() < 0.1) bx += 3; } }
+}
+function blindsWindow(L, T, x, y, w, h, seed) { glassWindow(L, T, x, y, w, h, seed, { pane: w, paneH: h + 1 }); for (let j = 0; j < h * 0.6; j += 2) L.rect(x, y + j, w, 1, hex('#5a5448')); L.rect(x, y + Math.floor(h * 0.6), w, 1, hex('#7a7464')); }
+function garmentBags(L, x, y, w, seed) { L.rect(x, y, w, 1, S2.steelHi); const r = rng(seed); for (let bx = x + 2; bx < x + w - 6; bx += r.int(7, 10)) { const c = r.pick([hex('#2a2a32'), hex('#3a3a46'), hex('#4a3a3a')]), bh = r.int(26, 34); L.px(bx + 3, y + 1, S2.steelHi); L.rect(bx, y + 2, 7, bh, c); L.rect(bx, y + 2, 1, bh, shade(c, 1.3)); L.rect(bx + 3, y + 4, 1, bh - 4, shade(c, 0.7)); } }
+const D2 = { card: hex('#5a4430'), cardHi: hex('#74604a') };
+
+// Solids as a building section: dark concrete core with aggregate, rebar ends, a floor finish on top and a plaster
+// ceiling on the underside. finish(x) picks the floor finish under a span.
+function sectionSolids(play, room, T, o = {}) {
+  const { tw, th } = room;
+  for (let ty = 0; ty < th; ty++) for (let tx = 0; tx < tw; tx++) {
+    if (T(tx, ty) !== 1) continue;
+    for (let j = 0; j < TILE; j++) for (let i = 0; i < TILE; i++) {
+      const x = tx * TILE + i, y = ty * TILE + j, n = hash2(x, y);
+      const kind = o.kindAt ? o.kindAt(x, y) : 'conc';
+      let c;
+      if (kind === 'brick') { c = null; }
+      else if (kind === 'steel') c = shade(S2.steel, (0.6 + nz(x, y, 7) * 0.2) * ((y % 16 === 0) ? 1.4 : 1) * ((x % 24 === 0) ? 0.6 : 1));
+      else c = shade(S2.conc, (0.62 + nz(x, y * 1.3, 4) * 0.3) * (0.9 + n * 0.16) * (n > 0.985 ? 1.6 : 1));
+      if (c) play.px(x, y, c);
+    }
+  }
+  if (o.brick) for (const [x0, y0, x1, y1] of o.brick) wallBrick(play, x0, x1, y0, y1, 31);
+  // finishes on every surface, rebar dots inside thick slabs, occlusion
+  for (let ty = 0; ty < th; ty++) for (let tx = 0; tx < tw; tx++) {
+    if (T(tx, ty) !== 1) continue;
+    const x = tx * TILE, y = ty * TILE;
+    const top = T(tx, ty - 1) !== 1, bot = T(tx, ty + 1) !== 1 && ty < th - 1, left = T(tx - 1, ty) !== 1, right = T(tx + 1, ty) !== 1;
+    const deep = !top && !bot && !left && !right;
+    if (deep && hash2(tx, ty) < 0.35) { play.px(x + 3, y + 4, S2.rebar); play.px(x + 4, y + 4, shade(S2.rebar, 0.7)); }
+    if (deep && (ty % 3 === 0)) for (let i = 0; i < TILE; i++) if (hash2(x + i, y) < 0.3) play.px(x + i, y, shade(S2.conc, 0.45));
+    if (top) {
+      const f = o.finish ? o.finish(x, y) : 'conc';
+      const base = f === 'lino' ? S2.lino : f === 'wood' ? S2.woodHi : f === 'tile' ? S2.tileW : f === 'steel' ? S2.steelHi : f === 'street' ? hex('#2a2a30') : S2.concHi;
+      play.rect(x, y, TILE, 1, mix(base, SP.lip, f === 'street' || f === 'steel' ? 0.55 : 0.4)); play.rect(x, y + 1, TILE, 1, shade(base, 0.95));
+      play.rect(x, y + 2, TILE, 1, shade(base, 0.7)); play.rect(x, y + 3, TILE, 1, shade(S2.ink, 1.4));
+      if (f === 'wood') for (let i = 0; i < TILE; i++) if ((x + i) % 7 === 0) play.px(x + i, y + 1, shade(S2.wood, 0.7));
+      if (f === 'tile' || f === 'lino') for (let i = 0; i < TILE; i++) if ((x + i) % 8 === 0) play.px(x + i, y + 1, shade(base, 0.6));
+      if (f === 'steel') for (let i = 0; i < TILE; i++) if ((x + i) % 3 === 0) play.px(x + i, y + 2, shade(S2.steelD, 0.8));
+      if (o.wetTop && o.wetTop(x, y)) play.wet(x, y, TILE, 3, 170, y);
+    }
+    if (bot) { play.rect(x, y + TILE - 3, TILE, 2, shade(S2.creamB, 0.55)); play.rect(x, y + TILE - 1, TILE, 1, shade(S2.ink, 1.2)); }
+    if (left) { play.rect(x, y, 1, TILE, shade(S2.concHi, 1.15)); }
+    if (right) { play.rect(x + TILE - 1, y, 1, TILE, shade(S2.ink, 1.5)); }
+    play.occlude(x, y, TILE, TILE);
+  }
+}
+
+// One-way platforms for stage 2: stair landings, a timber dais, steel gantries, fire escapes, scaffold planks.
+function s2OneWay(play, x0, x1, y, kind, seed, out) {
+  if (kind === 'landing') {
+    play.rect(x0, y, x1 - x0, 1, shade(SP.lip, 0.95)); play.rect(x0, y + 1, x1 - x0, 1, hex('#5a5a52'));
+    play.rect(x0, y + 2, x1 - x0, 3, shade(S2.conc, 0.9)); play.rect(x0, y + 5, x1 - x0, 1, shade(S2.creamB, 0.55));
+    for (let x = x0 + 1; x < x1; x += 2) play.px(x, y + 1, shade(S2.ink, 2)); // anti-slip nosing grooves
+    play.rect(x0, y - 11, x1 - x0, 1, shade(S2.green, 1.6)); for (let x = x0; x < x1; x += 4) play.rect(x, y - 10, 1, 10, shade(S2.steel, 0.9)); // railing
+  } else if (kind === 'dais') {
+    play.rect(x0, y, x1 - x0, 1, shade(S2.gold, 0.9)); play.rect(x0, y + 1, x1 - x0, 2, hex('#6a1a1e')); play.rect(x0, y + 3, x1 - x0, 2, S2.woodB);
+    for (let x = x0 + 2; x < x1; x += 14) play.rect(x, y + 5, 2, 27, S2.woodB); // posts to the floor (4 tiles)
+    play.rect(x0, y - 10, x1 - x0, 1, S2.gold); for (let x = x0; x < x1; x += 6) play.rect(x, y - 9, 1, 9, shade(S2.gold, 0.6));
+    for (let k = 0; k < 4; k++) play.rect(x1 + 1, y + 5 + k * 7, 5, 1, S2.woodHi); play.rect(x1 + 1, y + 1, 1, 31, S2.woodB); play.rect(x1 + 5, y + 1, 1, 31, S2.woodB); // ladder
+  } else if (kind === 'gantry') {
+    play.rect(x0, y, x1 - x0, 1, shade(S2.steelHi, 1.3)); play.rect(x0, y + 1, x1 - x0, 1, S2.steel); play.rect(x0, y + 2, x1 - x0, 2, S2.steelD);
+    for (let x = x0; x < x1; x += 2) play.px(x, y + 2, shade(S2.steel, 0.7));
+    for (const lx of [x0 + 2, x1 - 4]) { play.rect(lx, y + 4, 2, 28, S2.steelD); play.rect(lx, y + 4, 1, 28, S2.steel); }
+    play.line(x0 + 4, y + 4, x1 - 5, y + 26, S2.steelD); play.line(x1 - 5, y + 4, x0 + 4, y + 26, S2.steelD);
+    play.rect(x0, y - 10, x1 - x0, 1, hex('#8a7a2a')); for (let x = x0; x < x1; x += 8) play.rect(x, y - 9, 1, 9, S2.steel); play.rect(x0, y - 5, x1 - x0, 1, S2.steel);
+  } else if (kind === 'plank') { // scaffold plank on putlogs hung from the tower by two chains
+    play.rect(x0, y, x1 - x0, 1, hex('#8a7050')); play.rect(x0, y + 1, x1 - x0, 2, hex('#5a4030')); play.rect(x0, y + 3, x1 - x0, 1, hex('#2a1e14'));
+    for (let x = x0; x < x1; x += 9) play.px(x, y + 1, hex('#3a2a1e'));
+    for (const cx of [x0 + 2, x1 - 3]) for (let yy = y - 2; yy > y - 60 && yy > 0; yy -= 2) play.px(cx, yy, S2.steelD);
+    play.rect(x0 - 2, y + 2, x1 - x0 + 4, 1, S2.steel);
+  } else if (kind === 'signGantry') { // the walkway on top of a dead billboard frame
+    play.rect(x0, y, x1 - x0, 1, shade(S2.steelHi, 1.2)); play.rect(x0, y + 1, x1 - x0, 2, S2.steelD);
+    for (let x = x0; x < x1; x += 2) play.px(x, y + 1, S2.steel);
+    play.rect(x0, y + 3, x1 - x0, 30, hex('#1a1a22')); play.rect(x0 + 1, y + 4, x1 - x0 - 2, 28, hex('#2a2530'));
+    hanziBoard(play, x0 + 4, y + 8, x1 - x0 - 8, 18, seed, hex('#2a1830'), shade(hex('#c890b0'), 0.45));
+    for (const lx of [x0 + 4, x1 - 6]) play.rect(lx, y + 33, 2, 30, S2.steelD);
+  } else { // fire escape (default)
+    play.rect(x0, y, x1 - x0, 1, SP.lip); play.rect(x0, y + 1, x1 - x0, 1, shade(SP.lip, 0.6)); play.rect(x0, y + 2, x1 - x0, 1, SP.metalDark);
+    for (let x = x0; x < x1; x++) if (x % 2 === 0) play.px(x, y + 3, shade(SP.metalDark, 0.85));
+    play.wet(x0, y, x1 - x0, 2, 150, y);
+    for (let x = x0 + 3; x < x1; x += 18) { play.line(x, y + 2, x + 6, y + 10, SP.rail); }
+    const top = y - 10; play.rect(x0, top, x1 - x0, 1, shade(SP.rail, 1.5)); for (let x = x0; x < x1; x += 3) play.rect(x, top + 1, 1, 9, SP.rail); play.rect(x0, top + 5, x1 - x0, 1, shade(SP.rail, 1.1));
+  }
+}
+
+// A stair flight drawn on the back wall between two landings (the landings are where Kit stands).
+function flight(L, T, xa, ya, xb, yb) {
+  const B = behind(L, T), n = Math.abs(xb - xa), s = Math.sign(xb - xa), steps = Math.max(2, Math.round((ya - yb) / 4));
+  for (let k = 0; k <= n; k++) {
+    const x = xa + k * s, t = k / n, y = Math.round(ya + (yb - ya) * t);
+    const st = Math.floor(t * steps), sy = Math.round(ya + (yb - ya) * (st / steps));
+    for (let j = 0; j < 7; j++) B.px(x, y + j, j < 2 ? shade(S2.concHi, 0.85) : shade(S2.conc, 0.85 - j * 0.04));
+    B.px(x, sy - 1, shade(S2.lino, 0.9)); B.px(x, sy, shade(S2.ink, 2));
+    B.px(x, y - 12, shade(S2.green, 1.5)); if (k % 5 === 0) B.line(x, y - 11, x, y - 1, shade(S2.steel, 0.8));
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+function dressStage2(room, id) {
+  const { tw, th, w, h, tiles } = room;
+  const T = (x, y) => (x < 0 || y < 0 || x >= tw || y >= th) ? 1 : tiles[y * tw + x];
+  const play = createLayer(w, h), front = createLayer(w, h);
+  const farP = 0.22, midP = 0.5;
+  const fw = Math.ceil(W + (w - W) * farP) + 2, fh = Math.ceil(H + (h - H) * farP) + 4;
+  const mw = Math.ceil(W + (w - W) * midP) + 2, mh = Math.ceil(H + (h - H) * midP) + 4;
+  const seed = { s5: 51, s6: 63, s7: 77 }[id];
+  const far = stacksFar(fw, fh, seed, id === 's7' ? { triad: [Math.round(fw * 0.7), 40, 30], moon: [60, 30, 8] } : { moon: null });
+  const mid = stacksMid(mw, mh, seed + 5, {});
+  const out = { steam: [], drips: [], garments: [], tvs: [], fans: [], blinks: [], arcs: [] };
+  const lights = [];
+  const B = behind(play, T);
+  let indoor = true, ambient = [0.1, 0.1, 0.13];
+
+  if (id === 's5') {
+    // --- the alley (x 0..127): see-through to the city behind, a wet street, the block's back wall on the right
+    street(play, 0, 128, 256, 288, seed);
+    for (let x = 0; x < 128; x++) for (let y = 256; y < 288; y++) play.aux(x, y, 3, 255);
+    wallBrick(play, 128, 144, 0, 224, 5); darken(play, 128, 0, 16, 224, 0.6, 1, false);
+    for (let y = 18; y < 220; y += 36) { play.rect(128, y, 16, 1, shade(SP.slab, 0.8)); }
+    drainPipe(play, 131, 0, 256, hex('#3e4246'));
+    acBox(play, 108, 120, 3, true); play.rect(120, 132, 9, 1, S2.steelD); acBox(play, 110, 64, 9, true); play.rect(122, 76, 7, 1, S2.steelD);
+    out.drips.push([114, 136], [116, 80], [134, 230]);
+    // a blade sign over the alley mouth (magenta): the key light of the street
+    play.rect(110, 162, 18, 1, S2.steel); play.rect(110, 186, 18, 1, S2.steel);
+    sign(play, 98, 150, 12, 44, 41, shade(SP.magTube, 1), shade(SP.magenta, 0.5));
+    lights.push({ x: 104, y: 172, radius: 140, r: 1.5, g: 0.3, b: 1.05, haze: 0.9, flicker: 0.02 });
+    // the back door: a caged lamp, a fai chun pair, a mop bucket, the bins
+    play.rect(140, 212, 4, 3, S2.steelD); play.rect(140, 215, 4, 2, S2.lamp); play.emit(140, 215, 4, 2, 255);
+    lights.push({ x: 134, y: 220, radius: 110, r: 1.3, g: 0.85, b: 0.5, haze: 0.6, cone: 0.4, dirX: -0.3, dirY: 1 });
+    const QA = atFloor(play, 256);
+    wheelieBin(QA, 20, hex('#24403a')); wheelieBin(QA, 36, hex('#3a2a40')); binBag(QA, 52, 12, 8, 3); binBag(QA, 60, 10, 7, 4);
+    cardboard(play, 76, 246, 14, 10, 2); plasticCrate(play, 92, 248, 14, 8, hex('#6e2a2c')); plasticCrate(play, 94, 240, 12, 8, hex('#244c72'));
+    scooter(QA, 2);
+    for (let x = 0; x < 128; x += 1) if (hash2(x, 9) < 0.08) play.px(x, 255, hex('#0c0c10'));
+    room.splashLines = [[0, 128, 256]];
+    room.drips = [];
+    // --- the back hall (x 144..319, y 160..255): two-tone paint, a water heater, pipes, a bulb
+    wallHK(play, T, 144, 320, 160, 256, 3);
+    boiler2(play, 156, 256); for (let x = 144; x < 320; x++) { B.px(x, 166, hex('#4a4a46')); B.px(x, 167, hex('#2a2a28')); B.px(x, 170, hex('#5a4030')); B.px(x, 171, hex('#3a2a20')); }
+    for (let x = 150; x < 320; x += 40) { B.rect(x, 164, 2, 9, S2.steelD); }
+    meterBox(B, 200, 188, 3); noticeBoard(B, 236, 196, 7);
+    bulb(play, 262, 166, lights, S2.lamp, { flex: 6, radius: 110 });
+    cardboard(play, 290, 244, 14, 12, 3); cardboard(play, 292, 234, 12, 10, 5); styroBox(play, 274, 248, 12, 8, 2);
+    { const Q = atFloor(play, 256); gasCan(Q, 186); bucket2(play, 214, 256); }
+    out.steam.push([164, 214]);
+    // --- the stairwell (x 320..463): HK two-tone, landings, flights, wired glass to the street, storey stencils
+    wallHK(play, T, 320, 464, 32, 256, 11, { dado: 40 });
+    for (const [fy] of [[224], [192], [160], [128]]) { for (let x = 320; x < 464; x++) if (T(x >> 3, (fy - 36) >> 3) !== 1 && hash2(x, fy) < 1) B.px(x, fy - 40, shade(S2.ink, 1.6)); }
+    glassWindow(play, T, 394, 48, 40, 52, 4, { wired: true, pane: 20, paneH: 26 });
+    glassWindow(play, T, 330, 150, 18, 30, 8, { wired: true, pane: 9, paneH: 15, broken: true });
+    flight(play, T, 368, 228, 376, 196); flight(play, T, 376, 196, 368, 164); flight(play, T, 368, 164, 376, 132);
+    floorStencil(play, 412, 236, 'G/F'); floorStencil(play, 422, 108, '1/F', hex('#a8a090')); floorStencil(play, 340, 198, '-', hex('#a8a090'));
+    tube(play, 392, 36, true, lights, { radius: 140 }); tube(play, 330, 168, true, lights, { radius: 110, flicker: 0.06 });
+    fireDoor(play, 442, 256);
+    // --- slab between storeys and the roof: building section
+    // --- ground floor workshop (x 464..1191, y 160..255)
+    wallTiled(play, T, 464, 1192, 160, 256, 13, 214);
+    for (const x of [500, 640, 760, 900, 1030, 1150]) tube(play, x, 164, x !== 760, lights, { radius: 120, flicker: x === 1030 ? 0.08 : 0 });
+    for (const [x, s] of [[478, 1], [540, 2], [700, 3], [930, 4], [1000, 5]]) sewTable(play, x, 256, s, s % 2 === 1);
+    rack(play, 586, 256, 34, 7, out); rack(play, 1060, 256, 40, 9, out); bolts(play, 1110, 256, 4); bolts(play, 760, 256, 6);
+    for (const [x, y] of [[520, 178], [610, 182], [880, 176], [1090, 180]]) poster(B, x, y, 10, 13, x);
+    hanziBoard(B, 960, 176, 34, 10, 17, hex('#2a1418'), shade(hex('#d8a888'), 0.6));
+    glassWindow(play, T, 800, 172, 30, 18, 12, { grille: true, pane: 10, paneH: 9 }); glassWindow(play, T, 1120, 172, 30, 18, 14, { grille: true, pane: 10, paneH: 9 });
+    { const clock = [1176, 182]; for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) if (i * i + j * j <= 16) B.px(clock[0] + i, clock[1] + j, i * i + j * j >= 12 ? S2.ink : hex('#9a9480')); B.line(1176, 182, 1176, 179, S2.ink); B.line(1176, 182, 1178, 183, S2.ink); }
+    out.fans.push([820, 166], [1020, 166]);
+    ceilingPipes(play, T, 464, 1192, 162, 21);
+    shelfUnit(B, 690, 256, 30, 48, 3); shelfUnit(B, 1150, 214, 26, 40, 5);
+    garmentBags(B, 600, 182, 60, 2); garmentBags(B, 960, 188, 46, 3);
+    boxStack(play, 780, 256, 3, 2); boxStack(play, 1166, 256, 4, 4); boxStack(play, 486, 256, 2, 9);
+    calendar(B, 740, 186, 1); calendar(B, 1036, 184, 2);
+    for (const [x, y] of [[620, 230], [1004, 228]]) { B.rect(x, y, 14, 8, hex('#2a2e30')); B.rect(x + 1, y + 1, 12, 6, hex('#3c4246')); for (let i = 2; i < 12; i += 3) B.px(x + i, y + 3, hex('#8a1a1a')); } // fuse panels
+    // cutting gantry (one-way x 832..895 y 224): rolls of fabric under it
+    bolts(play, 840, 256, 8); cardboard(play, 866, 246, 14, 10, 4);
+    // --- upper floor (x 464..1191, y 32..127): stair lobby, gambling den, office
+    wallHK(play, T, 464, 608, 32, 128, 17, { up: hex('#4e4a40'), low: hex('#3a2622'), dado: 30 });
+    shrine(play, 520, 60, lights); ceilingPipes(play, T, 464, 608, 34, 41); calendar(B, 580, 60, 5); noticeBoard(B, 478, 62, 9); plant(play, 566, 128, 4, 1); plant(play, 478, 128, 6, 0.8);
+    { const Q = atFloor(play, 128); for (let k = 0; k < 6; k++) { Q.rect(588 + (k % 3) * 5, 128 - 3 - Math.floor(k / 3) * 3, 4, 2, k % 2 ? hex('#2a2a30') : hex('#4a3a2a')); } }
+    for (let i = 0; i < 26; i += 3) B.rect(470 + i, 38, 1, 88, shade(S2.steel, 0.7)); B.rect(468, 38, 28, 1, S2.steel); // folded security gate
+    wallDamask(play, T, 616, 944, 32, 128, 19);
+    for (const x of [640, 708, 860]) mahjong(play, x, 128, x);
+    sofa(play, 896, 128); tvSet(play, 668, 52, out);
+    for (const [x, y] of [[660, 34], [742, 34], [856, 34], [916, 34]]) lantern(play, x, y + 6, lights, { cord: 6 });
+    lights.push({ x: 678, y: 60, radius: 70, r: 0.45, g: 0.6, b: 1.1, haze: 0.3, flicker: 0.12, tv: true });
+    hanziBoard(B, 786, 44, 34, 12, 23, hex('#3a0c10'), shade(S2.gold, 0.9)); // the dais's gold board
+    out.steam.push([704, 112], [870, 112]);
+    wallTimber(play, T, 952, 1192, 32, 128, 29);
+    desk(play, 1060, 128, lights); safeBox(play, 1110, 128); cabinet(play, 966, 128); cabinet(play, 982, 128);
+    for (let k = 0; k < 3; k++) poster(B, 1000 + k * 14, 52, 10, 14, 90 + k);
+    bookshelf(play, 1128, 128, 34, 56, 3); blindsWindow(play, T, 1004, 74, 34, 26, 5); calendar(B, 1090, 58, 4);
+    ceilingPipes(play, T, 952, 1192, 34, 33);
+    { const x = 1172, fy = 128; play.rect(x, fy - 30, 2, 30, S2.woodB); play.rect(x - 4, fy - 30, 10, 2, S2.woodB); play.rect(x - 5, fy - 28, 6, 8, hex('#2a2a30')); } // coat stand
+    lights.push({ x: 1180, y: 60, radius: 120, r: 0.25, g: 0.9, b: 0.85, haze: 0.5, shadow: false });
+    // the exit: the window on the east wall is smashed open; the street's teal sign glows in
+    for (let y = 80; y < 128; y++) { play.px(1190, y, hex('#1a1a1e')); }
+    lights.push({ x: 1196, y: 100, radius: 140, r: 0.3, g: 1.2, b: 1.1, haze: 0.9 });
+    for (let j = 0; j < 48; j++) for (let i = 0; i < 6; i++) if (T((1186 + i) >> 3, (80 + j) >> 3) !== 1) play.set(1186 + i, 80 + j, mix(hex('#123a3a'), hex('#2a8a84'), i / 6), 70);
+    sectionSolids(play, room, T, {
+      finish: (x, y) => (y >= 256 ? (x < 128 ? 'street' : 'lino') : x >= 616 && x < 944 ? 'wood' : x >= 952 ? 'wood' : 'tile'),
+      wetTop: (x, y) => y >= 256 && x < 136,
+      brick: [[128, 0, 144, 224]],
+    });
+    for (let y = 0; y < 160; y++) for (let x = 144; x < 320; x++) { if (T(x >> 3, y >> 3) !== 1) continue; const band = (y + 8) % 52; if (band < 6) play.px(x, y, shade(S2.conc, band === 0 ? 1.3 : 0.95)); else if (x % 44 === 0) play.px(x, y, shade(S2.conc, 0.8)); }
+    // the block's exterior wall over the alley keeps its brick (sectionSolids painted it concrete first)
+    wallBrick(play, 128, 144, 0, 224, 5); darken(play, 128, 0, 16, 224, 0.55, 1, false);
+    play.rect(142, 0, 2, 224, shade(S2.ink, 1.5)); for (let y = 0; y < 224; y++) play.occlude(128, y, 16, 1);
+    drainPipe(play, 131, 0, 256, hex('#3e4246')); acBox(play, 108, 120, 3, true); acBox(play, 110, 64, 9, true);
+    play.rect(140, 212, 4, 3, S2.steelD); play.rect(140, 215, 4, 2, S2.lamp); play.emit(140, 215, 4, 2, 255);
+    hanziBoard(play, 130, 150, 10, 30, 29, hex('#1e2c34'), shade(hex('#b8a888'), 0.6));
+    ambient = [0.12, 0.12, 0.15];
+
+  } else if (id === 's6') {
+    // The block's electrical plant: concrete block walls with a hazard band at each floor, tall factory windows to the
+    // street (see-through: the city and the rain), a gantry crane rail, the transformer bank behind the electric wall.
+    wallBlock(play, T, 0, 1200, 24, 368, 5);
+    for (const [x0, x1, y] of [[96, 896, 278], [128, 680, 182], [976, 1192, 278], [0, 96, 198]]) airRect(play, T, x0, y, x1, y + 6, (x, yy) => (((x + yy) >> 2) % 2 ? shade(S2.hazard, 0.6) : shade(S2.ink, 1.5)));
+    glassWindow(play, T, 150, 40, 98, 84, 3, { pane: 14, paneH: 21, broken: true }); glassWindow(play, T, 274, 40, 98, 84, 6, { pane: 14, paneH: 21 });
+    glassWindow(play, T, 540, 40, 112, 84, 9, { pane: 14, paneH: 21 }); glassWindow(play, T, 1080, 44, 84, 96, 12, { pane: 14, paneH: 24, broken: true });
+    for (let x = 0; x < 1200; x++) { B.px(x, 30, hex('#4a4a46')); B.px(x, 31, hex('#2a2a28')); B.px(x, 33, hex('#3a3a36')); } // crane rail
+    { const hx = 600; B.rect(hx - 10, 34, 20, 6, hex('#8a6a20')); B.rect(hx - 10, 34, 20, 1, hex('#b8902a')); for (let y = 40; y < 120; y++) B.px(hx + (y % 2), y, hex('#4a4640')); B.rect(hx - 3, 120, 7, 4, hex('#3a3632')); B.line(hx - 2, 124, hx + 2, 128, hex('#6a6050')); }
+    // the transformer bank behind the electric wall
+    { const bx = 980, by = 150;
+      for (let j = 0; j < 128; j++) for (let i = 0; i < 160; i++) { const fin = i % 6 < 2; if (T((bx + i) >> 3, (by + j) >> 3) !== 1) play.px(bx + i, by + j, shade(fin ? hex('#4a4e52') : hex('#383c40'), 0.7 + (j / 128) * 0.25 + (fin ? 0.15 : 0))); }
+      for (let k = 0; k < 4; k++) { const ix = bx + 16 + k * 40; for (let j = 0; j < 30; j++) play.px(ix, by - j, hex('#6a5a4a')); for (let d = 0; d < 6; d++) play.rect(ix - 3, by - 6 - d * 4, 7, 2, hex('#8a7a6a')); play.cable(ix, by - 30, ix + 20, 24, 10, S2.ink); }
+      hanziBoard(play, bx + 50, by + 20, 50, 14, 77, hex('#5a1010'), shade(hex('#ffe0c0'), 0.8)); }
+    // warning signs (yellow triangles with a bolt)
+    for (const [x, y] of [[300, 252], [1016, 200], [1060, 250], [600, 154]]) { for (let j = 0; j < 9; j++) for (let i = -j; i <= j; i++) play.px(x + i, y + j, j === 8 || Math.abs(i) === j ? S2.ink : hex('#c8a020')); play.line(x, y + 3, x - 1, y + 5, S2.ink); play.line(x - 1, y + 5, x + 1, y + 5, S2.ink); play.line(x + 1, y + 5, x, y + 7, S2.ink); }
+    // control panel on the deck's back wall, blinking
+    { const x = 560, y = 150; play.rect(x, y, 56, 34, hex('#2a3034')); play.rect(x + 1, y + 1, 54, 32, hex('#3a4248')); for (let k = 0; k < 10; k++) { const lx = x + 4 + (k % 5) * 10, ly = y + 5 + Math.floor(k / 5) * 8; play.rect(lx, ly, 4, 3, hex('#1a1a1a')); out.blinks.push([lx + 1, ly + 1, k % 3 === 0 ? [80, 255, 120] : null]); } for (let k = 0; k < 4; k++) { play.rect(x + 6 + k * 12, y + 22, 8, 8, hex('#1e2224')); play.px(x + 9 + k * 12, y + 25, hex('#c8c0a0')); } }
+    meterBox(B, 160, 250, 3); meterBox(B, 640, 250, 2); meterBox(B, 860, 246, 3);
+    ceilingPipes(play, T, 96, 900, 244, 9);
+    // the service corridor in: tiled, a green exit sign, a fire door behind Kit
+    wallTiled(play, T, 0, 96, 160, 208, 21, 176); fireDoor(play, 4, 208); tube(play, 40, 164, true, lights, { radius: 100 });
+    // cable runs and drums, the transformer pillar
+    sectionSolids(play, room, T, {
+      kindAt: (x, y) => (y >= 192 && y < 240 && x >= 128 && x < 680 ? 'steel' : 'conc'),
+      finish: (x, y) => (y === 192 && x >= 128 && x < 680 ? 'steel' : y === 160 && x >= 704 ? 'steel' : 'conc'),
+    });
+    for (let x = 128; x < 680; x++) { play.px(x, 196, shade(S2.steelHi, 0.9)); if (x % 12 === 0) { play.px(x, 200, S2.steelHi); play.px(x, 230, S2.steelHi); } play.px(x, 233, ((x >> 2) % 2) ? S2.hazard : S2.ink); play.px(x, 234, ((x >> 2) % 2) ? shade(S2.hazard, 0.7) : S2.ink); }
+    for (let x = 140; x < 680; x += 48) for (let y = 202; y < 230; y++) play.px(x, y, shade(S2.steel, 0.4)); // girder webs
+    // the switch house: brick hut, steel door, vents, a red lamp
+    wallBrick(play, 704, 808, 160, 192, 61); play.rect(704, 160, 104, 2, S2.steelHi); play.rect(708, 168, 14, 22, hex('#3a3c40')); play.rect(709, 169, 12, 20, hex('#4a4c52')); play.px(718, 180, S2.steelHi);
+    for (let i = 0; i < 4; i++) play.rect(740, 170 + i * 4, 18, 2, S2.steelD);
+    for (let j = 0; j < 9; j++) for (let i = -j; i <= j; i++) play.px(780 + i, 168 + j, j === 8 || Math.abs(i) === j ? S2.ink : hex('#c8a020'));
+    for (let x = 704; x < 808; x++) for (let y = 160; y < 192; y++) play.aux(x, y, 3, 255);
+    // transformer pillar with cooling fins, cable drums
+    for (let y = 224; y < 288; y++) for (let x = 808; x < 832; x++) play.px(x, y, shade(hex('#4a4e52'), (x % 4 < 2 ? 0.9 : 0.6) * (0.85 + (y - 224) / 400)));
+    play.rect(808, 224, 24, 2, S2.steelHi); for (let k = 0; k < 3; k++) { play.rect(812 + k * 7, 216, 3, 8, hex('#8a7a6a')); }
+    for (const dx of [832, 844]) { for (let j = 0; j < 32; j++) for (let i = 0; i < 12; i++) { const d = Math.hypot(i - 5.5, (j - 16) * 0.5); play.px(dx + i, 256 + j, d > 5.5 ? hex('#3a2a1e') : (Math.round(d) % 2 ? hex('#2a2a2e') : hex('#5a4030'))); } }
+    // the trench: cable bundles on the floor, wet
+    for (let x = 896; x < 976; x++) for (let k = 0; k < 4; k++) { const y = 344 + k * 2; play.px(x, y, [hex('#2a2a2e'), hex('#3a2a2a'), hex('#1e2a3a'), hex('#2a3a2a')][k]); }
+    // lights: tubes in the hall, caged bulbs, the arcs (blue), the exit (teal), cold window light
+    for (const x of [180, 330, 470, 620]) tube(play, x, 36, x !== 470, lights, { radius: 150, chain: 6, flicker: x === 330 ? 0.05 : 0 });
+    bulb(play, 220, 244, lights, S2.lamp, { flex: 4, radius: 90 }); bulb(play, 600, 244, lights, S2.lamp, { flex: 4, radius: 90 }); bulb(play, 860, 196, lights, hex('#ffb060'), { flex: 6, radius: 110 });
+    lights.push({ x: 324, y: 264, radius: 90, r: 0.5, g: 0.8, b: 1.6, haze: 0.8, arc: true });
+    for (const y of [60, 150, 250]) lights.push({ x: 1044, y, radius: 120, r: 0.45, g: 0.75, b: 1.6, haze: 0.9, arc: true, fence: 'fence' });
+    lights.push({ x: 1196, y: 264, radius: 140, r: 0.3, g: 1.2, b: 1.1, haze: 0.9 });
+    lights.push({ x: 940, y: 330, radius: 90, r: 1.2, g: 0.6, b: 0.25, haze: 0.5 }); // trench work lamp
+    play.rect(936, 316, 8, 3, S2.steelD); play.rect(938, 319, 4, 2, hex('#ffb060')); play.emit(938, 319, 4, 2, 255);
+    for (let j = 0; j < 48; j++) for (let i = 0; i < 6; i++) if (T((1186 + i) >> 3, (240 + j) >> 3) !== 1) play.set(1186 + i, 240 + j, mix(hex('#123a3a'), hex('#2a8a84'), i / 6), 70);
+    // Dec 4 polish (light meter: 2-2 mean 15.4, east hall the darkest): sodium high-bays hang off the crane rail over
+    // the switch house and the transformer bank, the windows let the street's glow in, and a red neon over the switch
+    // house names the plant.
+    for (const x of [700, 800, 900, 1000, 1110]) {
+      B.line(x, 34, x, 50, hex('#2a2a28')); play.rect(x - 7, 50, 15, 3, S2.steelD); play.rect(x - 5, 53, 11, 2, shade(S2.steel, 0.7));
+      play.rect(x - 4, 55, 9, 2, hex('#ffb870')); play.emit(x - 4, 55, 9, 2, 255);
+      lights.push({ x, y: 60, radius: 190, r: 1.45, g: 0.9, b: 0.5, haze: 0.45, cone: 0.55, dirX: 0, dirY: 1, flicker: x === 900 ? 0.03 : 0 });
+    }
+    for (const [x, y, w, h] of [[150, 40, 98, 84], [274, 40, 98, 84], [540, 40, 112, 84], [1080, 44, 84, 96]]) lights.push({ x: x + w / 2, y: y + h / 2, radius: 110, r: 0.4, g: 0.5, b: 0.8, haze: 0.6 });
+    { const x = 744, y = 112; // red neon over the switch house: 變電 (substation)
+      hanziBoard(play, x, y, 40, 16, 63, hex('#1a0608'), hex('#ff3a4a')); for (let j = -1; j < 17; j++) for (let i = -1; i < 41; i++) play.aux(x + i, y + j, 0, i < 0 || j < 0 || i > 39 || j > 15 ? 120 : 200);
+      lights.push({ x: x + 20, y: y + 8, radius: 110, r: 1.2, g: 0.22, b: 0.28, haze: 0.8 }); }
+    out.steam.push([860, 344], [120, 280]); out.drips.push([300, 244], [700, 244], [930, 290]);
+    ambient = [0.11, 0.115, 0.15];
+  } else if (id === 's7') {
+    indoor = false; ambient = [0.12, 0.12, 0.17];
+    // the tower faces behind (left: the west tower; middle: a block under the skybridge; right: the east block with
+    // the fire escape), the night above the skybridge
+    backdrop(play, room, { seed: 77, floorH: 30, litP: 0.05, blank: 0.25, colW: [60, 110], roof: (x) => (x < 280 ? 0 : x < 900 ? 108 : 104), mats: ['tile', 'brick', 'plaster', 'concrete'] }, T);
+    contactShadow(play, room, T);
+    // the top floor under the roof slab: corridor of flats, then the loading bay
+    wallHK(play, T, 48, 760, 272, 352, 7, { dado: 30 });
+    for (const [x, n] of [[90, '701'], [210, '702'], [330, '703'], [450, '704'], [570, '705'], [690, '706']]) doorFlat(play, x, 352, x, n);
+    for (const x of [140, 390, 640]) tube(play, x, 276, x !== 390, lights, { radius: 120, flicker: 0.03 });
+    // Dec 4 polish: lived-in flats light the corridor: a lit barred kitchen window by every other door, and the red
+    // door-god lamp on the floor by the rest
+    for (const [x, k] of [[90, 0], [210, 1], [330, 0], [450, 1], [570, 0], [690, 1]]) {
+      if (k) { const wx = x + 24, wy = 352 - 24; play.rect(wx - 1, wy - 1, 12, 10, S2.ink); play.rect(wx, wy, 10, 8, hex('#ffc878')); play.emit(wx, wy, 10, 8, 170);
+        for (let i = 1; i < 10; i += 3) play.rect(wx + i, wy, 1, 8, shade(S2.steel, 0.6)); lights.push({ x: wx + 5, y: wy + 4, radius: 90, r: 1.3, g: 0.85, b: 0.45, haze: 0.5 }); }
+      else { const lx = x - 6, ly = 352 - 7; play.rect(lx - 1, ly, 4, 7, hex('#5a1010')); play.rect(lx, ly + 1, 2, 2, hex('#ff4a3a')); play.emit(lx, ly + 1, 2, 2, 255); lights.push({ x: lx + 1, y: ly + 2, radius: 50, r: 1.4, g: 0.25, b: 0.15, haze: 0.6 }); }
+    }
+    noticeBoard(B, 260, 300, 3); calendar(B, 520, 300, 4); poster(B, 380, 300, 10, 13, 7); meterBox(B, 610, 296, 3);
+    ceilingPipes(play, T, 48, 904, 274, 13);
+    airRect(play, T, 760, 272, 904, 352, (x, y) => shade(S2.conc, 1.1 + nz(x, y, 3) * 0.3));
+    shutterFront(atFloor(play, 352), 768, 56, 290, 4); shutterFront(atFloor(play, 352), 832, 56, 290, 6);
+    { const Q = atFloor(play, 352); plasticCrate(play, 780, 344, 14, 8, hex('#244c72')); plasticCrate(play, 782, 336, 12, 8, hex('#6e2a2c')); slatCrate(play, 860, 342, 16, 10, 4); binBag(Q, 890, 10, 7, 2); }
+    lights.push({ x: 820, y: 280, radius: 130, r: 1.5, g: 0.85, b: 0.4, haze: 0.7, cone: 0.4, dirX: 0, dirY: 1 }); play.rect(814, 274, 12, 3, S2.steelD); play.rect(816, 277, 8, 2, hex('#ffc070')); play.emit(816, 277, 8, 2, 255);
+    // the street beyond the bay (east): asphalt, a lamp, a bin
+    street(play, 904, 1200, 352, 384, 7);
+    { const Q = atFloor(play, 352); wheelieBin(Q, 1100); scooter(Q, 1150); streetlight(Q, 1180, 230); }
+    lights.push({ x: 1166, y: 296, radius: 160, r: 1.5, g: 0.85, b: 0.4, haze: 0.8, cone: 0.35, dirX: 0, dirY: 1 });
+    // the fire escape: ladders between the landings, a caged lamp
+    ladder(play, 968, 256, 320, SP.rail); ladder(play, 1040, 288, 352, SP.rail);
+    play.rect(1062, 262, 6, 4, S2.steelD); play.rect(1063, 266, 4, 2, S2.lamp); play.emit(1063, 266, 4, 2, 255);
+    lights.push({ x: 1064, y: 272, radius: 110, r: 1.2, g: 0.8, b: 0.45, haze: 0.5 });
+    // the roof: parapet on the slab's lip, a stair head, AC units, a water tank on the plinth with an aircraft light
+    for (let x = 48; x < 904; x++) if (T(x >> 3, 27) === 0) { play.px(x, 214, shade(SP.rail, 1.4)); if (x % 4 === 0) play.rect(x, 215, 1, 9, SP.rail); }
+    for (const x of [96, 200, 540, 700]) acBox(play, x, 208, x, true);
+    play.rect(343, 116, 2, 4, SP.rail); play.px(343, 114, hex('#ff3040')); play.emit(343, 114, 1, 1, 255); out.blinks.push([343, 114, null]);
+    lights.push({ x: 344, y: 116, radius: 60, r: 1.4, g: 0.15, b: 0.15, haze: 0.5, flicker: 0.1 });
+    play.rect(392, 196, 3, 28, SP.rail); play.rect(388, 194, 10, 3, S2.steelD); play.rect(390, 197, 6, 2, hex('#ffc070')); play.emit(390, 197, 6, 2, 255);
+    lights.push({ x: 393, y: 200, radius: 130, r: 1.4, g: 0.85, b: 0.4, haze: 0.6, cone: 0.5, dirX: -0.4, dirY: 1 }); // roof lamp on the tank
+    // neon on the tower faces: the key lights of the climb
+    neon(play, 120, 140, 14, 40, 'magenta', 5, {}); lights.push({ x: 127, y: 160, radius: 150, r: 1.5, g: 0.3, b: 1.05, haze: 0.9 });
+    neon(play, 574, 116, 12, 40, 'amber', 9, {}); lights.push({ x: 580, y: 136, radius: 150, r: 1.5, g: 0.9, b: 0.35, haze: 0.8 });
+    neon(play, 1100, 150, 14, 44, 'red', 15, {}); lights.push({ x: 1107, y: 172, radius: 150, r: 1.6, g: 0.25, b: 0.22, haze: 0.8 });
+    // under the skybridge: a strip of warm lamps
+    for (let x = 300; x < 1200; x += 120) { play.rect(x, 104, 10, 2, S2.steelD); play.rect(x + 2, 106, 6, 1, S2.lamp); play.emit(x + 2, 106, 6, 1, 255); }
+    lights.push({ x: 760, y: 110, radius: 140, r: 1.2, g: 0.8, b: 0.45, haze: 0.4, cone: 0.5, dirX: 0, dirY: 1 });
+    // the way out: teal at the top right
+    lights.push({ x: 1196, y: 30, radius: 150, r: 0.3, g: 1.2, b: 1.1, haze: 0.9 });
+    lights.push({ x: 300, y: -40, radius: 260, r: 0.25, g: 0.3, b: 0.45, haze: 0.3, shadow: false });
+    sectionSolids(play, room, T, {
+      kindAt: (x, y) => (y >= 64 && y < 104 ? 'steel' : 'conc'),
+      finish: (x, y) => (y >= 352 ? (x >= 904 ? 'street' : 'lino') : y === 64 ? 'steel' : 'conc'),
+      wetTop: (x, y) => y < 352 || x >= 904,
+    });
+    tankStage(play, 318, 370, 112, 222, 13); play.rect(316, 218, 56, 6, S2.conc); play.rect(316, 218, 56, 1, shade(SP.lip, 0.8)); // the water tank on its plinth (Kit stands on the lid)
+    for (let x = 320; x < 368; x++) { play.px(x, 160, SP.lip); play.px(x, 161, shade(SP.lip, 0.6)); } play.wet(320, 160, 48, 2, 170, 160);
+    for (let x = 318; x < 370; x++) for (let y = 112; y < 160; y++) play.aux(x, y, 3, 0);
+    // the west tower's face (solid x 0..47): windows, a drain pipe
+    facade(play, 0, 48, 0, 288, 91, { mat: 'tile', first: 14, litP: 0.08 }); for (let y = 0; y < 288; y++) play.occlude(0, y, 48, 1);
+    // the skybridge: glazed sides over a steel deck (Kit walks on top)
+    for (let x = 288; x < 1200; x++) {
+      const bay = Math.floor((x - 288) / 24), lit = hash2(bay, 3) < 0.22, mull = (x - 288) % 24 === 0 || (x - 288) % 24 === 1;
+      for (let y = 67; y < 91; y++) {
+        let c = mull ? S2.steelD : mix(hex('#141820'), hex('#24303c'), (y - 67) / 24 * 0.5 + hash2(x, y) * 0.1);
+        if (!mull && ((x + y) % 19 === 0)) c = shade(c, 1.6); // reflections on the glazing
+        if (lit && !mull) { c = mix(hex('#2a2016'), hex('#6a4a2a'), 0.3 + (y - 67) / 60); if (y > 78 && (x - 288) % 24 > 8 && (x - 288) % 24 < 13) c = hex('#1a120c'); } // a lit bay, someone walking
+        play.px(x, y, c); if (lit && !mull) play.aux(x, y, 0, 14);
+      }
+      play.px(x, 66, S2.steelHi); play.px(x, 91, S2.steelD); play.px(x, 92, S2.steelHi);
+      for (let y = 93; y < 104; y++) play.px(x, y, shade(S2.steel, (x % 12 === 0 ? 0.4 : 0.62)));
+    }
+    for (let x = 288; x < 1200; x += 24) play.line(x, 93, x + 12, 103, S2.steelD);
+    out.drips.push([320, 106], [640, 106], [960, 106], [904, 274], [940, 322]); out.steam.push([700, 206]);
+  }
+  return finishStage2(room, { id, far, mid, play, front, farP, midP, lights, out, indoor, ambient, T, seed });
+}
+
+function finishStage2(room, o) {
+  const { play, front, lights, out, T } = o;
+  const { tw, th, w } = room;
+  // one-way platforms
+  const kindOf = { s5: (run) => (run.ty === 12 ? 'dais' : run.ty === 28 && run.tx >= 100 ? 'gantry' : 'landing'),
+    s6: (run) => (run.ty === 40 ? 'gantry' : 'gantry'),
+    s7: (run) => (run.ty === 24 ? 'plank' : run.ty === 16 ? 'signGantry' : 'escape') }[o.id];
+  for (let ty = 0; ty < th; ty++) for (let tx = 0; tx < tw; tx++) {
+    if (T(tx, ty) !== 2 || T(tx - 1, ty) === 2) continue;
+    let tx1 = tx; while (T(tx1 + 1, ty) === 2) tx1++;
+    s2OneWay(play, tx * TILE, (tx1 + 1) * TILE, ty * TILE, kindOf({ tx, tx1, ty }), o.seed + tx, out);
+  }
+  // walkable edges keep a faint glow of their own so the route reads in the dark
+  for (let ty = 1; ty < th; ty++) for (let tx = 0; tx < tw; tx++) {
+    const t = T(tx, ty); if (!t || T(tx, ty - 1) !== 0) continue;
+    for (let i = 0; i < TILE; i++) { const x = tx * TILE + i, y = ty * TILE, q = (y * w + x) * 4; if (play.auxBuf[q] < 40) play.aux(x, y, 0, t === 2 ? 46 : 34); }
+  }
+  Object.assign(room, { far: o.far, mid: o.mid, play, front, farP: o.farP, midP: o.midP, ambient: o.ambient, sky: [0.016, 0.017, 0.03], indoor: o.indoor, lights: [], stacksLights: lights });
+  if (o.indoor && o.id !== 's5') { room.splashLines = []; room.drips = []; }
+  const dyn = stage2Dyn(room, out);
+  room.hooks = {
+    ...(room.hooks || {}),
+    // The room's practicals go into room.lights, which the frame takes FIRST; lights a hook returns come after the
+    // guide lamps and enemy lights and were cut by the 24-light cap (Dec 4 polish: in the darkest spots only 1-2 of
+    // 5-8 visible lamps rendered). Refreshed here each frame (one frame behind the camera), nearest 12 to the view.
+    lights(api) {
+      const cam = api.game.cam, t = api.game.time, res = [], cx = cam.x + W / 2, cy = cam.y + H / 2;
+      const fenceOff = (room.hazards || []).some((z) => z.fence && z.off);
+      for (const l of lights) {
+        if (l.fence && fenceOff) continue;
+        if (l.x + l.radius < cam.x - 24 || l.x - l.radius > cam.x + W + 24 || l.y + l.radius < cam.y - 24 || l.y - l.radius > cam.y + H + 24) continue;
+        let k = 1; // l.flicker is applied by the frame itself
+        if (l.tv) k *= 0.6 + 0.4 * Math.abs(Math.sin(t * 3.1) * Math.sin(t * 1.7 + 1));
+        if (l.arc) k *= 0.7 + 0.3 * hash2(Math.floor(t * 18), l.x);
+        res.push(k === 1 ? l : { ...l, r: l.r * k, g: l.g * k, b: l.b * k });
+      }
+      res.sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
+      room.lights.length = 0; room.lights.push(...res.slice(0, 12));
+      return [];
+    },
+    drawDyn(api, d, cam) { dyn(api, d, cam); },
+  };
+  return room;
+}
+
+// Cheap life: live arcs and the electric wall, TV flicker, ceiling fans, steam and smoke, drips, swaying clothes.
+function stage2Dyn(room, out) {
+  return (api, dyn, cam) => {
+    const t = api.game.time, cx = Math.round(cam.x), cy = Math.round(cam.y);
+    const vis = (x, y, m = 16) => x > cx - m && x < cx + W + m && y > cy - m && y < cy + H + m;
+    // arcs: group hazard tiles into columns; each column is a crackling bolt between two insulators
+    const cols = new Map();
+    for (const z of room.hazards || []) { if (!z.arc) continue; const k = z.x + (z.fence ? 'F' : 'a'); const c = cols.get(k) || { x: z.x, y0: z.y, y1: z.y + z.h, fence: z.fence, zs: [] }; c.y0 = Math.min(c.y0, z.y); c.y1 = Math.max(c.y1, z.y + z.h); c.zs.push(z); cols.set(k, c); }
+    for (const c of cols.values()) {
+      const sx = c.x - cx; if (sx < -12 || sx > W + 12) continue;
+      const off = c.zs.some((z) => z.off);
+      for (const yy of [c.y0, c.y1 - 3]) for (let i = -1; i < 9; i++) for (let j = 0; j < 3; j++) dyn.px(sx + i, yy - cy + j, j === 0 ? [120, 124, 136] : [52, 54, 62]); // insulator caps
+      if (off) { if (hash2(Math.floor(t * 4), c.x) > 0.93) { const yy = c.y0 + hash2(Math.floor(t * 4), 7) * (c.y1 - c.y0); dyn.px(sx + 4, yy - cy, [255, 230, 160]); dyn.aux(sx + 4, yy - cy, 0, 255); } continue; }
+      const frame = Math.floor(t * 20);
+      for (let b = 0; b < (c.fence ? 3 : 2); b++) {
+        let x = 4 + (b - 1) * 2;
+        for (let y = c.y0 + 3; y < c.y1 - 3; y++) {
+          if (hash2(y + b * 97, frame) < 0.35) x += hash2(y, frame + b) < 0.5 ? -1 : 1;
+          x = Math.max(0, Math.min(7, x));
+          const sy = y - cy; if (sy < -2 || sy > H + 2) continue;
+          const core = b === 0;
+          dyn.px(sx + x, sy, core ? [235, 245, 255] : [120, 170, 255], core ? 255 : 200); dyn.aux(sx + x, sy, 0, core ? 255 : 170);
+        }
+      }
+      for (let k = 0; k < 3; k++) { const yy = c.y0 + hash2(frame, k + c.x) * (c.y1 - c.y0), xx = sx + 4 + (hash2(k, frame) - 0.5) * 12; dyn.px(xx, yy - cy, [200, 230, 255]); dyn.aux(xx, yy - cy, 0, 255); }
+    }
+    for (const [x, y, w, h] of out.tvs) { if (!vis(x, y, 30)) continue; const f = Math.floor(t * 8); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const v = hash2(i + f * 3, j + (f >> 1)) * 0.5 + 0.35 * Math.sin(j * 0.6 + t * 3); const c = [40 + v * 60, 70 + v * 80, 120 + v * 100]; dyn.px(x - cx + i, y - cy + j, c); dyn.aux(x - cx + i, y - cy + j, 0, 160); } }
+    for (const [x, y] of out.fans) { if (!vis(x, y)) continue; const a = t * 9; dyn.px(x - cx, y - cy, [40, 40, 46]); for (let k = 0; k < 3; k++) { const ang = a + k * 2.09, dx = Math.cos(ang) * 12, dy = Math.sin(ang) * 1.5; dyn.line ? 0 : 0; for (let s = 2; s < 12; s++) dyn.px(x - cx + Math.round(dx * s / 12), y - cy + Math.round(dy * s / 12) + 1, [34, 34, 40]); } }
+    for (const [x, y] of out.steam) {
+      if (!vis(x, y, 40)) continue;
+      for (let k = 0; k < 6; k++) {
+        const ph = (t * 0.3 + k / 6 + hash2(x, y)) % 1, sx = x - cx + Math.sin(t * 1.1 + k) * 3 + ph * 8, sy = y - cy - ph * 40;
+        const a = 50 * (1 - ph), rr = 1 + Math.floor(ph * 3);
+        for (let j = -rr; j <= rr; j++) for (let i = -rr; i <= rr; i++) if (i * i + j * j <= rr * rr && bayer(sx + i, sy + j) < 0.55) dyn.px(sx + i, sy + j, [130, 128, 136], a);
+      }
+    }
+    for (const [x, y] of out.drips) {
+      if (!vis(x, y, 60)) continue;
+      const ph = (t * 0.9 + hash2(x, y) * 3) % 1.4;
+      if (ph < 1) { const sy = y - cy + ph * ph * 60; dyn.px(x - cx, sy, [120, 140, 170], 200); dyn.px(x - cx, sy - 1, [80, 96, 120], 120); }
+    }
+    for (const [x, y, on] of out.blinks) { if (!vis(x, y)) continue; if ((Math.floor(t * 2 + x) % 3) !== 0 || on) { dyn.px(x - cx, y - cy, on || [255, 60, 40]); dyn.aux(x - cx, y - cy, 0, 255); } }
+    for (const g of out.garments) {
+      if (!vis(g.x, g.y)) continue;
+      const sw = Math.sin(t * 1.2 + g.ph) * 1;
+      for (let j = 0; j < g.h; j++) { const off = Math.round(sw * (j / g.h)); for (let i = 0; i < g.w; i++) dyn.px(g.x - cx + i + off, g.y - cy + j, shade(g.col, (i === 0 ? 1.15 : 0.95) - (j % 4 === 0 ? 0.08 : 0))); }
     }
   };
 }

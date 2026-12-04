@@ -35,6 +35,7 @@ const STORE_KEY = 'smallchange.audio';
 
 export function createAudio() {
   let ctx = null, master = null, muteGain = null, amb = null, muffle = null, chaseBus = null, analyser = null;
+  let sheetGain = null;
   let rainBus = null, hissGain = null, rumbleGain = null, humGain = null, humOsc = null, humOsc2 = null;
   let droneGain = null, droneFilter = null, droneA = null, droneB = null;
   let white = null, brown = null, drops = [], crackle = null, timer = 0;
@@ -132,6 +133,11 @@ export function createAudio() {
   // Gore: a wet squelch (low-mid noise with a sweeping band) then a spatter of short splats, like a body opening and
   // spilling. v scales it; the spatter is random so no two kills sound the same.
   function gore(t, v, pan) {
+    if (has('wet')) { // recorded: a wet splat and the spray after it
+      sample('wet', { t, vol: 0.85 * v, rate: rnd(0.9, 1.08), pan });
+      sample('squirt', { t: t + rnd(0.03, 0.07), vol: 0.5 * v, rate: rnd(0.92, 1.1), pan: pan + rnd(-0.2, 0.2) });
+      return;
+    }
     burst({ t, dur: 0.16, f0: 1300, f1: 260, Q: 2.2, vol: 0.32 * v, pan, attack: 0.004 });
     burst({ t, dur: 0.1, type: 'lowpass', f0: 900, f1: 300, vol: 0.22 * v, pan, attack: 0.003 });
     const n = 4 + ((Math.random() * 4) | 0);
@@ -145,6 +151,76 @@ export function createAudio() {
     tone({ t, f0: f, dur, vol, pan, attack: 0.002 });
     tone({ t, f0: f * 2.76, dur: dur * 0.45, vol: vol * 0.3, pan, attack: 0.001 });
     tone({ t, f0: f * 5.4, dur: dur * 0.2, vol: vol * 0.12, pan, attack: 0.001 });
+  }
+  // ---------- recorded one-shots (Justin, Dec 4: "far better sound effects") ----------
+  // Real CC0 recordings in sfx/ (sources and licences: sfx/SOURCES.md), fetched and decoded once at start. Each
+  // effect layers a random take of each layer with a little pitch and level jitter, so no two swings or kills sound the
+  // same. Until a file has loaded (or if it is missing) the old procedural sound plays instead.
+  const SAMPLE_SETS = {
+    bladeAir: ['blade-air-1', 'blade-air-2', 'blade-air-3'], // the swing through the air
+    bladeRing: ['blade-ring-1', 'blade-ring-2', 'blade-ring-3'], // the steel ringing
+    gun: ['gun-1', 'gun-2', 'gun-3'],
+    shotgun: ['shotgun-1', 'shotgun-2'],
+    flesh: ['flesh-1', 'flesh-2'], // the blade going in
+    wet: ['wet-1', 'wet-2', 'wet-3'], // the wet splat
+    squirt: ['squirt-1', 'squirt-2', 'squirt-3'], // the spray after it
+    // Dec 4, Justin: "replace all the sounds in the game with this ... literally all the sounds"
+    step: ['step-1', 'step-2', 'step-3'], stepWet: ['step-wet-1'], splash: ['splash-1', 'splash-2'],
+    jump: ['jump-1', 'jump-2'], land: ['land-1', 'land-2', 'land-3'], roll: ['roll-1'], dash: ['dash-1', 'dash-2'],
+    coin: ['coin-1', 'coin-2', 'coin-3'], pickup: ['pickup-1', 'pickup-2'], tvOn: ['tv-on'], tvOff: ['tv-off-1', 'tv-off-2'],
+    clear: ['clear'], alert: ['alert'], beep: ['beep'], zap: ['zap-1', 'zap-2'], clang: ['clang'], ricochet: ['ricochet'],
+    slowIn: ['slow-in'], heartbeat: ['heartbeat'], slowOut: ['slow-out'], bodyfall: ['bodyfall'], caught: ['caught'],
+    roninTell: ['ronin-tell'], missile: ['missile'], boom: ['boom-1', 'boom-2'], rewind: ['rewind'],
+    powerDown: ['power-down'], glitch: ['glitch-1', 'glitch-2', 'glitch-3'], drop: ['drop-1', 'drop-2'],
+  };
+  // Ambience beds (seamless loops): city rain replaces the noise hiss and sheet, a real neon tube replaces the buzz.
+  const LOOP_FILES = { rain: 'rain-loop', hum: 'hum-loop' };
+  const smp = {}; // file name -> AudioBuffer
+  let samplesState = 'none';
+  function loadSamples() {
+    if (!ctx || samplesState !== 'none') return;
+    samplesState = 'loading';
+    const names = [...new Set([...Object.values(SAMPLE_SETS).flat(), ...Object.values(LOOP_FILES)])];
+    let left = names.length;
+    for (const n of names) {
+      fetch('sfx/' + n + '.mp3').then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+        .then((b) => new Promise((res, rej) => ctx.decodeAudioData(b, res, rej)))
+        .then((buf) => { smp[n] = buf; })
+        .catch(() => { /* missing: the synth fallback covers it */ })
+        .finally(() => { if (--left === 0) { samplesState = Object.keys(smp).length ? 'ready' : 'missing'; startBeds(); } });
+    }
+  }
+  // Swap the procedural ambience for the recorded beds once they decode. The beds feed the same buses, so the room
+  // presets (rain level, indoor muffle, hum level and crackle) and time slow keep working on them.
+  let bedRain = null, bedHum = null;
+  function startBeds() {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    if (smp[LOOP_FILES.rain] && !bedRain) {
+      bedRain = loopSrc(smp[LOOP_FILES.rain], tk()); rainSrcs.push({ s: bedRain, rate: 1 });
+      const g = gain(0); chain(bedRain, g, rainBus); g.gain.setTargetAtTime(0.62, t, 0.8);
+      for (const n of [hissGain, sheetGain, rumbleGain]) if (n) { n.gain.cancelScheduledValues(t); n.gain.setTargetAtTime(0, t, 0.8); }
+    }
+    if (smp[LOOP_FILES.hum] && !bedHum) {
+      bedHum = loopSrc(smp[LOOP_FILES.hum], tk()); rainSrcs.push({ s: bedHum, rate: 1 });
+      chain(bedHum, gain(12), humGain); // humGain runs at hum level x 0.035, set for the old saw buzz
+      try { humOsc.disconnect(); humOsc2.disconnect(); } catch (e) { /* already off */ }
+    }
+    const dropBufs = SAMPLE_SETS.drop.map((n) => smp[n]).filter(Boolean);
+    if (dropBufs.length) drops = dropBufs;
+  }
+  const has = (set) => SAMPLE_SETS[set].some((n) => smp[n]);
+  // Play one random loaded take from a set. vol is linear gain (files are normalised to about -14 dBFS over their
+  // loudest 100 ms), rate is the pitch factor. On the sfx bus the take follows time slow (pitch and length drop by tk).
+  function sample(set, { t = now(), vol = 1, rate = 1, pan = 0, out = sfx || master } = {}) {
+    if (!ctx) return false;
+    const takes = SAMPLE_SETS[set].filter((n) => smp[n]);
+    if (!takes.length) return false;
+    const s = ctx.createBufferSource(); s.buffer = smp[takes[(Math.random() * takes.length) | 0]];
+    s.playbackRate.value = rate * (out === sfx ? tk() : 1);
+    chain(s, gain(vol), panner(pan), out);
+    s.start(t);
+    return true;
   }
   function drop(t, vol, rate, pan, out = amb) {
     const s = ctx.createBufferSource(); s.buffer = drops[(Math.random() * drops.length) | 0]; s.playbackRate.value = rate;
@@ -195,7 +271,7 @@ export function createAudio() {
       chain(src, filt('highpass', 1200, 0.5), filt('peaking', 4500, 0.8), panner(p), hissGain);
     }
     hissGain.connect(rainBus);
-    const sheet = gain(0.05); // mid "sheet" of rain on pavement
+    const sheet = gain(0.05); sheetGain = sheet; // mid "sheet" of rain on pavement
     { const src = loopSrc(white, 0.71, 0.3); rainSrcs.push({ s: src, rate: 0.71 }); chain(src, filt('bandpass', 850, 0.6), sheet, rainBus); }
     const gust = ctx.createOscillator(); gust.frequency.value = 0.07;
     const gustAmt = gain(0.02); chain(gust, gustAmt, hissGain.gain); gust.start();
@@ -229,6 +305,7 @@ export function createAudio() {
 
     buildMusic();
     loadTrack(); // music/main.mp3 (then boss.mp3 and ronin.mp3): replace the synth loop when present
+    loadSamples(); // sfx/*.mp3: real recordings for the blade, guns and gore (the synth versions play until they land)
 
     const t = ctx.currentTime;
     nextDrop = t + 0.2; nextCrackle = t + 1; nextBeat = t + 0.1; nextStep = t + 0.25; mStep = 0;
@@ -583,6 +660,11 @@ export function createAudio() {
     step(wet) {
       if (!ctx) return;
       const t = now(), side = (foot = -foot) * 0.08;
+      if (has('step')) { // recorded: a boot on concrete; in a puddle a wet squelch and a little splash on top
+        sample('step', { t, vol: wet ? 0.3 : 0.26, rate: rnd(0.92, 1.08), pan: side });
+        if (wet) { sample('stepWet', { t, vol: 0.32, rate: rnd(0.9, 1.1), pan: side }); sample('splash', { t: t + 0.01, vol: 0.1, rate: rnd(1.1, 1.3), pan: side }); }
+        return;
+      }
       if (wet) {
         burst({ t, dur: 0.09, f0: rnd(1500, 1900), f1: 650, Q: 1.4, vol: rnd(0.12, 0.17), pan: side });
         burst({ t: t + 0.015, dur: 0.12, type: 'highpass', f0: 3200, vol: 0.04, pan: side });
@@ -595,27 +677,31 @@ export function createAudio() {
     splash() {
       if (!ctx) return;
       const t = now();
+      if (sample('splash', { t, vol: 0.4, rate: rnd(0.92, 1.08) })) return;
       burst({ t, dur: 0.28, f0: 2800, f1: 600, Q: 0.8, vol: 0.28 });
       burst({ t, dur: 0.4, type: 'lowpass', f0: 900, f1: 300, vol: 0.12, attack: 0.005 });
       const n = 3 + (Math.random() * 3 | 0);
       for (let i = 0; i < n; i++) drop(t + rnd(0.05, 0.35), rnd(0.03, 0.08), rnd(0.8, 1.4), rnd(-0.4, 0.4), master);
     },
-    jump() { if (ctx) burst({ dur: 0.13, f0: 500, f1: 1500, Q: 1.2, vol: 0.06, attack: 0.02 }); },
+    jump() { if (ctx && !sample('jump', { vol: 0.35, rate: rnd(0.95, 1.1) })) burst({ dur: 0.13, f0: 500, f1: 1500, Q: 1.2, vol: 0.06, attack: 0.02 }); },
     land() {
       if (!ctx) return;
       const t = now();
+      if (sample('land', { t, vol: 0.5, rate: rnd(0.94, 1.06) })) return;
       burst({ t, dur: 0.06, type: 'bandpass', f0: 1100, Q: 0.9, vol: 0.09 }); // a shoe scuff (Justin: no thumps)
       burst({ t, dur: 0.05, type: 'lowpass', f0: 500, vol: 0.07 });
     },
     slide() {
       if (!ctx) return;
       const t = now();
+      if (sample('roll', { t, vol: 0.5, rate: rnd(0.95, 1.08) })) return;
       burst({ t, dur: 0.36, f0: 1900, f1: 800, Q: 0.7, vol: 0.13, attack: 0.02 });
       burst({ t, dur: 0.3, type: 'highpass', f0: 4000, vol: 0.035, attack: 0.03 });
     },
     coin() {
       if (!ctx) return;
       const t = now();
+      if (sample('coin', { t, vol: 0.45, rate: rnd(0.95, 1.08) })) return;
       burst({ t, dur: 0.05, type: 'highpass', f0: 5000, vol: 0.05 }); // purse rattle
       bell(1568, t + 0.02, 0.09, 0.45, -0.1);
       bell(2093, t + 0.09, 0.08, 0.6, 0.1);
@@ -623,6 +709,7 @@ export function createAudio() {
     pickup() { // a quick clack and a breath of air (no bells: Justin, Dec 3)
       if (!ctx) return;
       const t = now();
+      if (sample('pickup', { t, vol: 0.45, rate: rnd(0.95, 1.05) })) return;
       burst({ t, dur: 0.03, type: 'bandpass', f0: 2400, Q: 3, vol: 0.12, attack: 0.001 });
       burst({ t: t + 0.01, dur: 0.12, f0: 900, f1: 3000, Q: 1, vol: 0.06, attack: 0.01 });
     },
@@ -631,6 +718,7 @@ export function createAudio() {
     tvOn() {
       if (!ctx) return;
       const t = now();
+      if (sample('tvOn', { t, vol: 0.4 })) return;
       burst({ t, dur: 0.22, type: 'bandpass', f0: 3000, f1: 1200, Q: 0.7, vol: 0.12, attack: 0.002 });
       tone({ t, f0: 6000, f1: 15000, dur: 0.35, type: 'sine', vol: 0.012 });
       tone({ t, f0: 60, f1: 120, dur: 0.12, vol: 0.12, attack: 0.002 });
@@ -639,6 +727,7 @@ export function createAudio() {
     tvOff() {
       if (!ctx) return;
       const t = now();
+      if (sample('tvOff', { t, vol: 0.45 })) return;
       tone({ t, f0: 900, f1: 60, dur: 0.3, type: 'sine', vol: 0.07 });
       tone({ t: t + 0.02, f0: 110, f1: 40, dur: 0.25, vol: 0.18, attack: 0.002 });
       burst({ t, dur: 0.4, type: 'lowpass', f0: 4000, f1: 200, vol: 0.06, attack: 0.002 });
@@ -646,6 +735,7 @@ export function createAudio() {
     clear() {
       if (!ctx) return;
       const t = now();
+      if (sample('clear', { t, vol: 0.7 })) return;
       tone({ t, f0: 70, f1: 40, dur: 0.5, vol: 0.4, attack: 0.003 });
       burst({ t, dur: 0.18, type: 'lowpass', f0: 1800, f1: 200, vol: 0.25, out: crunch, attack: 0.001 });
       burst({ t: t + 0.05, dur: 0.6, f0: 300, f1: 2400, Q: 1.5, vol: 0.06, attack: 0.3 });
@@ -660,12 +750,14 @@ export function createAudio() {
     lockOn() {
       if (!ctx) return;
       const t = now();
+      if (has('beep')) { for (let i = 0; i < 3; i++) sample('beep', { t: t + i * 0.12, vol: 0.3, rate: 1 + i * 0.17 }); return; }
       for (let i = 0; i < 3; i++) tone({ t: t + i * 0.12, f0: 1320 + i * 220, f1: 1320 + i * 220, dur: i === 2 ? 0.2 : 0.07, type: 'square', vol: 0.05, lp: 6000 });
     },
     // Alert sting (short): a thump, a noise hit, and a dissonant stab that closes down fast.
     alert() {
       if (!ctx) return;
       const t = now();
+      if (sample('alert', { t, vol: 0.95, rate: rnd(0.97, 1.03), out: master })) return;
       tone({ t, f0: 90, f1: 40, dur: 0.28, vol: 0.32 });
       burst({ t, dur: 0.14, type: 'lowpass', f0: 2600, f1: 400, vol: 0.2 });
       for (const [f, p] of [[466, -0.3], [494, 0.3], [698, 0]]) {
@@ -683,6 +775,12 @@ export function createAudio() {
     slash() {
       if (!ctx) return;
       const t = now(), p = rnd(-0.25, 0.25), up = rnd(0.96, 1.08);
+      if (has('bladeAir')) { // recorded (Dec 4): steel cutting the air, with the blade's ring on top
+        sample('bladeAir', { t, vol: 0.8, rate: up, pan: p });
+        sample('bladeRing', { t: t + 0.015, vol: 0.32, rate: rnd(0.97, 1.05), pan: p });
+        burst({ t, dur: 0.012, type: 'highpass', f0: 6000, vol: 0.14, pan: p, attack: 0.0005 }); // the edge tick, kept
+        return;
+      }
       burst({ t, dur: 0.012, type: 'highpass', f0: 6000, vol: 0.3, pan: p, attack: 0.0005 }); // the edge: a hard tick
       burst({ t, dur: 0.09, f0: 2200 * up, f1: 7800 * up, Q: 6, vol: 0.28, pan: p, attack: 0.002 }); // the scrape out of the sheath
       burst({ t: t + 0.01, dur: 0.12, type: 'highpass', f0: 5200, vol: 0.12, pan: -p, attack: 0.004 }); // air
@@ -696,6 +794,11 @@ export function createAudio() {
     kill() {
       if (!ctx) return;
       const t = now(), p = rnd(-0.2, 0.2);
+      if (has('flesh')) { // recorded (Dec 4): the blade going in, then the squirt
+        sample('flesh', { t, vol: 0.75, rate: rnd(0.95, 1.1), pan: p });
+        gore(t + 0.02, 1.1, p);
+        return;
+      }
       burst({ t, dur: 0.045, type: 'highpass', f0: 3800, vol: 0.34, pan: p, attack: 0.001 }); // the slice
       burst({ t, dur: 0.07, f0: 6000, f1: 2600, Q: 3, vol: 0.12, pan: p, attack: 0.001 });
       gore(t + 0.012, 1, p);
@@ -706,15 +809,23 @@ export function createAudio() {
     zap() {
       if (!ctx) return;
       const t = now();
+      if (sample('zap', { t, vol: 0.6, rate: rnd(0.95, 1.05) })) return;
       for (let i = 0; i < 7; i++) burst({ t: t + i * rnd(0.018, 0.04), dur: rnd(0.015, 0.035), type: 'highpass', f0: rnd(2500, 5000), vol: rnd(0.08, 0.16), pan: rnd(-0.3, 0.3), attack: 0.001 });
       tone({ t, f0: 100, dur: 0.32, type: 'sawtooth', vol: 0.07, lp: 2200 });
       tone({ t, f0: 150, dur: 0.28, type: 'square', vol: 0.04, lp: 1600 });
     },
     // Gunshot: loud and hard (Justin: "I should hear them"). A crack, a clipped blast through the crunch bus and a room
     // tail. A world sound, so it pitches down in time slow.
-    gunshot() {
+    // ev: the 'shoot' event (ev.pellets = a shotgunner). Recorded takes since Dec 4 ("gunshots should sound like guns").
+    gunshot(ev) {
       if (!ctx) return;
       const t = now(), q = tk(), L = 1 / Math.sqrt(q), p = rnd(-0.3, 0.3);
+      const set = ev && ev.pellets && has('shotgun') ? 'shotgun' : 'gun';
+      if (has(set)) {
+        sample(set, { t, vol: set === 'shotgun' ? 1.0 : 0.9, rate: rnd(0.95, 1.05), pan: p });
+        tone({ t, f0: 110 * q, f1: 45 * q, dur: 0.12 * L, vol: 0.18, pan: p }); // a little chest thump under the take
+        return;
+      }
       burst({ t, dur: 0.035 * L, type: 'highpass', f0: 3000 * q, vol: 0.55, pan: p, attack: 0.0008 });
       burst({ t, dur: 0.07 * L, type: 'bandpass', f0: 1400 * q, Q: 0.8, vol: 0.5, pan: p, out: crunch, attack: 0.0008 });
       burst({ t, dur: 0.28 * L, type: 'lowpass', f0: 2400 * q, f1: 220 * q, vol: 0.42, pan: p, out: crunch, attack: 0.001 });
@@ -726,6 +837,11 @@ export function createAudio() {
     deflect() {
       if (!ctx) return;
       const t = now(), f = rnd(2050, 2250), p = rnd(-0.2, 0.2);
+      if (has('clang')) { // recorded: steel on steel and the round whining off
+        sample('clang', { t, vol: 0.9, rate: rnd(0.95, 1.05), pan: p });
+        sample('ricochet', { t: t + 0.02, vol: 0.4, rate: rnd(0.95, 1.1), pan: -p });
+        return;
+      }
       burst({ t, dur: 0.025, type: 'highpass', f0: 3500, vol: 0.45, pan: p, attack: 0.0007 });
       burst({ t, dur: 0.12, type: 'bandpass', f0: 900, Q: 1.2, vol: 0.32, pan: p, out: crunch, attack: 0.0008 });
       tone({ t, f0: 180, f1: 90, dur: 0.12, vol: 0.28, pan: p });
@@ -738,6 +854,11 @@ export function createAudio() {
     slowIn() {
       if (!ctx) return;
       const t = now();
+      if (has('slowIn')) { // recorded: a deep slow-down sweep, then the heartbeat (on master: they don't slow themselves)
+        sample('slowIn', { t, vol: 0.55, out: master });
+        sample('heartbeat', { t: t + 0.25, vol: 0.6, out: master });
+        return;
+      }
       burst({ t, dur: 0.7, type: 'lowpass', f0: 5000, f1: 160, Q: 2.5, vol: 0.3, attack: 0.01 });
       burst({ t, dur: 0.35, f0: 3000, f1: 400, Q: 1, vol: 0.08 });
       tone({ t, f0: 240, f1: 38, dur: 0.75, vol: 0.32, attack: 0.01 });
@@ -748,6 +869,7 @@ export function createAudio() {
     slowOut() {
       if (!ctx) return;
       const t = now(), d = 0.24;
+      if (sample('slowOut', { t, vol: 0.55, out: master })) return;
       const s = ctx.createBufferSource(); s.buffer = white;
       const f = filt('bandpass', 300, 1.2); f.frequency.setValueAtTime(300, t); f.frequency.exponentialRampToValueAtTime(5500, t + d);
       const g = gain(0); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.3, t + d); g.gain.linearRampToValueAtTime(0, t + d + 0.012);
@@ -760,6 +882,14 @@ export function createAudio() {
     death() {
       if (!ctx) return;
       const t = now();
+      if (has('bodyfall')) {
+        sample('flesh', { t, vol: 0.7, rate: rnd(0.9, 1.0) });
+        gore(t + 0.01, 1.2, 0);
+        sample('bodyfall', { t: t + 0.08, vol: 0.6 });
+        world.gain.cancelScheduledValues(t); world.gain.setTargetAtTime(0.2, t, 0.05); world.gain.setTargetAtTime(1, t + 0.9, 0.35);
+        setChase(false);
+        return;
+      }
       tone({ t, f0: 110, f1: 30, dur: 0.6, vol: 0.5 });
       burst({ t, dur: 0.35, type: 'lowpass', f0: 3000, f1: 200, vol: 0.4, out: crunch, attack: 0.001 });
       tone({ t: t + 0.02, f0: 320, f1: 55, dur: 0.9, type: 'sawtooth', vol: 0.12, lp: 1300 });
@@ -773,6 +903,7 @@ export function createAudio() {
     roninTell() {
       if (!ctx) return;
       const t = now();
+      if (sample('roninTell', { t, vol: 0.75 })) return; // a blade drawn, about 0.5 s of rising scrape: the tell by ear
       burst({ t, dur: 0.12, f0: 6000, f1: 1800, Q: 2, vol: 0.18, attack: 0.005 });
       tone({ t, f0: 90, f1: 55, dur: 0.18, type: 'sine', vol: 0.35 });
       tone({ t, f0: 520, f1: 1900, dur: 0.48, type: 'sawtooth', vol: 0.09 }); // Dec 4: a rising whine across the whole 0.5 s tell, learnable by ear
@@ -781,6 +912,7 @@ export function createAudio() {
     missile() {
       if (!ctx) return;
       const t = now();
+      if (sample('missile', { t, vol: 0.6 })) return;
       burst({ t, dur: 0.05, type: 'lowpass', f0: 900, Q: 1, vol: 0.35, attack: 0.001 });
       burst({ t: t + 0.02, dur: 0.45, f0: 900, f1: 3800, Q: 1.5, vol: 0.16, attack: 0.03 });
     },
@@ -788,6 +920,7 @@ export function createAudio() {
     boom() {
       if (!ctx) return;
       const t = now();
+      if (sample('boom', { t, vol: 1.0, rate: rnd(0.95, 1.05) })) return;
       tone({ t, f0: 120, f1: 38, dur: 0.35, type: 'sine', vol: 0.5 });
       burst({ t, dur: 0.3, type: 'lowpass', f0: 1800, f1: 300, Q: 0.8, vol: 0.4, attack: 0.002 });
     },
@@ -795,13 +928,39 @@ export function createAudio() {
     rewind(d = 0.5) {
       if (!ctx) return;
       const t = now();
+      if (has('rewind')) { // recorded tape rewind, sped up to fit d
+        const buf = smp.rewind, s = ctx.createBufferSource(); s.buffer = buf; s.playbackRate.value = Math.max(1, buf.duration / Math.max(0.15, d));
+        const g = gain(0.45); g.gain.setValueAtTime(0.45, t + Math.max(0.05, d - 0.06)); g.gain.linearRampToValueAtTime(0, t + d);
+        chain(s, g, master); s.start(t); s.stop(t + d + 0.02);
+        return;
+      }
       burst({ t, dur: d, f0: 600, f1: 4200, Q: 4, vol: 0.12, attack: 0.02, out: master });
       tone({ t, f0: 220, f1: 1300, dur: d, type: 'sawtooth', vol: 0.035, lp: 2500, out: master });
     },
-    // Dash: a short burst of air.
-    dash() {
+    // Glitch (Justin, Dec 4): the replay jumping over a Sandevistan stretch, like a CRT tape skipping. A hard digital
+    // click, a stutter of bit-crushed buzz chopped into 12-30 ms slices at random pitches, a falling square chirp and a
+    // short burst of hiss. d is roughly how long it lasts (s). Not on the sfx bus: it never slows or reverbs.
+    glitch(d = 0.28) {
+      if (!ctx) return;
+      const t = now();
+      if (sample('glitch', { t, vol: 0.45, rate: rnd(0.95, 1.1), out: master })) return; // recorded digital glitch takes
+      burst({ t, dur: 0.01, type: 'highpass', f0: 2500, vol: 0.3, attack: 0.0004, out: master }); // the cut
+      let x = 0.012;
+      while (x < d) {
+        const sl = rnd(0.012, 0.03), f = [110, 220, 440, 880, 1760, 3520][(Math.random() * 6) | 0] * rnd(0.97, 1.03);
+        if (Math.random() < 0.75) tone({ t: t + x, f0: f, dur: sl, type: 'square', vol: rnd(0.04, 0.08), lp: 6000, attack: 0.0008, out: master });
+        if (Math.random() < 0.5) burst({ t: t + x, dur: sl, f0: rnd(1500, 6000), Q: 3, vol: rnd(0.05, 0.12), attack: 0.0008, out: master });
+        x += sl + (Math.random() < 0.3 ? rnd(0.008, 0.02) : 0); // a few dropouts
+      }
+      tone({ t, f0: 1400, f1: 90, dur: d, type: 'square', vol: 0.035, lp: 3000, out: master }); // the tape slewing
+      burst({ t: t + d * 0.6, dur: d * 0.6, type: 'highpass', f0: 4000, vol: 0.07, attack: 0.004, out: master }); // static
+    },
+    // Dash: a short burst of air. kind 'roll' (main.js passes the event type) is a body rolling on the ground.
+    dash(kind) {
       if (!ctx) return;
       const t = now(), p = rnd(-0.2, 0.2);
+      if (kind === 'roll' && sample('roll', { t, vol: 0.5, rate: rnd(0.95, 1.1), pan: p })) return;
+      if (sample('dash', { t, vol: 0.4, rate: rnd(0.95, 1.08), pan: p })) return;
       burst({ t, dur: 0.12, f0: 700, f1: 2600, Q: 1.1, vol: 0.2, pan: p, attack: 0.004 });
       burst({ t, dur: 0.09, type: 'highpass', f0: 3500, vol: 0.06, pan: -p });
       tone({ t, f0: 180, f1: 90, dur: 0.07, vol: 0.1 });
@@ -810,12 +969,14 @@ export function createAudio() {
     emptyMeter() {
       if (!ctx) return;
       const t = now();
+      if (sample('powerDown', { t, vol: 0.35, out: master })) return;
       tone({ t, f0: 880, dur: 0.07, type: 'square', vol: 0.06, lp: 3500, attack: 0.002 });
       tone({ t: t + 0.09, f0: 587, dur: 0.11, type: 'square', vol: 0.06, lp: 3000, attack: 0.002 });
     },
     caught() {
       if (!ctx) return;
       const t = now();
+      if (has('caught')) { sample('caught', { t, vol: 0.6 }); setChase(false); return; }
       tone({ t, f0: 300, f1: 70, dur: 0.7, type: 'sawtooth', vol: 0.12, lp: 1200 });
       tone({ t, f0: 90, f1: 40, dur: 0.4, vol: 0.3 });
       setChase(false);
@@ -825,7 +986,7 @@ export function createAudio() {
     debug() {
       return {
         ctx: ctx ? ctx.state : 'none', room: room.id, chase, chaseLive, muted, volume, hum: currentHum(), muffle: room.muffle,
-        music: musicOn, track: trackState, scene, tracks: Object.fromEntries(Object.entries(tr).map(([k, v]) => [k, v.state + (v.src ? '+playing' : '')])), slowWet: slowSend ? slowSend.gain.value : 0, musicStep: mStep, timeScale: kTarget, tape: kS, lowpass: tapeLP ? tapeLP.frequency.value : 0,
+        music: musicOn, track: trackState, samples: samplesState, sampleCount: Object.keys(smp).length, scene, tracks: Object.fromEntries(Object.entries(tr).map(([k, v]) => [k, v.state + (v.src ? '+playing' : '')])), slowWet: slowSend ? slowSend.gain.value : 0, musicStep: mStep, timeScale: kTarget, tape: kS, lowpass: tapeLP ? tapeLP.frequency.value : 0,
       };
     },
     meter() {
@@ -836,6 +997,22 @@ export function createAudio() {
       return Math.sqrt(s / d.length);
     },
   };
+  // Replays (Justin, Dec 4: "make sure that i can hear all sound effects, except for the sandevistan one"): every
+  // one-shot below reports itself to audio.onSfx(name, args, time) when one is set, so the replay can record the
+  // calls and fire them again with audio[name](...args) in sync. The Sandevistan in/out sounds are left out on purpose.
+  // While the replay re-fires sounds it should clear onSfx (or ignore what comes back) so they aren't recorded twice.
+  audio.sfxNames = ['step', 'splash', 'jump', 'land', 'slide', 'coin', 'pickup', 'tvOn', 'tvOff', 'clear', 'suspicious',
+    'lockOn', 'alert', 'slash', 'kill', 'splat', 'zap', 'gunshot', 'deflect', 'death', 'roninTell', 'missile', 'boom',
+    'dash', 'emptyMeter', 'caught'];
+  audio.onSfx = null;
+  for (const name of audio.sfxNames) {
+    const fn = audio[name];
+    if (typeof fn !== 'function') continue;
+    audio[name] = function (...args) {
+      if (audio.onSfx) { try { audio.onSfx(name, args.map((a) => (a && typeof a === 'object' ? { pellets: a.pellets } : a)), ctx ? ctx.currentTime : 0); } catch (e) { /* a bad hook never breaks the sound */ } }
+      return fn.apply(audio, args);
+    };
+  }
   window.__audio = audio;
   return audio;
 }

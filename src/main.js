@@ -14,7 +14,7 @@ import { getFloor, zoneIndex, FLOORS, TEAL, counted, aliveCount, closeGate, open
 import { updateCorridors } from './game/corridors.js';
 import { createProps, resetProps, updateProps, slashProps, losBlocked, drawProps, drawCorridors, propLights } from './game/props.js';
 import { createBoss, resetBossPhase, updateBoss, slashBoss, drawBoss, bossLights, drawBossBar } from './game/boss.js';
-import { createRonin, updateRonin, slashRonin, drawRonin, roninLights, drawRoninBar, drawRoninLine, roninSandeOn, roninRealTime, RONIN } from './game/ronin.js';
+import { createRonin, updateRonin, slashRonin, drawRonin, roninLights, drawRoninBar, drawRoninLine, roninSandeOn, roninRealTime, roninFrozen, RONIN } from './game/ronin.js';
 
 const canvas = document.getElementById('game');
 function resize() {
@@ -376,7 +376,7 @@ function resetZone(mode) {
   // Justin, Dec 4: a death resets the section so it looks like nobody has died yet. Every stain, droplet, body, Kit's
   // own pieces and loose particles from this try go; the last zone's blood is kept for good once Kit walks on.
   if (mode === 'restart') { bloodDrop(blood); game.kitDeath = null; game.particles = []; game.deathMark = null; } else bloodKeep(blood);
-  if (mode === 'restart') { if (game.deathMark) game.deathMark.t = Math.min(game.deathMark.t, 0.9); resetProps(game.props); if (game.boss) game.boss = createBoss(game.room); if (game.ronin) game.ronin = createRonin(game.room); /* Justin, Dec 3: a death restarts the whole fight */ game.floor.score = game.floor.zoneScore0; }
+  if (mode === 'restart') { if (game.deathMark) game.deathMark.t = Math.min(game.deathMark.t, 0.9); resetProps(game.props); if (game.boss) game.boss = createBoss(game.room); if (game.ronin) game.ronin = createRonin(game.room, game.ronin); /* Justin, Dec 3: a death restarts the whole fight (the ??? finale restarts at the finale) */ game.floor.score = game.floor.zoneScore0; }
   else game.floor.zoneScore0 = game.floor.score;
   game.combo = { n: 0, t: 0, pop: 0, tag: '' }; game.finisherT = 0;
   if (mode !== 'enter') {
@@ -466,8 +466,12 @@ function recStart() {
   if (!game.floor || !game.zone) { game.rec = null; return; }
   const zid = game.zone.id;
   game.rec = { zone: zid, room: game.room, props: game.props, guides: game.guides, lanterns: game.lanterns,
-    still: game.enemies.filter((e) => e.zone !== zid), frames: [], ev: [] };
+    still: game.enemies.filter((e) => e.zone !== zid), frames: [], ev: [], sfx: [] };
 }
+// Justin, Dec 4: the replay plays every sound effect of the try in sync, except the Sandevistan's. audio.js reports each
+// one-shot here (slowIn / slowOut never are); the frame it fired on keeps it, and replayApply plays it again.
+const REPLAY_MUTE = new Set(['emptyMeter', 'tvOn', 'tvOff']); // the meter running dry is the Sandevistan's; the TV is the replay's own
+audio.onSfx = (name, args) => { const r = game.rec; if (r && game.state === 'play' && !REPLAY_MUTE.has(name) && r.sfx.length < 24) r.sfx.push([name, args]); };
 function recEvent(k, x, y, dx, dy) { if (game.rec) game.rec.ev.push({ k, x, y, dx: dx || 0, dy: dy || 0 }); }
 function recFrame() {
   const r = game.rec;
@@ -475,8 +479,8 @@ function recFrame() {
   const zid = r.zone;
   r.frames.push({ p: snap(game.player, 3), en: game.enemies.filter((e) => e.zone === zid).map((e) => snap(e, 2)),
     b: game.bullets.map((b) => snap(b, 1)), cam: { x: game.cam.x, y: game.cam.y }, boss: game.boss ? snap(game.boss, 2) : null,
-    wt: game.wtime, sv: game.slow.vis, ev: r.ev.length ? r.ev : null });
-  r.ev = [];
+    wt: game.wtime, sv: game.slow.vis, ev: r.ev.length ? r.ev : null, sx: r.sfx.length ? r.sfx : null });
+  r.ev = []; r.sfx = [];
   if (r.frames.length > REC_MAX) r.frames.shift();
 }
 function hasReplay() { return !!(game.floor && game.floor.replays && game.floor.replays.some((s) => s.frames.length)); }
@@ -520,9 +524,15 @@ function replayApply(fwd = true) {
   game.player = f.p; game.enemies = seg.still.concat(f.en); game.bullets = f.b; game.boss = f.boss;
   game.cam.x = f.cam.x; game.cam.y = f.cam.y; game.wtime = f.wt; game.slow.vis = 0; // the tape never shows the slow
   if (f.p) { f.p.ghosts = []; f.p.slowmo = false; }
-  if (f.ev && fwd) for (const ev of f.ev) replayImpact(ev); // rewinding doesn't spray the blood again
+  if (f.ev && fwd) for (const ev of f.ev) replayImpact(ev, !!seg.frames.find((q) => q.sx)); // rewinding doesn't spray the blood again
+  if (f.sx && fwd) replaySfx(R, f.sx); // forward only: a rewind plays silent
 }
-function replayImpact(ev) {
+function replaySfx(R, list) {
+  const hook = audio.onSfx; audio.onSfx = null; // re-fired sounds are never recorded again
+  for (const [name, args] of list) { if (typeof audio[name] === 'function') { try { audio[name](...(args || [])); } catch (e) { /* a sound never breaks the replay */ } } (R.heard || (R.heard = [])).push(name); }
+  audio.onSfx = hook;
+}
+function replayImpact(ev, recorded) {
   const R = game.replay, kill = ev.k === 'kill';
   if (kill || ev.k === 'boss') R.cuts++;
   // Justin, Dec 3: no impact frames in the replay (no freeze, no inverted cut frame); the hit plays straight through
@@ -530,6 +540,7 @@ function replayImpact(ev) {
   game.rings.push({ x: ev.x, y: ev.y, t: 0.22 });
   if (kill) bloodSpray(blood, ev.x, ev.y, ev.dx || 1, ev.dy, 90);
   sparks(ev.x, ev.y, 14, kill ? [170, 230, 255] : [255, 236, 170]);
+  if (recorded) return; // the try's own sounds play from the tape (replaySfx); older tapes without them get a stand-in
   if (kill && audio.kill) audio.kill(); else if (audio.deflect) audio.deflect();
 }
 function endReplay() {
@@ -568,7 +579,7 @@ function updateReplay(dt) {
       // he jumps from where he was to where he came out of it (with a burst of static), and the aftermath is just there.
       let cut = 0;
       while (replaySlowAt(R) && cut < 20000) { if (fwd) replayQuietEvents(R); if (!replayStep(R, fwd)) break; cut++; }
-      if (cut) { R.cutT = 0.16; R.cutN = (R.cutN || 0) + 1; }
+      if (cut) { R.cutT = 0.16; R.cutN = (R.cutN || 0) + 1; if (audio.glitch) audio.glitch(); } // Justin, Dec 4: the skip glitches, on screen and in the speakers
       replayApply(fwd);
     }
     if (R.hold > 0) R.acc = 0;
@@ -591,6 +602,7 @@ function drawReplay() {
     const n = Math.round(260 * R.cutT / 0.16), sd = (R.cutN || 1) * 7919 + Math.floor(game.time * 60) * 131;
     for (let i = 0; i < n; i++) { const h = (sd + i * 2654435761) >>> 0, x = h % W, y = (h >>> 9) % H, w = 2 + ((h >>> 3) % 14); hud.rect(x, y, w, 1, (h & 1) ? [235, 240, 235] : [20, 24, 22], 170); }
     const ty = (sd >>> 2) % H; hud.rect(0, ty, W, 3, [255, 255, 255], 90); hud.rect(0, ty + 3, W, 1, [255, 60, 200], 70);
+    drawKitGlitch(R, cam, sd);
   }
   // CRT: heavy scanlines, a rolling bright band, dark rounded corners, a faint colour fringe line
   for (let y = 0; y < H; y += 2) hud.rect(0, y, W, 1, [0, 0, 0], 70);
@@ -619,6 +631,19 @@ function drawReplay() {
     else hud.rect(0, H / 2 - half, W, half * 2, [220, 255, 235], Math.round(150 * (1 - (k - 0.35) / 0.65)));
   }
   if (R.offT != null) drawTvOff(R.offT / REPLAY_OFF);
+}
+// Justin, Dec 4: where the tape skips over a Sandevistan stretch, Kit's spot tears: his rows slide sideways in a
+// red/cyan split, blocks of static chew at his outline, and a bright scan bar crosses him. Fades with the cut.
+function drawKitGlitch(R, cam, sd) {
+  const p = game.player; if (!p) return;
+  const k = Math.max(0, R.cutT / 0.16), cx = Math.round(p.x - cam.x), top = Math.round(p.y - cam.y) - 34, bot = Math.round(p.y - cam.y) + 6;
+  for (let y = top; y < bot; y += 2) {
+    const h = (sd ^ (y * 2246822519)) >>> 0, off = ((h % 13) - 6) * k, w = 10 + (h >>> 5) % 18, a = Math.round((90 + (h >>> 11) % 120) * k);
+    hud.rect(cx - (w >> 1) + Math.round(off) - 2, y, w, 1, [255, 50, 90], a); // red ghost, pulled one way
+    hud.rect(cx - (w >> 1) - Math.round(off) + 2, y + 1, w, 1, [60, 240, 255], a); // cyan ghost, the other
+  }
+  for (let i = 0; i < 18 * k; i++) { const h = (sd + i * 40503) >>> 0, x = cx - 14 + h % 28, y = top + (h >>> 7) % (bot - top), s = 1 + (h >>> 3) % 3; hud.rect(x, y, s, s, (h & 4) ? [240, 245, 240] : [10, 12, 14], Math.round(220 * k)); }
+  const by = top + ((sd >>> 4) % (bot - top)); hud.rect(cx - 22, by, 44, 2, [255, 255, 255], Math.round(160 * k));
 }
 // The set switching off: the picture squeezes to a bright line, the line to a dot, the dot fades
 function drawTvOff(k) {
@@ -751,6 +776,7 @@ function drawDeathMark(cam) {
     for (let i = 10; i < n - 6; i++) if ((i >> 2) % 2 === 0) hud.px(Math.round(dx + (kx - dx) * i / n), Math.round(dy + (ky - dy) * i / n), red, Math.round(a * 0.8));
   }
   const tx = clamp(Math.round((far > 10 ? kx : dx) - textWidth(m.label) / 2), 6, W - textWidth(m.label) - 6), ty = clamp((far > 10 ? ky : dy) - 22, 24, H - 20);
+  if (!WORDS) return; // the X and the ring say it
   hud.rect(tx - 3, ty - 2, textWidth(m.label) + 6, 9, [10, 4, 8], Math.round(a * 0.8));
   drawText(hud, m.label, tx, ty, red.map((v) => Math.round(v * a / 255)));
 }
@@ -785,7 +811,7 @@ function drawCombo() {
   bigText(hud, s, x + 1, y + 1, sz, [20, 6, 18].map((v) => Math.round(v * a)));
   bigText(hud, s, x, y, sz, col);
   const lab = c.tag || 'COMBO';
-  drawText(hud, lab, W - 8 - textWidth(lab), y + sz * 6 + 3, (c.tag ? YEL : WHITE).map((v) => Math.round(v * a)));
+  if (WORDS) drawText(hud, lab, W - 8 - textWidth(lab), y + sz * 6 + 3, (c.tag ? YEL : WHITE).map((v) => Math.round(v * a)));
 }
 // What hurts the Collector in each phase, said at the phase start, after a death and after a blocked slash.
 function msgIdle() { return !(game.msgT > 0.6); }
@@ -917,6 +943,7 @@ function drawResults() { // no numbers (Justin, Dec 3): the floor's name, CLEAR,
 }
 
 function snapCamera() {
+  if (game.freezeCam) return; // ?cam=x,y (and the light meter) hold the camera on one spot
   const p = game.player, r = game.room;
   game.cam.x = clamp(p.x - W / 2, 0, r.w - W);
   game.cam.y = clamp(p.y - H * 0.6, 0, Math.max(0, r.h - H));
@@ -987,14 +1014,24 @@ function drawGuides(cam) {
 }
 
 function allLights() {
+  // Dec 4: rooms are 2-3 screens wide now, so the 24 slots go to what the camera can see, in order of importance:
+  // Kit's rim light, the room's own practicals near the view, its hook lights, then actors, props, and the guide
+  // lamps fill what is left. (Before, every room light went first, far ones included, and the hook lights came last
+  // and were dropped: the stage 2 thread found only 1-2 of 5-8 visible lamps rendering.)
   const out = [];
   const dark = game.zone && game.zone.def.dark && !(game.zone.cleared); // power-cut set piece: only neon and enemies light the zone
-  for (const l of game.room.lights) {
+  const cx = game.cam.x, cy = game.cam.y;
+  const near = (l, m = 0) => { const r = (l.radius || 60) + m; return l.x > cx - r && l.x < cx + W + r && l.y > cy - r && l.y < cy + H + r; };
+  // a faint warm rim light that follows Kit so the player never loses them in shadow (not counted by guards' eyes)
+  if (game.player && game.state !== 'title') out.push({ x: game.player.x, y: game.player.y - 12, radius: 30, r: 0.7, g: 0.66, b: 0.6, haze: 0.25, shadow: false, flash: true });
+  const own = game.room.lights.filter((l) => near(l));
+  if (own.length > 14) { const mx = cx + W / 2, my = cy + H / 2; own.sort((a, b) => Math.hypot(a.x - mx, a.y - my) - Math.hypot(b.x - mx, b.y - my)); own.length = 14; }
+  for (const l of own) {
     let k = dark ? (l.neon || (l.r > 0.9 && l.b > 0.7) ? 0.6 : 0.06) : 1;
     if (l.flicker) { const n = Math.sin(game.time * 31 + l.x) * Math.sin(game.time * 7.3 + l.y); if (n > 1 - l.flicker * 6) k = 0.25; }
     out.push({ ...l, r: l.r * k, g: l.g * k, b: l.b * k });
   }
-  const cx = game.cam.x, cy = game.cam.y;
+  if (game.room.hooks && game.room.hooks.lights) out.push(...game.room.hooks.lights(api));
   for (const e of game.enemies) if (e.x > cx - 60 && e.x < cx + W + 60 && e.y > cy - 40 && e.y < cy + H + 80) out.push(...enemyLights(e, game.wtime));
   for (const l of game.lanterns) if (l.cool <= 0) out.push({ x: l.x, y: l.y, radius: 40, r: 1.3, g: 0.45, b: 1.0, haze: 0.7, shadow: false });
   if (game.floor) {
@@ -1003,10 +1040,7 @@ function allLights() {
     if (game.boss && game.floor) out.push(...bossLights(game.boss));
     if (game.ronin && game.floor) out.push(...roninLights(game.ronin));
   }
-  if (!dark) out.push(...guideLights(MAX_LIGHTS - 1 - out.length));
-  // a faint warm rim light that follows Kit so the player never loses them in shadow (not counted by guards' eyes)
-  if (game.player && game.state !== 'title') out.push({ x: game.player.x, y: game.player.y - 12, radius: 30, r: 0.7, g: 0.66, b: 0.6, haze: 0.25, shadow: false, flash: true });
-  if (game.room.hooks && game.room.hooks.lights) out.push(...game.room.hooks.lights(api));
+  if (!dark && out.length < MAX_LIGHTS) out.push(...guideLights(MAX_LIGHTS - out.length));
   return out;
 }
 
@@ -1036,6 +1070,33 @@ function sparks(x, y, n, c) {
 }
 function coinBurst(x, y, dir, n) {
   for (let i = 0; i < n; i++) game.particles.push({ x, y, vx: dir * 40 + (R() - 0.5) * 120, vy: -90 - R() * 90, t: 0.6 + R() * 0.3, c: [255, 210, 90], glow: true, coin: true });
+}
+
+// ??? finale (Justin, Dec 4). Kit's swing on him froze time: the world, Kit and the Sandevistan meter hold still while
+// ronin.js plays the beats on real dt (he walks behind Kit, blade up; PRESS SHIFT; the blade lock and the mash; both
+// thrown apart). Shift and clicks are read here as presses this step.
+function roninFinaleStep(p, dt) {
+  const r = game.ronin, events = [];
+  const fin = { shift: ['ShiftLeft', 'ShiftRight', 'KeyQ'].some((k) => input.pressed.has(k)), click: input.slashPressed() };
+  updateRonin(r, { room: game.room, player: p, slow: game.slow, time: game.time, fin }, dt, events);
+  for (const ev of events) {
+    if (ev.type === 'spark') sparks(ev.x, ev.y, 5, [255, 200, 120]);
+    if (ev.type === 'shake') game.shake = Math.max(game.shake, ev.k || 3);
+    if (ev.type === 'roninRaise') { game.flash = Math.max(game.flash, 0.12); game.flashCol = [0.6, 1, 1]; if (audio.roninTell) audio.roninTell(); }
+    if (ev.type === 'roninQte') { if (audio.lockOn) audio.lockOn(); }
+    if (ev.type === 'roninLock') { game.flash = 0.5; game.flashCol = [1, 1, 0.95]; game.hitFlash = 1; game.shake = Math.max(game.shake, 5); sparks(ev.x, ev.y, 24, [255, 240, 180]); game.rings.push({ x: ev.x, y: ev.y, t: 0.3 }); if (audio.deflect) audio.deflect(); }
+    if (ev.type === 'roninClash') { sparks(ev.x, ev.y, 12, [255, 240, 170]); if (audio.deflect) audio.deflect(); }
+    if (ev.type === 'roninGrind') { sparks(ev.x, ev.y, 3, [255, 225, 150]); game.shake = Math.max(game.shake, 1.2 + (1 - r.mash) * 2); }
+    if (ev.type === 'roninMashClick') { sparks(ev.x, ev.y, 2, [255, 250, 220]); if (audio.step) audio.step(false); }
+    if (ev.type === 'roninSlash') { if (audio.slash) audio.slash(); }
+    if (ev.type === 'killPlayer' && game.state === 'play' && !p.caught) { if (audio.setTimeScale) audio.setTimeScale(1); killKit(ev); }
+    if (ev.type === 'roninParting') { // Kit's last push throws them apart and time comes back; his slow is spent (let go of Shift)
+      game.hitstop = 0.25; game.shake = 7; game.flash = 0.6; game.flashCol = [0.5, 1, 1]; game.hitFlash = 1; game.rings.push({ x: ev.x, y: ev.y, t: 0.35 });
+      sparks(ev.x, ev.y, 30, [255, 240, 190]); if (audio.deflect) audio.deflect(); if (audio.slowOut) audio.slowOut();
+      game.slow.on = false; game.slow.lock = true; game.slow.forced = true;
+    }
+  }
+  updateParticles(dt); updateCamera(dt);
 }
 
 function update(dt) {
@@ -1130,6 +1191,7 @@ function update(dt) {
 
   // hit-stop: a few frozen frames on a kill or a deflect (inputs wait for the next step)
   if (game.hitstop > 0) { game.hitstop -= dt; return; }
+  if (game.ronin && game.floor && roninFrozen(game.ronin)) { roninFinaleStep(p, dt); input.endStep(); return; } // ??? finale: time is frozen
   if (game.floor && !game.ended) game.floor.t += dt;
   if (game.clearPop > 0) game.clearPop -= dt;
   if (game.zone && game.zone.openT > 0) game.zone.openT = Math.max(0, game.zone.openT - dt);
@@ -1166,6 +1228,7 @@ function update(dt) {
   if (p.graceT > 0) p.graceT -= dt;
   if (p.zapT > 0) p.zapT -= dt;
   setEnemyGlow(sl.vis > 0.3 ? 30 : 0);
+  if (game.kitShove) { if ((game.kitShove.t -= dt) > 0 && !p.caught) p.vx = game.kitShove.vx; else game.kitShove = null; } // ??? shoved Kit off: carried a few frames so it reads
   // just respawned: stand still a moment so a held key doesn't walk Kit straight back into what killed him
   if (game.readyKeys) { for (const k of game.readyKeys) if (!input.held.has(k)) game.readyKeys.delete(k); }
   if (game.readyT > 0) { game.readyT -= dt; p.vx = 0; if (!p.grounded) updatePlayer(p, NOINPUT, room, dt, events, game.cam); }
@@ -1266,11 +1329,11 @@ function update(dt) {
   for (const ev of events) {
     if (ev.type === 'jump' || ev.type === 'walljump') audio.jump();
     if (ev.type === 'land') { audio.land(); if (inPuddle(ev.x)) { splash(ev.x, ev.y, 10); audio.splash(); } }
-    if (ev.type === 'roll' || ev.type === 'dash') { if (audio.dash) audio.dash(); else audio.slide(); }
+    if (ev.type === 'roll' || ev.type === 'dash') { if (audio.dash) audio.dash(ev.type); else audio.slide(); }
     if (ev.type === 'slash') { audio.slash ? audio.slash() : audio.slide(); game.used.slash = (game.used.slash || 0) + 1; }
     if (ev.type === 'alert') { if (!ev.quiet) audio.alert(); if (ev.e && !ev.aggro) alertNearby(game.enemies, ev.e, room, events); }
     if (ev.type === 'enemyZapped') { sparks(ev.x, ev.y, 16, [150, 230, 255]); game.rings.push({ x: ev.x, y: ev.y, t: 0.22 }); if (audio.zap) audio.zap(); game.popups.push({ x: ev.x, y: ev.y - 16, s: 'ZAPPED', t: 0.7, c: [150, 230, 255] }); }
-    if (ev.type === 'shoot') { if (audio.gunshot) audio.gunshot(); game.shake = Math.max(game.shake, 1.5); for (const e of game.enemies) hearNoise(e, ev.x, ev.y, 160); }
+    if (ev.type === 'shoot') { if (audio.gunshot) audio.gunshot(ev); game.shake = Math.max(game.shake, 1.5); for (const e of game.enemies) hearNoise(e, ev.x, ev.y, 160); }
     if (ev.type === 'deflect') { game.hitFlash = 1; /* impact frame */ recEvent('deflect', ev.x ?? p.x, ev.y ?? p.y - 10, ev.dx ?? p.facing, ev.dy ?? 0); game.popups.push({ x: ev.x ?? p.x, y: (ev.y ?? p.y - 10) - 12, s: 'RETURNED', t: 0.7, c: [140, 230, 255] }); game.rings.push({ x: ev.x ?? p.x, y: ev.y ?? p.y - 10, t: 0.22 }); if (audio.deflect) audio.deflect(); if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.05); game.shake = Math.max(game.shake, 2); sparks(ev.x, ev.y, 8, [255, 240, 160]); }
     if ((ev.type === 'parry' || ev.type === 'block') && ev.e && !events.some((q) => q.type === 'stagger' && q.e === ev.e)) { // say what happened and what works (floor 4 fun check: three slashes, no idea why)
       game.popups.push({ x: ev.x ?? p.x, y: (ev.y ?? p.y) - 18, s: ev.type === 'parry' ? 'PARRIED' : 'BLOCKED', t: 0.6, c: ev.type === 'parry' ? [255, 220, 120] : [170, 220, 255] });
@@ -1313,6 +1376,9 @@ function update(dt) {
     if (ev.type === 'roninDash' || ev.type === 'roninRoll') { if (audio.dash) audio.dash(); }
     if (ev.type === 'roninParting') { game.hitstop = 0.25; game.shake = 6; game.flash = 0.4; game.flashCol = [0.5, 1, 1]; if (audio.deflect) audio.deflect(); }
     if (ev.type === 'roninGone') game.roninEndT = 1.4;
+    if (ev.type === 'roninDaze') { game.flash = Math.max(game.flash, 0.22); game.flashCol = [1, 0.95, 0.85]; game.hitFlash = 0.8; sparks(ev.x, ev.y, 12, [255, 240, 200]); game.rings.push({ x: ev.x, y: ev.y, t: 0.22 }); if (audio.deflect) audio.deflect(); if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.06); }
+    if (ev.type === 'roninShove') { game.kitShove = { vx: p.vx, t: 0.18 }; game.staggerT = Math.max(game.staggerT || 0, 0.18); game.shake = Math.max(game.shake, 5); game.rings.push({ x: ev.x, y: ev.y, t: 0.25 }); if (audio.land) audio.land(); }
+    if (ev.type === 'roninFreeze') { game.flash = 0.45; game.flashCol = [0.85, 1, 1]; game.hitFlash = 1; game.rings.push({ x: ev.x, y: ev.y, t: 0.3 }); if (audio.slowIn) audio.slowIn(); if (audio.setTimeScale) audio.setTimeScale(0.05); } // Kit's swing on him: time stops
     if (ev.type === 'bossDead' && game.floor) { game.hitstop = 0.2; game.shake = 7; game.flash = 0.5; game.flashCol = [1, 0.9, 0.8]; game.bossEndT = 2.6; }
     if (ev.type === 'spawn' && game.zone) { // the Collector's door men step inside out of the door glare and come in hunting
       for (const d of ev.defs || []) { const e = createEnemy({ ...d, x: d.x + (d.face || 1) * 26 }); e.zone = game.zone.id; e.spawned = true; e.state = 'notice'; e.timer = 0.5; e.hunt = true; game.enemies.push(e); }
@@ -1435,6 +1501,7 @@ function titleCam(dt) {
 }
 
 function updateCamera(dt) {
+  if (game.freezeCam) return;
   const p = game.player, r = game.room;
   const look = clamp(p.vx * 0.5, -50, 50);
   // vertical look-ahead: climbing shows what's above, falling shows where he'll land (fun check: Kit near the top edge
@@ -1488,6 +1555,11 @@ function updateParticles(rdt) {
 // ---------- drawing ----------
 const WHITE = [235, 230, 225], DIM = [140, 135, 150], YEL = [255, 210, 90], RED = [255, 70, 80], MAG = [255, 110, 210];
 
+// No words during play (Justin, Dec 4: "you dont need text for that. pretty much nothing needs text in this game").
+// Popups (RETURNED, PARRIED, ZAPPED...), hints and callouts, key prompts, area title cards, the combo tag and the
+// meter's label are still set in game state (tests read them) but never drawn. Menus, pause, the controls card,
+// results, the replay chrome, the restart prompt and the boss bar keep their text. Flip to true to bring words back.
+const WORDS = false;
 function drawHud() {
   const p = game.player;
   if (game.state === 'title') {
@@ -1502,9 +1574,9 @@ function drawHud() {
     return;
   }
   drawMeter();
-  for (const q of game.prompts) drawPrompt(q);
-  for (const q of game.popups) drawText(hud, q.s, Math.round(q.x - game.cam.x - textWidth(q.s) / 2), Math.round(q.y - game.cam.y), q.c || YEL, Math.min(255, q.t * 400));
-  if (game.titleCard) { // area title card: fades in and out near the top
+  if (WORDS) for (const q of game.prompts) drawPrompt(q);
+  if (WORDS) for (const q of game.popups) drawText(hud, q.s, Math.round(q.x - game.cam.x - textWidth(q.s) / 2), Math.round(q.y - game.cam.y), q.c || YEL, Math.min(255, q.t * 400));
+  if (WORDS && game.titleCard) { // area title card: fades in and out near the top
     const tc = game.titleCard, a = clamp(Math.min(tc.t, 3.2 - tc.t + (tc.small ? 1.4 : 0)) * 2, 0, 1);
     // fade by opacity over a dark band, not by darkening the colour (fun check: the first screen read dark-on-dark)
     if (tc.small) drawText(hud, tc.s, Math.floor((W - textWidth(tc.s)) / 2), 22, DIM, Math.round(255 * a));
@@ -1516,7 +1588,7 @@ function drawHud() {
       if (tc.sub) drawText(hud, tc.sub, Math.floor((W - textWidth(tc.sub)) / 2), 47 + oy, [200, 190, 215], Math.round(255 * a));
     }
   }
-  if (game.msgT > 0 && game.msg) {
+  if (game.msgT > 0 && game.msg && (WORDS || game.ended)) {
     const big = game.msg === 'CAUGHT' || game.msg === 'DEAD';
     if (big) bigText(hud, game.msg, Math.floor((W - textWidth(game.msg) * 3) / 2), 110, 3, RED);
     else drawText(hud, game.msg, Math.floor((W - textWidth(game.msg)) / 2), 240, game.ended ? MAG : WHITE);
@@ -1554,14 +1626,50 @@ function drawPrompt(q) {
 // A fixed bar: it drains while held and recharges only after release (no refills from kills, lanterns or phases).
 function drawMeter() {
   const sl = game.slow, n = 12, cw = 7, w = n * cw - 1, x0 = Math.floor((W - w) / 2), y0 = (game.boss || game.ronin) && game.floor ? 38 : 14;
+  if (game.ronin && game.floor && roninFrozen(game.ronin)) { drawFinaleHud(game.ronin, x0, y0, w, n, cw); return; }
   const label = 'SANDEVISTAN', lw = textWidth(label);
   hud.rect(x0 - 4, y0 - 10, w + 8, 18, [8, 7, 12], 150);
-  drawText(hud, label, Math.floor((W - lw) / 2), y0 - 8, sl.lock && !sl.forced ? RED : sl.on ? [120, 255, 140] : DIM);
+  if (WORDS) drawText(hud, label, Math.floor((W - lw) / 2), y0 - 8, sl.lock && !sl.forced ? RED : sl.on ? [120, 255, 140] : DIM);
   const lit = sl.meter * n;
   for (let i = 0; i < n; i++) {
     const full = i + 1 <= lit, part = !full && i < lit;
     const c = sl.lock && !sl.forced ? [120, 40, 50] : full ? (sl.on ? [150, 255, 160] : [90, 220, 120]) : part ? [50, 130, 70] : [30, 40, 36];
     hud.rect(x0 + i * cw, y0, cw - 1, 4, c);
+  }
+}
+// ??? finale HUD (Justin, Dec 4). The Sandevistan meter holds still with ??? over it (this isn't the real bar);
+// PRESS SHIFT big in the middle while his blade is up (long and forgiving: a ring shows the time left); then the
+// clash bar at the top (Kit's yellow from the left, his aqua from the right) and MASH LEFT CLICK.
+function drawFinaleHud(r, x0, y0, w, n, cw) {
+  const pulse = 0.5 + 0.5 * Math.sin(game.time * 9), AQ = [120, 240, 255];
+  hud.rect(x0 - 4, y0 - 10, w + 8, 18, [8, 7, 12], 150);
+  const lit = game.slow.meter * n;
+  for (let i = 0; i < n; i++) hud.rect(x0 + i * cw, y0, cw - 1, 4, i < lit ? [60, 150, 160] : [30, 40, 36]);
+  const q = '???'; drawText(hud, q, Math.floor((W - textWidth(q)) / 2), y0 - 8, pulse > 0.5 ? AQ : [235, 255, 255]); // not the real bar: ??? over it
+  if (r.state === 'finQte' || r.state === 'finRaise') {
+    const show = r.state === 'finQte' ? 1 : clamp(r.t / RONIN.FIN_RAISE, 0, 1), left = r.state === 'finQte' ? 1 - r.t / RONIN.QTE_T : 1;
+    const s1 = 'PRESS', kw = textWidth('SHIFT') * 2 + 10, tw = textWidth(s1) * 3 + 10 + kw, cx = Math.floor((W - tw) / 2), cy = 118;
+    hud.rect(0, cy - 14, W, 46, [6, 4, 12], Math.round(150 * show));
+    bigText(hud, s1, cx, cy, 3, [255, 255, 255], Math.round(255 * show));
+    const kx = cx + textWidth(s1) * 3 + 10, ky = cy - 2; // a big key cap
+    hud.rect(kx, ky, kw, 19, [20, 18, 26], Math.round(255 * show));
+    for (let i = 0; i < kw; i++) { hud.px(kx + i, ky, [220, 250, 255]); hud.px(kx + i, ky + 18, [90, 120, 130]); }
+    for (let j = 0; j < 19; j++) { hud.px(kx, ky + j, [220, 250, 255]); hud.px(kx + kw - 1, ky + j, [90, 120, 130]); }
+    bigText(hud, 'SHIFT', kx + 5, ky + 4, 2, pulse > 0.5 ? AQ : [235, 255, 255], Math.round(255 * show));
+    const bw = tw, bx = cx; hud.rect(bx, cy + 22, bw, 2, [40, 50, 56], Math.round(220 * show)); hud.rect(bx, cy + 22, Math.round(bw * left), 2, AQ, Math.round(255 * show)); // time left
+  }
+  if (r.state === 'finLock' || r.state === 'finMash') {
+    const bw = 200, bx = Math.floor((W - bw) / 2), by = 58, split = Math.round(bw * clamp(r.mash, 0, 1));
+    hud.rect(bx - 4, by - 11, bw + 8, 22, [8, 7, 12], 200);
+    const t1 = 'KIT', t2 = '???'; drawText(hud, t1, bx, by - 8, YEL); drawText(hud, t2, bx + bw - textWidth(t2), by - 8, AQ);
+    hud.rect(bx, by, split, 6, [255, 205, 70]); hud.rect(bx, by, split, 1, [255, 245, 190]);
+    hud.rect(bx + split, by, bw - split, 6, [60, 200, 235]); hud.rect(bx + split, by, bw - split, 1, [190, 250, 255]);
+    for (let j = -3; j < 9; j++) hud.px(bx + split, by + j, [255, 255, 255]); // where the blades meet
+    if (r.state === 'finMash') {
+      const urgent = (r.mashRate || 0) < RONIN.MASH_RATE * 0.6, on = urgent ? pulse > 0.3 : true;
+      const s2 = 'MASH', s3 = 'LEFT CLICK', ww = textWidth(s2) * 2 + 8 + textWidth(s3) + 4, mx = Math.floor((W - ww) / 2), my = by + 14;
+      if (on) { bigText(hud, s2, mx, my, 2, urgent ? [255, 255, 255] : [235, 235, 245]); keycap(s3, mx + textWidth(s2) * 2 + 8, my + 1); }
+    }
   }
 }
 // Crosshair at the mouse: the slash, the lunge and throws all go this way. Justin, Dec 4: smaller and tighter, plain

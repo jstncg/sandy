@@ -17,7 +17,7 @@ function kindOf(e) { return e.kind === 'gunman' || e.kind === 'lookout' ? 'gunma
 
 const ids = ['m1', 'm2', 'm3', 's1', 's2', 's3', 's4', 'k1', 'k2', 'k3', 't1', 't2', 't3', 't4'];
 const plan = process.argv[3] ? JSON.parse(fs.readFileSync(process.argv[3], 'utf8'))
-  : { title: 'Small Change: whole world today', floors: [
+  : { title: 'Sandy: whole world today', floors: [
     { name: 'Gom Market', rooms: ['m1', 'm2', 'm3'] }, { name: 'The Stacks', rooms: ['s1', 's2', 's3', 's4'] },
     { name: 'Skyline', rooms: ['k1', 'k2', 'k3'] }, { name: 'Triad Tower', rooms: ['t1', 't2', 't3', 't4'] }] };
 

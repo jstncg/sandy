@@ -5,7 +5,9 @@
 // hooks.lights so tall rooms can carry many sources without passing the renderer's 24-light limit.
 import { TILE, W, H, rng, hash2 } from '../../engine/core.js';
 import { createLayer, hex, shade, mix, bayer, drawText } from '../../engine/painter.js';
-import { C, hanzi, hangulSyllable, scribble, window_, acBox, drainPipe, meterBox, poster, laundry, streak, crate, sign as bladeSign, plasticCrate, cardboard, plant, slatCrate } from './market.js';
+import { C, hanzi, hangulSyllable, scribble, window_, acBox, drainPipe, meterBox, poster, laundry, streak, crate, sign as bladeSign, plasticCrate, cardboard, plant, slatCrate, awning } from './market.js';
+
+import { T_GEO } from './t-geo.js';
 
 const px = (t) => t * TILE;
 
@@ -739,7 +741,9 @@ function drawHazards(room, dyn, cam, t, style) {
   for (const z of room.hazards) {
     const sx = z.x - cam.x, sy = z.y - cam.y;
     if (!inView(sx, sy)) continue;
-    const vert = style === 'tube';
+    const st = typeof style === 'function' ? style(z) : style;
+    if (st === 'arc') { drawArc(dyn, z, sx, sy, t); continue; }
+    const vert = st === 'tube';
     if (vert) {
       // a broken neon tube hanging off the tower: glass segments, live ends, crawling arcs
       for (let j = -3; j < TILE; j++) {
@@ -768,6 +772,22 @@ function drawHazards(room, dyn, cam, t, style) {
         const blink = Math.sin(t * 6) > 0;
         for (const [bx, by] of [[1, -9], [0, -8], [1, -8], [0, -7]]) { dyn.px(px0 + bx, sy + by, blink ? [255, 90, 70] : [120, 30, 30]); if (blink) dyn.aux(px0 + bx, sy + by, 0, 255); }
       }
+    }
+  }
+}
+
+// Live arcs (stage 4, Dec 4): a curtain of crawling blue-white bolts. Only a roll gets through, so it must read as
+// electric and see-through, never as a wall.
+function drawArc(dyn, z, sx, sy, t) {
+  const f = Math.floor(t * 20);
+  for (let k = 0; k < 2; k++) {
+    if (k && hash2(z.x, z.y + f) < 0.4) continue;
+    let x = sx + 1 + Math.floor(hash2(z.x + k * 7, z.y + f) * 6);
+    for (let j = 0; j < TILE; j++) {
+      x = Math.max(sx, Math.min(sx + TILE - 1, x + Math.round((hash2(z.x + j * 3 + k * 13, z.y + f) - 0.5) * 2.6)));
+      const c = k ? [150, 190, 255] : (hash2(z.y + j, f) > 0.3 ? [235, 245, 255] : [120, 170, 255]);
+      dyn.px(x, sy + j, c); dyn.aux(x, sy + j, 0, 255);
+      if (!k && hash2(z.x + j, z.y + f + 5) > 0.93) { dyn.px(x + 1, sy + j, [90, 130, 255], 160); dyn.aux(x + 1, sy + j, 0, 180); }
     }
   }
 }
@@ -1019,6 +1039,9 @@ export function dress(room, id) {
   if (id === 't2') return dressT2(room);
   if (id === 't3') return dressT3(room);
   if (id === 't4') return dressT4(room);
+  if (id === 't5') return dressT5(room);
+  if (id === 't6') return dressT6(room);
+  if (id === 't7') return dressT7(room);
   return room;
 }
 
@@ -1701,4 +1724,641 @@ function boiler(L, x, floor) {
   for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) if (i * i + j * j < 25) L.px(x + 20 + i, floor - 50 + j, i * i + j * j > 16 ? P.steelD : hex('#c8c0a8'));
   L.line(x + 20, floor - 50, x + 23, floor - 53, hex('#a02020'));
   vPipe(L, x + 16, floor - 130, floor - 70, hex('#4a3a30'), 5);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Stage 4 rooms t5, t6, t7 (Justin's Dec 4 drawings). Geometry comes from t-geo.js; these builders paint around it.
+
+const g4 = (id, tag) => T_GEO[id].pieces.find((p) => p[5] === tag); // [char, x0, x1, y0, y1, tag] in tiles
+const box4 = (id, tag) => { const p = g4(id, tag); return { x0: px(p[1]), x1: px(p[2] + 1), y0: px(p[3]), y1: px(p[4] + 1) }; };
+
+// A street-level shop front (any floor height): a lit counter shop or a closed roller shutter, a board above.
+function shopT(L, x, w, top, floor, seed, lit) {
+  const r = rng(seed), Q = prop(L);
+  L.rect(x - 3, top - 18, w + 6, floor - top + 18, hex('#131116'));
+  hanziBoardT(L, x, top - 15, w, 11, seed, r.pick([hex('#3a1416'), hex('#14302a'), hex('#2a2238')]), lit ? hex('#e8c890') : hex('#7a6a5a'));
+  if (lit) for (let j = 0; j < 11; j++) for (let i = 0; i < w; i++) L.aux(x + i, top - 15 + j, 0, 40);
+  if (!lit) {
+    for (let y = top; y < floor; y++) for (let i = 0; i < w; i++) {
+      const ph = (y - top) % 3;
+      L.px(x + i, y, shade(ph === 0 ? shade(C.shutter, 1.15) : ph === 2 ? C.shutterDark : C.shutter, (0.8 + hash2(x + i, y) * 0.12) * (0.9 + hash2((x + i) >> 3, (y - top) / 3 | 0) * 0.1)));
+    }
+    L.rect(x, top - 4, w, 4, shade(C.shutter, 0.6)); L.rect(x, floor - 4, w, 3, shade(C.shutter, 0.7));
+    graffiti(L, x + 4, floor - 20, w - 10, seed); stickers(L, x + 2, top + 4, w - 4, 16, seed, 4);
+    return null;
+  }
+  // lit interior: warm wash, a counter, shelves of tins, hanging roast ducks, a cook's pot with steam
+  for (let y = top; y < floor; y++) for (let i = 0; i < w; i++) {
+    const v = (y - top) / (floor - top);
+    L.px(x + i, y, shade(mix(hex('#c08048'), hex('#5a3020'), v), 0.75 + hash2(x + i, y) * 0.1)); L.aux(x + i, y, 0, 70 - Math.floor(v * 40));
+  }
+  for (const sy of [top + 8, top + 16]) { L.rect(x + 2, sy, w - 4, 1, hex('#3a2218')); for (let i = x + 4; i < x + w - 4; i += 4) L.rect(i, sy - 3, 3, 3, r.pick([hex('#a04030'), hex('#d0b070'), hex('#507050')])); }
+  for (let k = 0; k < Math.floor(w / 14); k++) { const dx = x + 6 + k * 12; L.line(dx, top, dx, top + 4, hex('#2a2020')); for (let j = 0; j < 7; j++) L.rect(dx - 2 + (j > 3 ? 1 : 0), top + 5 + j, 5 - (j > 3 ? 2 : 0), 1, shade(hex('#9a4a1c'), 0.8 + j * 0.05)); }
+  Q.rect(x, floor - 12, w, 2, hex('#8a7a68')); Q.rect(x, floor - 10, w, 10, hex('#3a2a24')); for (let i = x + 4; i < x + w - 4; i += 10) Q.rect(i, floor - 8, 7, 6, hex('#2a1e1a'));
+  L.rect(x, top - 2, w, 2, hex('#e8e0c8')); L.emit(x, top - 2, w, 2, 220); // the strip light under the board
+  return { x: x + w / 2, y: top + 2 };
+}
+
+// Roof edge parapet with a coping line (painted above a solid top, never solid itself).
+function parapet(L, x0, x1, y, h = 5) {
+  for (let x = x0; x < x1; x++) for (let j = 1; j <= h; j++) L.px(x, y - j, shade(hex('#2a2629'), (j === h ? 1.5 : 0.8) * (0.85 + hash2(x, j) * 0.15)));
+}
+function railing(L, x0, x1, y, h = 11, col = P.steel) {
+  L.rect(x0, y - h, x1 - x0, 1, shade(col, 1.3)); L.rect(x0, y - (h >> 1), x1 - x0, 1, shade(col, 0.8));
+  for (let x = x0; x < x1; x += 6) L.rect(x, y - h, 1, h, col);
+}
+function antenna(L, x, top, base) {
+  L.rect(x, top, 1, base - top, P.steelD); for (let j = top + 4; j < base - 2; j += 7) L.rect(x - 3, j, 7, 1, P.steelD);
+  L.set(x, top - 1, P.red); L.emit(x, top - 1, 1, 1, 255);
+}
+function dish(L, x, base) {
+  for (let j = 0; j < 9; j++) for (let i = -5; i <= 5; i++) if (i * i / 25 + (j - 4) * (j - 4) / 18 < 1 && i < 2) L.px(x + i, base - 14 + j, shade(hex('#7a7a80'), 0.6 + (i + 5) * 0.06));
+  L.line(x - 1, base - 10, x + 5, base - 12, P.steelD); L.rect(x - 1, base - 6, 2, 6, P.steelD);
+}
+
+// Practical light spill baked into the paint (Dec 4 polish): every light a room lists also warms the wall and floor
+// around its source a little (tint + emissive falloff). The renderer only keeps about 23 dynamic lights minus the
+// enemies on screen, so in a crowded section most lamps would otherwise light nothing. Sky (alpha 0) is left alone.
+function bakeLights(L, lights, k = 1, reach = 0.6) {
+  const { w, h, albedo, auxBuf } = L;
+  for (const l of lights) {
+    const R = Math.round(l.radius * reach), m = Math.max(l.r, l.g, l.b) || 1, cr = l.r / m, cg = l.g / m, cb = l.b / m;
+    const strength = Math.min(0.6, 0.3 * k * m);
+    const x0 = Math.max(0, Math.round(l.x - R)), x1 = Math.min(w - 1, Math.round(l.x + R)), y0 = Math.max(0, Math.round(l.y - R)), y1 = Math.min(h - 1, Math.round(l.y + R));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      let d = Math.hypot(x - l.x, y - l.y) / R; if (d >= 1) continue;
+      if (l.cone && l.dirY > 0 && y < l.y - 4) d = Math.min(1, d * 1.8); // a shaded lamp spills mostly downward
+      const f = (1 - d) * (1 - d), i = (y * w + x) * 4;
+      if (albedo[i + 3] < 128) continue;
+      const t = f * 0.35;
+      albedo[i] += (Math.min(255, albedo[i] * 1.6 + 40) * cr - albedo[i]) * t;
+      albedo[i + 1] += (Math.min(255, albedo[i + 1] * 1.6 + 40) * cg - albedo[i + 1]) * t;
+      albedo[i + 2] += (Math.min(255, albedo[i + 2] * 1.6 + 40) * cb - albedo[i + 2]) * t;
+      const e = Math.round(f * strength * 255); if (auxBuf[i] < e) auxBuf[i] = e;
+    }
+  }
+}
+// Lit windows across a block face (on its own window grid), each with a faint spill of its own.
+function litWindows(L, lights, x0, y0, x1, y1, seed, rate, gx = 40, gy = 36, ox = 16, oy = 12) {
+  for (let wy = y0 + oy; wy < y1 - 20; wy += gy) for (let wx = x0 + ox; wx < x1 - 14; wx += gx) {
+    const v = hash2(wx + seed, wy);
+    if (v > rate) continue;
+    const kind = v < rate * 0.15 ? 'red' : v < rate * 0.3 ? 'jade' : 'warm';
+    towerWindow(L, wx, wy, kind, (wx * 7 + wy) % 997);
+    lights.push({ x: wx + 5, y: wy + 6, radius: 50, ...rgb(kind === 'red' ? LIGHT.red : kind === 'jade' ? LIGHT.jade : LIGHT.warm, 0.35), haze: 0.3, baked: true });
+  }
+}
+
+// t5 Annex Climb: the street, the arcade under the neighbour, the light-well climbed with wall hops, the sign gantry,
+// the flat annex roof with the dead sign mast, and the service door into the Triad Tower (top left).
+function dressT5(room) {
+  const S = setup(room, 0.22, 0.5);
+  const { play, front } = S;
+  const lights = [];
+  const street = box4('t5', 'street'), nb = box4('t5', 'neighbour'), t1 = box4('t5', 'tier1'), t2 = box4('t5', 'tier2'), roof = box4('t5', 'roof');
+  const tower = box4('t5', 'tower'), gant = box4('t5', 'gantry'), awn = box4('t5', 'awning'), mast = box4('t5', 'mast');
+  const ST = street.y0, WELL0 = t1.x1, WELL1 = nb.x0, ARC0 = nb.y1, R = roof.y0;
+
+  // -- background (not solid) --------------------------------------------------------------------------------
+  // the Triad Tower's shaft rising behind the annex roof, the huge red sign on it (the roof's key light)
+  bgFacade(play, tower.x1, 0, 196, R, 61, { lit: 0.04, base: hex('#2a2024'), step: 30 });
+  for (let y = 0; y < R; y++) for (let i = 0; i < 4; i++) play.px(196 + i, y, shade(P.band, i === 0 ? 1.2 : 0.6));
+  const big = bigSign(play, 132, 8, 5, 17);
+  lights.push({ x: 144, y: 60, radius: 200, ...rgb(LIGHT.red, 0.95), haze: 0.8 });
+  // across the street: two old tenements (one lit window in ten), their shop fronts at street level
+  bgFacade(play, nb.x1 + 8, 150, 1010, ST, 62, { lit: 0.07, base: hex('#28252c') });
+  bgFacade(play, 1010, 70, street.x1, ST, 63, { lit: 0.05, base: hex('#232027'), step: 28 });
+  parapet(play, nb.x1 + 8, 1010, 150, 6); parapet(play, 1010, street.x1, 70, 6);
+  roofTank(play, 930, 150, 24, 16); antenna(play, 1100, 10, 70); laundry(play, 1020, 1180, 120, 5);
+  litWindows(play, lights, nb.x1 + 8, 150, 1010, ST - 60, 7, 0.2, 26, 30, 8, 9);
+  litWindows(play, lights, 1010, 70, street.x1, ST - 60, 8, 0.2, 28, 30, 8, 9);
+  // a hotel's neon box up on the far roof (the street screen's sky)
+  { const nx = 1030, ny = 26, n = 5; play.rect(nx - 3, ny - 3, n * 20 + 8, 28, hex('#121014')); for (let j = 0; j < 22; j++) for (let i = 0; i < n * 20 + 2; i++) { play.px(nx + i, ny + j, shade(P.jadeGlow, 0.75 + 0.25 * bayer(i, j))); play.aux(nx + i, ny + j, 0, 70); }
+    for (let k = 0; k < n; k++) hanzi((qx, qy) => { for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { play.px(nx + 4 + k * 20 + qx * 2 + u, ny + 4 + qy * 2 + v, P.jadeTube); play.aux(nx + 4 + k * 20 + qx * 2 + u, ny + 4 + qy * 2 + v, 0, 255); } }, 0, 0, 60 + k);
+    for (const lx of [nx + 10, nx + n * 20 - 10]) play.rect(lx, ny + 25, 2, 70 - ny - 25, P.steelD);
+    lights.push({ x: nx + n * 10, y: ny + 12, radius: 150, ...rgb(LIGHT.jade, 0.7), haze: 0.7 }); }
+  fireEscapeT(play, 880, 990, [210, 270, 330], 64);
+  const shopL = shopT(play, 868, 52, 412, ST, 71, true), shopR = shopT(play, 1040, 64, 404, ST, 72, false);
+  shopT(play, 1120, 56, 404, ST, 73, false);
+  lights.push({ x: shopL.x, y: shopL.y + 10, radius: 110, ...rgb(LIGHT.warm, 0.85), haze: 0.5 }); void shopR;
+  // the light-well: a deep slot between the annex and the neighbour, black but for pipes, cables and a lit window
+  bgFacade(play, roof.x1, R, WELL1, ST, 64, { lit: 0.1, base: hex('#1b191e'), step: 30 }); // behind the setbacks too (solids paint over it)
+  for (const y of [190, 262, 330, 404]) play.cable(WELL0, y, WELL1, y + 6, 8, P.cable);
+  laundry(play, WELL0 + 4, WELL1 - 4, 300, 9);
+  litWindows(play, lights, roof.x1, R, WELL1, ST, 9, 0.3, 30, 30, 8, 9);
+  play.cable(roof.x1 + 4, 210, WELL1 - 4, 214, 10, P.cable); // a lantern string across the well (the climb's red glow)
+  for (const lx of [roof.x1 + 40, roof.x1 + 110, roof.x1 + 180]) { lantern(play, lx, 222, 212); lights.push({ x: lx, y: 222, radius: 70, ...rgb(LIGHT.red, 0.6), haze: 0.5 }); }
+  vPipe(play, WELL0 + 6, R + 8, ST, hex('#34363c'), 3); vPipe(play, WELL1 - 10, R + 8, ST, hex('#2e3036'), 3);
+  // the sign gantry's billboard hangs over the well, lamp arms on top (lights the gantry and the neighbour's roof)
+  const BB = { x0: gant.x0 + 20, x1: gant.x1 - 20, y0: 52, y1: gant.y0 - 26 };
+  billboardT(play, BB, 5);
+  for (let x = BB.x0 + 12; x < BB.x1; x += 36) { play.rect(x, BB.y1, 2, gant.y0 - BB.y1, P.steelD); play.rect(x, BB.y1, 1, gant.y0 - BB.y1, P.steel); }
+  for (const lx of [BB.x0 + 40, BB.x1 - 40]) { play.rect(lx, BB.y0 - 12, 1, 10, P.steelD); play.rect(lx - 3, BB.y0 - 13, 8, 2, P.steel); play.rect(lx - 1, BB.y0 - 11, 3, 1, P.warm); play.emit(lx - 1, BB.y0 - 11, 3, 1, 255); }
+  lights.push({ x: (BB.x0 + BB.x1) >> 1, y: BB.y0 - 8, radius: 150, ...rgb(LIGHT.warm, 0.7), haze: 0.6, cone: 0.4, dirX: 0, dirY: 1 });
+  // the arcade under the neighbour: soffit, a buzzing tube, two shop fronts on its back wall
+  for (let y = ARC0; y < ST; y++) for (let x = nb.x0; x < nb.x1; x++) play.px(x, y, shade(hex('#1a181c'), 0.75 + grime(x, y, 7) * 0.3));
+  shopT(play, nb.x0 + 14, 70, ARC0 + 26, ST, 74, false);
+  const arcShop = shopT(play, nb.x1 - 50, 40, ARC0 + 26, ST, 75, true);
+  lights.push({ x: arcShop.x, y: arcShop.y + 8, radius: 70, ...rgb(LIGHT.warm, 0.6), haze: 0.4 });
+  play.rect(nb.x0 + 96, ARC0 + 3, 40, 2, P.steelD); for (let i = 0; i < 36; i++) { play.px(nb.x0 + 98 + i, ARC0 + 5, hex('#d8e8e0')); play.aux(nb.x0 + 98 + i, ARC0 + 5, 0, 200); }
+  lights.push({ x: nb.x0 + 116, y: ARC0 + 10, radius: 110, ...rgb(LIGHT.cool, 0.75), haze: 0.5, cone: 0.5, dirX: 0, dirY: 1, flicker: 0.03 });
+  // the dead sign mast on the roof: a lattice pole, the dead box up top, the severed feed the arcs crawl down
+  const MX = mast.x0 - 10;
+  for (let y = 0; y < R; y++) { play.px(MX, y, P.steel); play.px(MX + 3, y, P.steelD); if (y % 6 === 0) play.line(MX, y, MX + 3, y + 5, P.steelD); }
+  play.rect(MX - 2, 4, mast.x1 - MX + 10, 3, P.steel); play.rect(MX - 2, 4, mast.x1 - MX + 10, 1, P.steelL);
+  play.rect(mast.x1 + 2, 0, 30, 50, hex('#121014')); for (let j = 0; j < 46; j++) for (let i = 0; i < 26; i++) play.px(mast.x1 + 4 + i, 2 + j, shade(hex('#2a1418'), 0.6 + bayer(i, j) * 0.3));
+  for (let k = 0; k < 2; k++) hanzi((qx, qy) => play.px(mast.x1 + 7 + qx * 2, 6 + k * 20 + qy * 2, hex('#5a2a2e')), 0, 0, 51 + k);
+  junctionBox(play, MX - 4, R - 22);
+  hazardStripes(play, mast.x0 - 4, R - 3, mast.x1 - mast.x0 + 8, 3);
+  lights.push({ x: (mast.x0 + mast.x1) >> 1, y: 80, radius: 90, ...rgb(LIGHT.cool, 0.9), haze: 0.9, flicker: 0.12 });
+
+  // -- solids -------------------------------------------------------------------------------------------------
+  concreteSolids(room, S);
+  towerFacade(play, roof.x0, roof.y0, roof.x1, roof.y1, 31, (x) => x < tower.x1 + 6);
+  towerFacade(play, t2.x0, t2.y0, t2.x1, t2.y1, 32, (x) => x < tower.x1 + 6);
+  towerFacade(play, t1.x0, t1.y0, t1.x1, t1.y1, 33, (x) => x < tower.x1 + 6);
+  towerFacade(play, tower.x0, tower.y0, tower.x1, tower.y1, 34, () => true);
+  // polish (Dec 4): the annex is a lived-in block at night, not a black mass: lit flats, two neon boards on its face
+  for (const b of [roof, t2, t1]) litWindows(play, lights, b.x0 + 40, b.y0, b.x1, b.y1, 5 + b.y0, 0.24);
+  bigSign(play, 300, t2.y0 + 12, 4, 23);
+  lights.push({ x: 312, y: t2.y0 + 52, radius: 130, ...rgb(LIGHT.red, 0.8), haze: 0.6 });
+  bigSign(play, 420, t1.y0 + 16, 6, 37, P.jadeTube, P.jadeGlow);
+  lights.push({ x: 432, y: t1.y0 + 76, radius: 140, ...rgb(LIGHT.jade, 0.75), haze: 0.6 });
+  for (let y = 0; y < room.h; y++) for (let i = 0; i < 4; i++) if (S.solidPx(tower.x1 - 4 + i, y) && y < roof.y0) play.px(tower.x1 - 4 + i, y, shade(P.band, i === 3 ? 1.4 : 0.8));
+  // the neighbour: an older plaster slab block over the arcade, caged windows, AC units, a magenta blade sign
+  for (let y = nb.y0; y < nb.y1; y++) for (let x = nb.x0; x < nb.x1; x++) {
+    let k = (0.72 + grime(x, y, 41) * 0.35) * (0.9 + hash2(x, y) * 0.1);
+    if ((y - nb.y0) % 32 < 2) k *= (y - nb.y0) % 32 === 0 ? 1.35 : 0.6;
+    if (x - nb.x0 < 3) k *= 1.25;
+    play.px(x, y, shade(hex('#34303a'), k));
+  }
+  for (let wy = nb.y0 + 10; wy < nb.y1 - 20; wy += 32) for (let wx = nb.x0 + 14; wx < nb.x1 - 14; wx += 30) {
+    const v = hash2(wx, wy);
+    window_(play, wx, wy, v < 0.12, (wx * 7 + wy) % 997);
+    if (v > 0.6) { for (let i = -1; i < 11; i += 2) play.rect(wx + i, wy - 1, 1, 14, hex('#18161a')); play.rect(wx - 2, wy - 2, 14, 1, hex('#3a3238')); }
+    if (v > 0.35 && v < 0.6) acBox(play, wx - 1, wy + 16, (wx + wy) % 99);
+  }
+  litWindows(play, lights, nb.x0, nb.y0, nb.x1, nb.y1, 11, 0.3, 30, 32, 14, 10);
+  for (let y = nb.y0; y < nb.y1; y += 32) streak(play, nb.x0 + 30 + (y % 60), y + 2, 20, 70, P.rust);
+  drainPipe(play, nb.x0 + 4, nb.y0 + 4, nb.y1, hex('#3a3c40'));
+  const blade = bladeSign(play, nb.x1 + 8, nb.y0 + 70, 13, 64, 81, hex('#ff86dc'), hex('#5a1448'));
+  lights.push({ x: nb.x1 + 14, y: nb.y0 + 100, radius: 90, ...rgb([1.5, 0.35, 1.2], 0.6), haze: 0.6 });
+  // the shutter lintel under the arcade: a steel box beam
+  const lin = box4('t5', 'lintel');
+  for (let y = lin.y0; y < lin.y1; y++) for (let x = lin.x0 - 2; x < lin.x1 + 2; x++) play.px(x, y, shade(P.steel, x === lin.x0 - 2 ? 1.3 : 0.75 + hash2(x, y) * 0.1));
+  // the annex's tower-side face: lit wet pilaster down the climb face, cage lamps on each setback
+  for (const b of [t1, t2, roof]) for (let y = b.y0; y < b.y1; y++) for (let i = 0; i < 4; i++) play.px(b.x1 - 4 + i, y, shade(P.band, (i === 3 ? 1.5 : 0.9) * (0.85 + grime(b.x1 + i, y, 3) * 0.3)));
+  edges(room, S, { skip: (x, y) => y === 0 });
+
+  // -- on the setbacks and roofs -------------------------------------------------------------------------------
+  // setback B and A: railings at the inner end, AC boxes, a cage lamp each (the climb's warm lights)
+  for (const [b, inner] of [[t1, t2.x1], [t2, roof.x1]]) {
+    railing(play, inner + 2, inner + 14, b.y0, 10);
+    for (let k = 0; k < 2; k++) acBox(play, inner + 22 + k * 16, b.y0 - 14, 90 + k, k === 0);
+    cageLamp(play, inner - 6, b.y0 - 34, true);
+    lights.push({ x: inner - 6, y: b.y0 - 28, radius: 80, ...rgb(LIGHT.lamp, 0.7), haze: 0.5 });
+  }
+  // the gantry: a steel truss under the walkway plates, a railing on top, stencil on the beam
+  for (let x = gant.x0; x < gant.x1; x++) for (let j = 8; j < 20; j++) {
+    const jj = j - 8, i = (x - gant.x0) % 16;
+    let c = null;
+    if (jj === 0 || jj === 11) c = shade(P.steel, jj === 0 ? 1.1 : 0.8);
+    else if (Math.abs(i - jj * 16 / 11) < 1 || Math.abs(16 - i - jj * 16 / 11) < 1) c = shade(P.steel, 0.75);
+    if (c) play.px(x, gant.y0 + j, c);
+  }
+  railing(play, gant.x0 + 4, gant.x1 - 4, gant.y0, 9, P.steelD);
+  // the neighbour's roof: parapet ends, a stair hut, a tank, an antenna with a red light
+  for (let y = nb.y0 - 30; y < nb.y0; y++) for (let x = nb.x1 - 56; x < nb.x1 - 20; x++) play.px(x, y, shade(hex('#2c2830'), 0.8 + grime(x, y, 4) * 0.3));
+  play.rect(nb.x1 - 58, nb.y0 - 32, 40, 2, shade(P.lip, 0.8)); play.rect(nb.x1 - 46, nb.y0 - 22, 10, 22, hex('#141216'));
+  roofTank(play, nb.x0 + 20, nb.y0, 22, 14); antenna(play, nb.x0 + 60, nb.y0 - 60, nb.y0);
+  // the annex roof: condensers, a dish, pipes, vents, a water tank by the tower
+  roofTank(play, 60, R, 22, 16); dish(play, 300, R);
+  for (let k = 0; k < 3; k++) acBox(play, 330 + k * 18, R - 14, 120 + k, k !== 1);
+  pipeRun(play, 40, 230, R - 6, hex('#36383e'), 3); vent(play, 100, R - 9, 12, 8); vent(play, 380, R - 9, 10, 7);
+  floorClutter(play, 40, 430, R, 11, { kinds: ['bags', 'box', 'gap', 'gap', 'gap', 'bucket'], avoid: (x) => (x > 50 && x < 96) || (x > mast.x0 - 20 && x < mast.x1 + 20) || x > 290 });
+  // the service door into the tower: frame, warm spill, the green exit sign over it
+  play.rect(tower.x0, tower.y1, tower.x1, R - tower.y1, hex('#2a2224'));
+  for (let y = tower.y1 + 2; y < R; y++) for (let x = 0; x < tower.x1 - 4; x++) { play.px(x, y, mix(hex('#c09060'), hex('#3a2a22'), (tower.x1 - x) / tower.x1)); play.aux(x, y, 0, 60); }
+  play.rect(tower.x1 - 4, tower.y1, 3, R - tower.y1, P.steelL);
+  exitSign(play, 6, tower.y1 - 14);
+  lights.push({ x: 18, y: tower.y1 + 12, radius: 70, ...rgb(LIGHT.green, 0.8), haze: 0.5 });
+  // the street: newsstand under the awning, a street lamp, bins, a scooter, puddles
+  newsstand(play, awn.x0, awn.x1, awn.y0, ST);
+  lights.push({ x: (awn.x0 + awn.x1) >> 1, y: awn.y0 + 14, radius: 70, ...rgb(LIGHT.warm, 0.7), haze: 0.5 });
+  lights.push(...streetLamp(play, 1080, ST));
+  lights.push(...streetLamp(play, WELL0 + 30, ST));
+  floorClutter(play, WELL0 + 4, street.x1 - 8, ST, 12, { kinds: ['bags', 'crates', 'gap', 'gap', 'gap', 'box'], avoid: (x) => (x > lin.x0 - 30 && x < lin.x1 + 30) || (x > awn.x0 - 4 && x < awn.x1 + 4) });
+  for (let x = WELL0; x < street.x1; x++) for (let j = 4; j < 8; j++) if (S.solidPx(x, ST + j)) play.px(x, ST + j, shade(C.asphalt, 0.8 + hash2(x >> 2, j) * 0.2));
+  for (let x = WELL0 + 20; x < street.x1; x += 34) play.rect(x, ST + 10, 14, 1, shade(P.amber, 0.35)); // road markings
+
+  // front: cables strung across the well and street, a sign cable off the blade
+  front.cable(WELL0 - 30, 36, nb.x0 + 40, 70, 14, P.cable);
+  front.cable(nb.x1 + 10, 40, street.x1, 60, 20, P.cable);
+  front.cable(nb.x1 + 30, 140, 1100, 150, 10, P.cable);
+
+  const dead = big.cells[2];
+  bakeLights(play, lights);
+  lights.splice(0, lights.length, ...lights.filter((l) => !l.baked));
+  Object.assign(room, {
+    far: cityFar(S.fw, S.fh, 91), mid: cityMid(S.mw, S.mh, 93), play, front, farP: S.farP, midP: S.midP,
+    ambient: [0.15, 0.13, 0.165], sky: [0.012, 0.01, 0.016], indoor: false, rain: 1, lights: [],
+  });
+  room.hooks = hooksFor(room, {
+    lights, hazardStyle: (z) => (z.arc ? 'arc' : 'wire'),
+    drawDyn(api, dyn, cam, t) {
+      const off = Math.sin(t * 1.3) > 0.6 && hash2(Math.floor(t * 10), 9) > 0.3;
+      if (off) for (const [x, y] of dead) { const sx = x - cam.x, sy = y - cam.y; if (inView(sx, sy)) { dyn.px(sx, sy, [70, 26, 30]); dyn.aux(sx, sy, 0, 0); } }
+      if (hash2(Math.floor(t * 6), 3) > 0.85) for (const cell of blade) for (const [x, y] of cell) { const sx = x - cam.x, sy = y - cam.y; if (inView(sx, sy)) { dyn.px(sx, sy, [90, 30, 80]); dyn.aux(sx, sy, 0, 0); } }
+      for (let k = 0; k < 6; k++) drip(dyn, BB.x0 + 10 + k * 30 - cam.x, gant.y0 + 20 - cam.y, 120, t + k * 0.41, k);
+      for (let k = 0; k < 5; k++) drip(dyn, nb.x0 + 8 + k * 38 - cam.x, ARC0 + 1 - cam.y, ST - ARC0, t * 0.9 + k * 0.3, k + 40);
+      for (let k = 0; k < 4; k++) drip(dyn, awn.x0 + 4 + k * 18 - cam.x, awn.y0 + 12 - cam.y, ST - awn.y0 - 12, t * 1.1 + k * 0.5, k + 60);
+      steam(dyn, shopL.x - cam.x, shopL.y + 20 - cam.y, t, 5, 4);
+    },
+  });
+  return room;
+}
+
+// A fire escape on a background facade: landings with railings, a zig-zag ladder between them.
+function fireEscapeT(L, x0, x1, ys, seed) {
+  const r = rng(seed);
+  ys.forEach((y, i) => {
+    L.rect(x0, y, x1 - x0, 2, P.steelD); L.rect(x0, y, x1 - x0, 1, shade(P.steel, 1.1));
+    railing(L, x0, x1, y, 9, P.steelD);
+    for (let k = x0 + 6; k < x1; k += 24) L.line(k, y + 2, k + 6, y + 10, P.steelD);
+    if (i < ys.length - 1) { const a = i % 2 ? x0 + 8 : x1 - 20; L.line(a, y, a + (i % 2 ? 12 : -12) + 12, ys[i + 1], P.steel); L.line(a + 5, y, a + (i % 2 ? 12 : -12) + 17, ys[i + 1], P.steel); }
+    if (r() < 0.6) for (let k = 0; k < 3; k++) L.rect(x0 + 6 + k * 6, y - 5, 4, 5, r.pick([hex('#5a3a2a'), hex('#3a4a2a'), hex('#2a3a4a')]));
+  });
+}
+
+// The gantry billboard: a faded cigarette ad, paper seams, weathered patches, a steel frame.
+function billboardT(L, B, seed) {
+  L.rect(B.x0 - 4, B.y0 - 4, B.x1 - B.x0 + 8, B.y1 - B.y0 + 8, hex('#141218'));
+  for (let y = B.y0; y < B.y1; y++) for (let x = B.x0; x < B.x1; x++) {
+    const u = (x - B.x0) / (B.x1 - B.x0), v = (y - B.y0) / (B.y1 - B.y0);
+    let c = mix(hex('#3a1c22'), hex('#1a0e12'), v);
+    if (u > 0.08 && u < 0.42 && v > 0.15 && v < 0.85) c = mix(hex('#c8b898'), hex('#7a6a58'), v); // the pack
+    if (u > 0.08 && u < 0.42 && v > 0.15 && v < 0.35) c = hex('#a02a2a');
+    if (u > 0.5 && u < 0.92 && v > 0.2 && v < 0.75) c = mix(hex('#d8c070'), hex('#8a7040'), v * 0.6); // the slogan slab
+    if ((x - B.x0) % 28 === 0) c = shade(c, 0.7);
+    if (grime(x * 2, y, seed + 30) > 0.78) c = shade(c, 0.65);
+    L.px(x, y, shade(c, 0.85 + hash2(x, y) * 0.15));
+  }
+  for (let k = 0; k < 4; k++) hanzi((qx, qy) => { L.px(B.x0 + (B.x1 - B.x0) * 0.54 + k * 18 + qx * 2, B.y0 + 22 + qy * 2, hex('#3a1a12')); }, 0, 0, seed + k);
+  scribble(L, B.x0 + (B.x1 - B.x0) * 0.52, B.y1 - 14, 60, 2, hex('#3a2a18'), seed, 200, 3);
+}
+
+// Newsstand under an awning (one-way on top): racks of magazines, a lit bulb, a stool and crates.
+function newsstand(L, x0, x1, top, floor) {
+  awning(L, x0, x1, top, C.awnGreen, C.awnCream);
+  L.rect(x0, top + 12, 1, floor - top - 12, C.pole); L.rect(x1, top + 12, 1, floor - top - 12, C.pole);
+  const Q = prop(L);
+  Q.rect(x0 + 2, floor - 30, x1 - x0 - 4, 30, hex('#2a2224'));
+  for (let y = floor - 28; y < floor - 4; y += 8) for (let x = x0 + 4; x < x1 - 4; x += 5) Q.rect(x, y, 4, 6, shade([hex('#a03a3a'), hex('#3a6a8a'), hex('#c0a060'), hex('#5a8a5a'), hex('#8a5a9a')][(x * 3 + y) % 5], 0.7 + hash2(x, y) * 0.2));
+  L.line((x0 + x1) >> 1, top + 12, (x0 + x1) >> 1, top + 16, P.cable); L.rect(((x0 + x1) >> 1) - 1, top + 17, 3, 3, P.warm); L.emit(((x0 + x1) >> 1) - 1, top + 17, 3, 3, 255);
+  plasticCrate(Q, x1 + 4, floor - 7, 12, 7, hex('#2a4a6a')); plasticCrate(Q, x1 + 5, floor - 14, 12, 7, hex('#6a2a2a'));
+}
+
+// t6 Counting House: the Triad's money building, four storeys zig-zagging up. The basement cash cage and garage, the
+// storey-1 offices, the atrium with its glass wall and stair, the jade counting hall with the mezzanine and safes,
+// the top-floor office, and the concrete fire stairwell up the right side to the fire door (top right).
+function dressT6(room) {
+  const S = setup(room, 0.2, 0.45);
+  const { play, front } = S;
+  const lights = [];
+  const s1 = box4('t6', 'slab1'), s2 = box4('t6', 'slab2'), s3 = box4('t6', 'slab3'), f0 = box4('t6', 'floor0'), hole = box4('t6', 'hole');
+  const mezz = box4('t6', 'mezz'), safe = box4('t6', 'safe'), arcs = box4('t6', 'arcs'), ent = box4('t6', 'entry');
+  const CEIL = px(4), B = f0.y0, WR = room.w - TILE;
+  const linB = { x: px(80), y0: px(49), y1: px(55) }, linS = { x: px(84), y0: px(33), y1: px(39) };
+  const r = rng(606);
+
+  // -- back walls ---------------------------------------------------------------------------------------------
+  // basement: bare concrete block, painted grey to waist height, a yellow safety line, the cash cage behind mesh
+  interiorWall(play, TILE, WR, s2.y1, B, 61, { wall: hex('#2c2c30'), wain: hex('#3a3c40'), wainH: 26, panel: 32 });
+  for (let x = TILE; x < WR; x++) { play.px(x, B - 27, shade(P.amber, 0.45)); play.px(x, B - 28, shade(P.amber, 0.3)); }
+  // storey 1: the offices (plaster, wood wainscot); the atrium wall to its right is glass
+  interiorWall(play, hole.x0, s2.x1, s2.y1, s1.y0, 62, { wall: hex('#34303a'), wain: P.woodD, wainH: 28, panel: 64 });
+  interiorWall(play, s2.x1, s1.x1, s3.y1, s1.y0, 63, { wall: hex('#2a2a30'), wain: hex('#1e1c22'), wainH: 18, pipes: false });
+  windowCity(play, s2.x1 + 24, s3.y1 + 22, s1.x1 - s2.x1 - 48, 130, 0.12);
+  // the hall: jade plaster with lattice bays between red lacquer pillars (the Triad's own floor), open to the roof
+  for (let y = CEIL; y < s2.y0; y++) for (let x = TILE; x < s2.x1; x++) {
+    if (y < s3.y1 && x >= s3.x0) continue;
+    const g = 0.78 + grime(x, y, 9) * 0.3;
+    let c;
+    if (y >= s2.y0 - 34) { c = shade(P.woodD, g * (0.85 + hash2(x, y) * 0.15)); if (x % 20 === 0) c = shade(P.woodD, 0.55); if (y === s2.y0 - 34) c = shade(P.gold, 0.7); }
+    else {
+      c = shade(hex('#1c2a26'), g * (0.88 + hash2(x, y) * 0.1));
+      const bx = x % 120, by = (y - CEIL) % 100;
+      if (bx > 20 && bx < 100 && by > 14 && by < 86) { const lx = (bx - 20) % 10, ly = (by - 14) % 10; if (lx === 0 || ly === 0) c = shade(hex('#2e4a40'), g); }
+    }
+    play.px(x, y, c);
+  }
+  for (let x = 0; x < s2.x1; x += 120) for (let y = CEIL; y < s2.y0; y++) for (let i = 0; i < 10; i++) {
+    const X = x + i; if (X < TILE || (y < s3.y1 && X >= s3.x0)) continue;
+    play.px(X, y, shade(P.lacq, (i === 0 ? 1.4 : i === 9 ? 0.55 : 1) * (0.85 + hash2(X, y) * 0.15)));
+  }
+  windowCity(play, 140, CEIL + 16, 60, 70, 0.4); windowCity(play, 300, CEIL + 16, 60, 70, 0);
+  // the top floor: the boss's office, dark wood panels and a long window
+  interiorWall(play, s3.x0, s3.x1 + TILE * 4, CEIL, s3.y0, 64, { wall: hex('#2a2024'), wain: hex('#3a2420'), wainH: 22, panel: 40, conduit: false });
+  windowCity(play, 620, CEIL + 10, 220, 34, 0.25);
+  // the stairwell up the right side: bare concrete, floor numbers stencilled, a standpipe
+  for (let y = CEIL; y < B; y++) for (let x = s1.x1; x < WR; x++) { if (y < s1.y0 && x < s3.x1 + 32 && y > s3.y1) continue; play.px(x, y, shade(hex('#2a2a2e'), (0.75 + grime(x, y, 13) * 0.3) * (y % 40 === 0 ? 0.7 : 1))); }
+  for (let y = CEIL; y < s3.y1; y++) for (let x = s3.x1; x < s1.x1; x++) play.px(x, y, shade(hex('#2a2a2e'), 0.75 + grime(x, y, 13) * 0.3));
+  for (const [t, y] of [['B1', 452], ['1', 330], ['2', 200], ['3', 70]]) stencil(play, t, 1240, y, 2, hex('#7a7468'), 150);
+  vPipe(play, WR - 6, CEIL + 4, B, hex('#6a1e1e'), 3);
+  hoseCabinet(play, 1196, 300);
+  // the back stairs (left): bare block wall, the open back door with rain behind it
+  for (let y = s2.y1; y < B; y++) for (let x = TILE; x < hole.x0; x++) {
+    // painted block: pale grey-green below the dado line, grey above, mortar courses
+    const low = y > ent.y0 - 2 + (x - ent.x1) * 0.55 + 20;
+    let c = shade(low ? hex('#2c3a34') : hex('#34343a'), (0.78 + grime(x, y, 15) * 0.3) * (y % 8 === 0 || (x + ((y >> 3) % 2) * 8) % 16 === 0 ? 0.72 : 1));
+    if (Math.abs(y - (ent.y0 - 2 + (x - ent.x1) * 0.55 + 20)) < 1) c = shade(P.amber, 0.4);
+    play.px(x, y, c);
+  }
+  for (let y = hole.y0; y < hole.y1; y++) for (let x = hole.x0; x < hole.x1; x++) play.px(x, y, shade(hex('#26262a'), 0.7 + grime(x, y, 17) * 0.3)); // the stair well through the hall floor
+  stencil(play, 'B', 150, 300, 4, hex('#8a8270'), 120); play.line(140, 340, 196, 370, hex('#8a8270'), 110); play.line(196, 370, 188, 362, hex('#8a8270'), 110); play.line(196, 370, 186, 371, hex('#8a8270'), 110);
+  mailboxes(play, 76, ent.y0 - 44); noticeBoard(play, 230, 300);
+  play.rect(110, s2.y1 + 2, 50, 3, P.steelD); for (let i = 0; i < 46; i++) { play.px(112 + i, s2.y1 + 5, hex('#d8e8e0')); play.aux(112 + i, s2.y1 + 5, 0, 200); }
+  lights.push({ x: 135, y: s2.y1 + 10, radius: 140, ...rgb(LIGHT.cool, 0.7), haze: 0.5, cone: 0.6, dirX: 0, dirY: 1, flicker: 0.03 });
+  cageLamp(play, 260, 420, true); lights.push({ x: 260, y: 426, radius: 90, ...rgb(LIGHT.lamp, 0.7), haze: 0.4 });
+  cageLamp(play, 140, 440, true); lights.push({ x: 140, y: 446, radius: 80, ...rgb(LIGHT.lamp, 0.6), haze: 0.4, baked: true }); // stair lamps
+  cageLamp(play, 200, s2.y1 + 30, true); lights.push({ x: 200, y: s2.y1 + 36, radius: 80, ...rgb(LIGHT.lamp, 0.6), haze: 0.4, baked: true });
+  for (let y = ent.y0 - 32; y < ent.y0; y++) for (let x = TILE; x < TILE + 22; x++) play.aux(x, y, 0, 40); // the street's glow through the back door
+  lights.push({ x: TILE + 14, y: ent.y0 - 14, radius: 90, ...rgb(LIGHT.cool, 0.5), haze: 0.4, baked: true });
+  for (let y = ent.y0 - 32; y < ent.y0; y++) for (let x = TILE; x < TILE + 22; x++) { play.px(x, y, shade(hex('#20242c'), 0.6 + hash2(x, y) * 0.1)); play.set(x, y, P.glass, 60); }
+  play.rect(TILE + 22, ent.y0 - 34, 2, 34, P.steelL); play.rect(TILE, ent.y0 - 34, 24, 2, P.steelD);
+  for (let k = 0; k < 4; k++) stairFlight(play, [72, 128, 184][Math.min(k, 2)] + 4, [384, 416, 448][Math.min(k, 2)], [128, 184, 240][Math.min(k, 2)], [416, 448, 480][Math.min(k, 2)]);
+
+  // -- solids -------------------------------------------------------------------------------------------------
+  concreteSolids(room, S, hex('#2a2628'));
+  // floor finishes: basement paint, storey-1 linoleum, hall dark wood with a lacquer border, top-floor carpet
+  const finish = (b, fn) => { for (let y = b.y0; y < b.y0 + 6; y++) for (let x = b.x0; x < b.x1; x++) if (S.solidPx(x, y)) play.px(x, y, fn(x, y - b.y0)); };
+  finish(f0, (x, d) => shade(hex('#3a3a3e'), 0.7 + hash2(x >> 3, d) * 0.2));
+  finish(s1, (x, d) => shade(d < 3 ? hex('#4a4a3e') : hex('#2a2a26'), 0.8 + ((x >> 3) % 2) * 0.1));
+  finish(s2, (x, d) => d < 4 ? shade(P.wood, 0.75 + hash2(x >> 4, d) * 0.2) : shade(P.lacq, 0.7));
+  finish(s3, (x, d) => d < 4 ? shade(hex('#4a1a1e'), 0.8 + hash2(x >> 1, d) * 0.15) : shade(P.gold, 0.45));
+  // the mezzanine: a lacquered balcony slab with a gold fascia; the safes: a stack of steel safes and cabinets
+  for (let y = mezz.y0; y < mezz.y1; y++) for (let x = mezz.x0; x < mezz.x1; x++) play.px(x, y, shade(y - mezz.y0 < 2 ? P.gold : P.lacqD, y - mezz.y0 < 2 ? 0.7 : 0.9 + hash2(x, y) * 0.1));
+  safeStack(play, safe.x0, safe.y0, safe.x1, safe.y1);
+  // shutter lintels: steel box beams
+  for (const L0 of [linB, linS]) for (let y = L0.y0; y < L0.y1; y++) for (let x = L0.x - 2; x < L0.x + TILE + 2; x++) play.px(x, y, shade(P.steel, x === L0.x - 2 ? 1.3 : 0.75 + hash2(x, y) * 0.1));
+  edges(room, S, { lip: hex('#8a7a70'), skip: (x, y) => y < 4 || (y === mezz.y0 / TILE && x >= mezz.x0 / TILE && x < mezz.x1 / TILE) });
+  railing(play, mezz.x0, mezz.x1, mezz.y0, 10, P.lacqL);
+  for (let x = mezz.x0; x < mezz.x1; x++) play.px(x, mezz.y0, shade(P.gold, 1.1));
+
+  // -- the basement: the cash cage (mesh, pallets of bagged cash), the garage with a car, cage lamps -----------
+  const CG0 = 300, CG1 = 600;
+  for (let y = s1.y1 + 6; y < B; y++) for (let x = CG0; x < CG1; x++) if ((x + y) % 4 === 0 || (x - y) % 4 === 0) play.px(x, y, hex('#3a3c44'), 180);
+  for (let x = CG0; x < CG1; x += 50) play.rect(x, s1.y1 + 4, 2, B - s1.y1 - 4, P.steelL);
+  const Q = prop(play);
+  for (const px0 of [330, 420, 520]) { Q.rect(px0, B - 4, 40, 4, P.woodL); for (let k = 0; k < 5; k++) bagAt(Q, px0 + k * 8, B - 4, 9, 8 + (k % 2) * 2, px0 + k, false); for (let k = 0; k < 3; k++) bagAt(Q, px0 + 6 + k * 9, B - 12, 8, 7, px0 + k + 9, false); }
+  stencil(play, '$$$', 440, s1.y1 + 18, 2, hex('#8a7a30'), 130);
+  sedan(play, 860, B);
+  for (const lx of [360, 560, 760, 960, 1140]) { cageLamp(play, lx, s1.y1 + 6, true); lights.push({ x: lx, y: s1.y1 + 12, radius: 120, ...rgb(LIGHT.lamp, 0.8), haze: 0.5, cone: 0.6, dirX: 0, dirY: 1 }); }
+  for (let k = 0; k < 3; k++) { slatCrate(Q, 1110 + k * 16, B - 14, 14, 14, 80 + k); } duct(play, s1.x0, s1.x1, s1.y1 + 2, 8);
+  floorClutter(play, 680, 1180, B, 61, { kinds: ['box', 'gap', 'crates', 'gap', 'bucket'], avoid: (x) => (x > 620 && x < 700) || (x > 840 && x < 960) || x > 1100, puddles: true, lip: hex('#8a7a70') });
+  // the back stairs: a lamp over the back door, bins
+  cageLamp(play, 40, ent.y0 - 44, true); lights.push({ x: 40, y: ent.y0 - 38, radius: 90, ...rgb(LIGHT.warm, 0.7), haze: 0.5 });
+  bucketAt(Q, 200, B, hex('#3a5a7a')); mopBucket(play, 240, B);
+
+  // -- storey 1: offices --------------------------------------------------------------------------------------
+  const F1 = s1.y0;
+  for (const dx of [380, 520, 700]) desk(play, dx, F1, dx);
+  // polish (Dec 4): wall sconces down the office floor and light spilling out of an open office door
+  for (let sx = 372; sx < s2.x1 - 20; sx += 110) { play.rect(sx - 2, F1 - 58, 6, 2, P.steelD); play.rect(sx - 1, F1 - 56, 4, 4, hex('#f0e0b0')); play.emit(sx - 1, F1 - 56, 4, 4, 255); lights.push({ x: sx + 1, y: F1 - 54, radius: 80, ...rgb(LIGHT.lamp, 0.6), haze: 0.4, baked: true }); }
+  { const dx = 790; play.rect(dx - 2, F1 - 50, 22, 50, P.woodD); for (let y = F1 - 48; y < F1; y++) for (let x = dx; x < dx + 18; x++) { play.px(x, y, mix(hex('#e8c890'), hex('#a07040'), (y - F1 + 48) / 48)); play.aux(x, y, 0, 120); } lights.push({ x: dx + 9, y: F1 - 20, radius: 90, ...rgb(LIGHT.warm, 0.7), haze: 0.5, baked: true }); }
+  filing(play, 470, F1); filing(play, 484, F1); copier(play, 600, F1); waterCooler(play, 760, F1);
+  whiteboard(play, 400, F1 - 70, 50, 28, 7); noticeBoard(play, 560, F1 - 64); wallClock(play, 640, F1 - 72);
+  for (const lx of [440, 620, 760]) { const lp = pendant(play, lx, s2.y1 + 26, s2.y1); lights.push({ x: lp.x, y: lp.y, radius: 150, ...rgb(LIGHT.lamp, 0.85), haze: 0.5, cone: 0.35, dirX: 0, dirY: 1 }); }
+  // the atrium: a red banner on the glass, a planter, the stair drawn between the landings, a lantern chandelier
+  banner(play, 1100, s3.y1 + 30, 24, 90, 3);
+  for (const [x0, y0, x1, y1] of [[904, 320, 912, 288], [968, 288, 976, 256], [1032, 256, 1040, 224]]) { play.line(x0, y0, x1 + 4, y1, P.steelD); play.line(x0, y0 + 3, x1 + 4, y1 + 3, shade(P.steelD, 0.8)); }
+  stairFlight(play, s1.x0 + 520, F1, 848, 320);
+  plant(play, 1140, F1, 7, 1); plant(play, 820, F1, 8, 0.9);
+  for (const lx of [940, 1010]) lantern(play, lx, s3.y1 + 40, s3.y1);
+  lights.push({ x: 975, y: s3.y1 + 46, radius: 150, ...rgb(LIGHT.red, 0.6), haze: 0.6 });
+  lights.push({ x: 1000, y: s3.y1 + 90, radius: 200, ...rgb(LIGHT.cool, 0.45), haze: 0.5 }); // the city through the glass
+
+  // -- the hall: counting tables, lanterns, the shrine, a huge red neon over the stair hole ---------------------
+  const FH = s2.y0;
+  for (const [a, b] of [[380, 440], [600, 680]]) { countingTable(play, a, b, FH); seated(play, a - 8, FH, a); seated(play, b + 8, FH, b); }
+  for (const tx of [410, 640]) { const lp = pendant(play, tx, s3.y1 + 30, s3.y1); lights.push({ x: lp.x, y: lp.y, radius: 120, ...rgb(LIGHT.lamp, 0.95), haze: 0.6, cone: 0.35, dirX: 0, dirY: 1 }); }
+  shrineSmall(play, 30, FH); lights.push({ x: 50, y: FH - 24, radius: 70, ...rgb(LIGHT.red, 0.8), haze: 0.4 });
+  for (const lx of [100, 180, 260, 360]) { lantern(play, lx, CEIL + 50, CEIL); lights.push({ x: lx, y: CEIL + 50, radius: 70, ...rgb(LIGHT.red, 0.6), haze: 0.4, baked: true }); }
+  // polish (Dec 4): paper-screen windows lit from the rooms behind the hall, sconces under the mezzanine
+  for (const wx of [40, 380, 700]) { const wy = wx === 700 ? s3.y1 + 14 : CEIL + 110; for (let j = 0; j < 30; j++) for (let i = 0; i < 26; i++) { const fr = i % 9 === 0 || j % 10 === 0; play.px(wx + i, wy + j, fr ? P.woodD : mix(hex('#e0c890'), hex('#b08850'), j / 30)); if (!fr) play.aux(wx + i, wy + j, 0, 110); } lights.push({ x: wx + 13, y: wy + 15, radius: 80, ...rgb(LIGHT.warm, 0.6), haze: 0.4, baked: true }); }
+  for (const sx of [96, 200]) { play.rect(sx, mezz.y1 + 8, 4, 6, P.gold); play.rect(sx + 1, mezz.y1 + 9, 2, 4, P.warm); play.emit(sx + 1, mezz.y1 + 9, 2, 4, 255); lights.push({ x: sx + 2, y: mezz.y1 + 12, radius: 70, ...rgb(LIGHT.warm, 0.7), haze: 0.4, baked: true }); }
+  const hallSign = bigSign(play, 240, CEIL + 8, 4, 29, P.jadeTube, P.jadeGlow);
+  lights.push({ x: 252, y: CEIL + 50, radius: 160, ...rgb(LIGHT.jade, 0.7), haze: 0.7 });
+  for (let k = 0; k < 3; k++) photoFrame(play, 110 + k * 22, mezz.y0 - 40, 14, 16);
+  hangScroll(play, 60, CEIL + 40, 5);
+  // the live arcs: a ripped-out feed hanging from the slab above, junction box, scorch marks
+  junctionBox(play, arcs.x0 + 2, arcs.y0 + 2);
+  for (let j = 0; j < 20; j++) for (let i = -6; i < 22; i++) if (hash2(arcs.x0 + i, j) < 0.3 - j * 0.012) play.px(arcs.x0 + i, FH - 1 - j, hex('#0e0c0c'), 140);
+  hazardStripes(play, arcs.x0 - 6, FH - 3, arcs.x1 - arcs.x0 + 12, 3);
+  lights.push({ x: (arcs.x0 + arcs.x1) >> 1, y: arcs.y0 + 40, radius: 80, ...rgb(LIGHT.cool, 0.9), haze: 0.8, flicker: 0.12 });
+
+  // -- the top floor: the boss's desk, a safe, a fish tank, a pendant --------------------------------------------
+  const FT = s3.y0;
+  const QD = prop(play);
+  QD.rect(700, FT - 16, 70, 2, P.woodL); QD.rect(702, FT - 14, 66, 14, P.woodD); for (let x = 708; x < 764; x += 18) QD.rect(x, FT - 11, 12, 8, shade(P.wood, 0.8));
+  QD.rect(726, FT - 22, 14, 6, hex('#2a2a30')); QD.rect(727, FT - 21, 12, 4, hex('#3a6a8a')); play.aux(727, FT - 21, 0, 60);
+  chairBack(play, 760, FT);
+  { const AQ = { x: 920, y: FT - 40, w: 40, h: 24 }; play.rect(AQ.x - 2, AQ.y - 2, AQ.w + 4, AQ.h + 4, hex('#141218')); for (let j = 0; j < AQ.h; j++) for (let i = 0; i < AQ.w; i++) { play.px(AQ.x + i, AQ.y + j, mix(hex('#2a8a74'), hex('#0e3a30'), j / AQ.h)); play.aux(AQ.x + i, AQ.y + j, 0, 60 - j); } play.rect(AQ.x - 2, AQ.y + AQ.h + 2, AQ.w + 4, FT - AQ.y - AQ.h - 2, P.woodD); lights.push({ x: AQ.x + 20, y: AQ.y + 12, radius: 70, ...rgb(LIGHT.jade, 0.6), haze: 0.4 }); }
+  for (const tx of [560, 1060]) { const lp = pendant(play, tx, CEIL + 26, CEIL); lights.push({ x: lp.x, y: lp.y, radius: 110, ...rgb(LIGHT.lamp, 0.8), haze: 0.5, cone: 0.35, dirX: 0, dirY: 1 }); }
+  vase(play, 500, FT, 16); vase(play, 1110, FT, 14);
+  // the fire stairs and the exit: cage lamps, the exit sign over the fire door
+  for (const ly of [130, 260, 400]) { cageLamp(play, 1230, ly, true); lights.push({ x: 1230, y: ly + 6, radius: 80, ...rgb(LIGHT.lamp, 0.65), haze: 0.4 }); }
+  exitSign(play, 1244, 34); lights.push({ x: 1262, y: 70, radius: 70, ...rgb(LIGHT.green, 0.8), haze: 0.5 });
+  for (let y = 48; y < 96; y++) play.rect(WR, y, TILE, 1, hex('#101418'));
+
+  // front: cable bundles under the slabs, a dangling bulb
+  front.cable(TILE, s2.y1 + 3, hole.x0 - 4, s2.y1 + 5, 4, P.cable);
+  front.cable(s1.x0 + 40, s1.y1 + 3, s1.x1 - 40, s1.y1 + 4, 6, P.cable);
+
+  Object.assign(room, {
+    far: cityFar(S.fw, S.fh, 71), mid: cityMid(S.mw, S.mh, 73), play, front, farP: S.farP, midP: S.midP,
+    ambient: [0.17, 0.155, 0.18], sky: [0.01, 0.01, 0.014], indoor: true, lights: [],
+  });
+  const dead = hallSign.cells[1];
+  bakeLights(play, lights);
+  lights.splice(0, lights.length, ...lights.filter((l) => !l.baked));
+  room.hooks = hooksFor(room, {
+    lights, hazardStyle: (z) => (z.arc ? 'arc' : 'wire'),
+    drawDyn(api, dyn, cam, t) {
+      const off = Math.sin(t * 1.1) > 0.7 && hash2(Math.floor(t * 9), 4) > 0.3;
+      if (off) for (const [x, y] of dead) { const sx = x - cam.x, sy = y - cam.y; if (inView(sx, sy)) { dyn.px(sx, sy, [20, 60, 44]); dyn.aux(sx, sy, 0, 0); } }
+      for (let k = 0; k < 3; k++) drip(dyn, 330 + k * 300 - cam.x, s1.y1 + 2 - cam.y, B - s1.y1 - 2, t * 0.7 + k * 0.4, k + 5);
+      void r;
+    },
+  });
+  return room;
+}
+
+function safeStack(L, x0, y0, x1, y1) {
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const j = (y - y0) % 16, i = x - x0;
+    let c = shade(P.steel, 0.75 + hash2(x >> 1, y) * 0.1);
+    if (j === 0) c = shade(P.steelL, 1.1); else if (j === 15) c = P.steelD;
+    if (i === 0) c = shade(P.steelL, 0.9); else if (i === x1 - x0 - 1) c = P.steelD;
+    L.px(x, y, c);
+  }
+  for (let y = y0 + 8; y < y1; y += 16) { const cx = (x0 + x1) >> 1; for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) if (i * i + j * j <= 9) L.px(cx + i, y + j, i * i + j * j > 6 ? P.steelD : shade(P.steelL, 1.1)); L.px(cx, y - 2, hex('#e0e0d0')); L.rect(x0 + 3, y - 2, 2, 5, P.gold); }
+}
+function countingTable(L, a, b, floor) {
+  const Q = prop(L);
+  Q.rect(a, floor - 14, b - a, 2, P.feltD); Q.rect(a, floor - 12, b - a, 3, P.lacq); for (const lx of [a + 2, b - 4]) Q.rect(lx, floor - 9, 2, 9, P.woodD);
+  for (let x = a + 4; x < b - 6; x += 7) { const h = 2 + Math.floor(hash2(x, floor) * 4); for (let j = 0; j < h; j++) Q.rect(x, floor - 15 - j, 5, 1, j % 2 ? hex('#6a7a5a') : hex('#8a9a72')); Q.rect(x + 2, floor - 15 - h, 1, h, hex('#c0a060')); }
+  Q.rect(((a + b) >> 1) - 4, floor - 18, 8, 4, hex('#2a2a30')); Q.rect(((a + b) >> 1) - 3, floor - 17, 6, 1, hex('#5ae08a')); L.aux(((a + b) >> 1) - 3, floor - 17, 0, 160); // a cash counter
+}
+function sedan(L, x, floor) {
+  const Q = prop(L), body = hex('#2a2e3a'), w = 80;
+  for (let i = 0; i < w; i++) {
+    const t = i / w, roof = t > 0.25 && t < 0.72 ? 22 : t > 0.12 && t < 0.86 ? 13 : 10;
+    for (let j = 0; j < roof; j++) {
+      const y = floor - 6 - j;
+      let c = shade(body, 0.8 + (j === roof - 1 ? 0.5 : 0) + hash2(x + i, y) * 0.08);
+      if (j >= 13 && j < roof - 2 && t > 0.28 && t < 0.69 && Math.abs(t - 0.48) > 0.012) c = shade(P.glass, 1.6);
+      if (j === 6) c = shade(body, 1.25);
+      Q.px(x + i, y, c);
+    }
+  }
+  for (const wx of [x + 16, x + 62]) for (let j = -6; j <= 6; j++) for (let i = -6; i <= 6; i++) { const d = i * i + j * j; if (d <= 36) Q.px(wx + i, floor - 6 + j, d <= 6 ? hex('#5a5a62') : hex('#0e0e12')); }
+  Q.rect(x + w - 3, floor - 14, 3, 3, hex('#ffe0a0')); L.emit(x + w - 3, floor - 14, 3, 3, 120);
+  Q.rect(x, floor - 14, 2, 3, hex('#a02020')); L.aux(x, floor - 14, 0, 100);
+}
+
+// t7 Pagoda Roofs: back outside. The den block (its roof with the dead sign mast, the gambling den inside it), the
+// scaffold beside it, the street, the pagoda sign tower, the live pit in the alley, the stepped roofs of the last
+// block and the stair hut door out (top right).
+function dressT7(room) {
+  const S = setup(room, 0.22, 0.5);
+  const { play, front } = S;
+  const lights = [];
+  const st = box4('t7', 'street'), den = box4('t7', 'den'), dr = box4('t7', 'denRoom'), mast = box4('t7', 'mast'), pag = box4('t7', 'pagoda');
+  const pit = box4('t7', 'pit'), blk = box4('t7', 'block'), sp2 = box4('t7', 'step2'), sp3 = box4('t7', 'step3'), edge = box4('t7', 'edge');
+  const ST = st.y0, SC0 = 432, SC1 = 680;
+  const boards = T_GEO.t7.pieces.filter((p) => p[0] === '=').map((p) => ({ x0: px(p[1]), x1: px(p[2] + 1), y: px(p[3]) }));
+
+  // -- background ---------------------------------------------------------------------------------------------
+  bgFacade(play, den.x1, 90, pag.x0, ST, 81, { lit: 0.06, base: hex('#242128'), step: 28 }); // the block behind the scaffold
+  parapet(play, den.x1, pag.x0, 90, 6); roofTank(play, 640, 90, 24, 16); antenna(play, 560, 30, 90);
+  bgFacade(play, pag.x1, 200, blk.x0, ST, 82, { lit: 0.02, base: hex('#1a181c'), step: 40 }); // the alley's back wall
+  for (const y of [230, 290, 350]) play.cable(pag.x1, y, blk.x0, y + 8, 6, P.cable);
+  // the stair hut on the top step: a taller hut behind the edge, the door open, warm light inside, exit sign over it
+  for (let y = 0; y < sp3.y0; y++) for (let x = 1290; x < room.w; x++) play.px(x, y, shade(hex('#2c2628'), (0.78 + grime(x, y, 19) * 0.3) * (x === 1290 ? 1.4 : 1)));
+  play.rect(1288, 0, room.w - 1288, 3, shade(P.lip, 0.8));
+  for (let y = edge.y1 + 2; y < sp3.y0; y++) for (let x = 1318; x < edge.x0; x++) { play.px(x, y, mix(hex('#3a2a22'), hex('#c09060'), (x - 1318) / (edge.x0 - 1318))); play.aux(x, y, 0, 50); }
+  play.rect(1316, edge.y1, 2, sp3.y0 - edge.y1, P.steelL); play.rect(1316, edge.y1, edge.x0 - 1316, 2, P.steelD);
+  exitSign(play, 1322, edge.y1 - 14); lights.push({ x: 1334, y: edge.y1 + 10, radius: 80, ...rgb(LIGHT.green, 0.8), haze: 0.5 });
+  // the dead sign mast on the den roof
+  const MX = mast.x0 - 10;
+  for (let y = 0; y < den.y0; y++) { play.px(MX, y, P.steel); play.px(MX + 3, y, P.steelD); if (y % 6 === 0) play.line(MX, y, MX + 3, y + 5, P.steelD); }
+  play.rect(MX - 2, 4, mast.x1 - MX + 12, 3, P.steel); play.rect(MX - 2, 4, mast.x1 - MX + 12, 1, P.steelL);
+  play.rect(mast.x1 + 4, 0, 24, 58, hex('#121014')); for (let j = 0; j < 54; j++) for (let i = 0; i < 20; i++) play.px(mast.x1 + 6 + i, 2 + j, shade(hex('#14282a'), 0.6 + bayer(i, j) * 0.3));
+  for (let k = 0; k < 2; k++) hanzi((qx, qy) => play.px(mast.x1 + 8 + qx * 2, 8 + k * 22 + qy * 2, hex('#2a5a4a')), 0, 0, 71 + k);
+  junctionBox(play, MX - 4, den.y0 - 22); hazardStripes(play, mast.x0 - 4, den.y0 - 3, mast.x1 - mast.x0 + 8, 3);
+  lights.push({ x: (mast.x0 + mast.x1) >> 1, y: 80, radius: 90, ...rgb(LIGHT.cool, 0.9), haze: 0.9, flicker: 0.12 });
+  // the den: red wallpaper, a gold dado, mahjong tables and players, lanterns, a bead curtain at the back, an altar
+  for (let y = dr.y0; y < dr.y1; y++) for (let x = dr.x0; x < dr.x1; x++) {
+    let c = shade(hex('#3a1418'), (0.78 + grime(x, y, 21) * 0.3) * (0.9 + hash2(x, y) * 0.1));
+    if ((x >> 3) % 2 === 0 && (y >> 3) % 2 === 0 && hash2(x >> 3, y >> 3) > 0.5) c = shade(c, 1.15); // the paper's pattern
+    if (y >= dr.y1 - 20) c = shade(P.woodD, 0.8 + hash2(x, y) * 0.15);
+    if (y === dr.y1 - 20) c = shade(P.gold, 0.7);
+    play.px(x, y, c);
+  }
+  for (let x = dr.x0; x < dr.x1; x++) { play.px(x, dr.y0, hex('#120e0c')); play.px(x, dr.y0 + 1, P.lacq); play.px(x, dr.y0 + 2, shade(P.gold, 0.6)); }
+  for (let x = dr.x0 + 2; x < dr.x0 + 20; x += 2) for (let y = dr.y0 + 4; y < dr.y1 - 2; y++) if ((y + x) % 3) play.px(x, y, (y >> 1) % 3 ? hex('#8a2a2a') : P.gold, 200); // bead curtain
+  shrineSmall(play, dr.x0 + 30, dr.y1); lights.push({ x: dr.x0 + 52, y: dr.y1 - 24, radius: 60, ...rgb(LIGHT.red, 0.8), haze: 0.4 });
+  for (const [a, b] of [[120, 160], [220, 260]]) { seated(play, a - 10, dr.y1, a); seated(play, b + 10, dr.y1, b); const Qm = prop(play); Qm.rect(a, dr.y1 - 13, b - a, 3, P.felt); Qm.rect(a, dr.y1 - 10, b - a, 4, P.lacq); Qm.rect(a + 2, dr.y1 - 6, 2, 6, P.woodD); Qm.rect(b - 4, dr.y1 - 6, 2, 6, P.woodD); for (let k = a + 4; k < b - 4; k += 4) { Qm.rect(k, dr.y1 - 16, 3, 3, P.ivory); Qm.px(k + 1, dr.y1 - 15, (k >> 2) % 2 ? hex('#a03030') : hex('#2e6a48')); } }
+  for (const lx of [140, 240]) { const lp = pendant(play, lx, dr.y0 + 22, dr.y0 + 3, hex('#5a1a1c')); lights.push({ x: lp.x, y: lp.y, radius: 100, ...rgb(LIGHT.warm, 0.9), haze: 0.6, cone: 0.4, dirX: 0, dirY: 1 }); }
+  for (const lx of [70, 190, 300, 340]) lantern(play, lx, dr.y0 + 14, dr.y0 + 3);
+  { const tv = { x: 290, y: dr.y0 + 12 }; play.rect(tv.x, tv.y, 22, 14, hex('#141216')); for (let j = 1; j < 13; j++) for (let i = 1; i < 21; i++) { play.px(tv.x + i, tv.y + j, mix(hex('#3a6a8a'), hex('#8ab0c0'), hash2(i, j))); play.aux(tv.x + i, tv.y + j, 0, 90); } }
+
+  // -- solids -------------------------------------------------------------------------------------------------
+  concreteSolids(room, S);
+  // the den block: an older tenement face (windows, AC units), a shuttered shop at street level, a red blade sign
+  towerFacade(play, den.x0, den.y0, den.x1, dr.y0, 41);
+  towerFacade(play, den.x0, dr.y1 + 6, den.x1, ST, 42, (x, y) => y > ST - 60);
+  for (let y = dr.y1; y < dr.y1 + 6; y++) for (let x = den.x0; x < den.x1; x++) play.px(x, y, y === dr.y1 ? shade(P.wood, 1.1) : shade(P.woodD, 0.8));
+  for (const [sx, sw] of [[24, 90], [140, 100], [262, 80]]) {
+    play.rect(sx - 2, ST - 46, sw + 4, 46, hex('#141216'));
+    for (let y = ST - 44; y < ST; y++) for (let x = sx; x < sx + sw; x++) play.px(x, y, shade(C.shutter, ((y - ST) % 3 === 0 ? 1.15 : 0.85) * (0.85 + grime(x, y, 4) * 0.25)));
+    hanziBoardT(play, sx + 6, ST - 60, sw - 12, 11, sx, sx === 140 ? hex('#3a1416') : hex('#14302a'), hex('#8a7a6a'));
+    graffiti(play, sx + 6, ST - 20, sw - 14, sx);
+  }
+  const blade = bladeSign(play, den.x1 + 6, den.y0 + 20, 12, 52, 91, P.redTube, P.redGlow);
+  lights.push({ x: den.x1 + 12, y: den.y0 + 46, radius: 90, ...rgb(LIGHT.red, 0.7), haze: 0.6 });
+  // the pagoda sign tower: lacquered storeys under small upturned eaves, a jade sign down its face
+  for (let y = pag.y0; y < pag.y1; y++) for (let x = pag.x0; x < pag.x1; x++) {
+    const j = (y - pag.y0) % 64, i = x - pag.x0;
+    let c = shade(P.lacq, (0.7 + grime(x, y, 25) * 0.3) * (i < 3 ? 1.4 : i > pag.x1 - pag.x0 - 4 ? 0.6 : 1));
+    if (j < 8) { c = shade(hex('#2a2e2c'), (j === 0 ? 1.6 : 0.8 + (j % 2) * 0.15)); if (i < 4 + (8 - j) || i > pag.x1 - pag.x0 - 5 - (8 - j)) c = shade(hex('#3a4a44'), 1.2); } // eave tiles
+    if (j === 8) c = shade(P.gold, 0.7);
+    play.px(x, y, c);
+  }
+  const jade = bigSign(play, pag.x0 + 24, pag.y0 + 30, 9, 13, P.jadeTube, P.jadeGlow);
+  lights.push({ x: pag.x0 + 36, y: pag.y0 + 80, radius: 180, ...rgb(LIGHT.jade, 0.75), haze: 0.7 });
+  lights.push({ x: pag.x0 + 36, y: pag.y0 + 180, radius: 150, ...rgb(LIGHT.jade, 0.6), haze: 0.6, flicker: 0.03 });
+  // the last block: tower cladding, a penthouse on the step, the stair hut on the top step
+  towerFacade(play, blk.x0, blk.y0, blk.x1, blk.y1, 43);
+  towerFacade(play, sp2.x0, sp2.y0, sp2.x1, sp2.y1, 44);
+  for (let y = sp3.y0; y < sp3.y1; y++) for (let x = sp3.x0; x < sp3.x1; x++) play.px(x, y, shade(hex('#2c2628'), 0.78 + grime(x, y, 19) * 0.3));
+  for (const wx of [1150, 1190, 1230]) towerWindow(play, wx, sp2.y0 + 10, wx === 1190 ? 'warm' : 'dark', wx);
+  lights.push({ x: 1195, y: sp2.y0 + 16, radius: 70, ...rgb(LIGHT.warm, 0.6), haze: 0.4 });
+  // the pit: the alley's broken paving, exposed feeds, warning stripes on both walls
+  for (let y = pit.y0 - 2; y < ST; y++) for (let x = pit.x0; x < pit.x1; x++) play.px(x, y, shade(hex('#0e0c10'), 0.8 + hash2(x, y) * 0.3));
+  hazardStripes(play, pag.x1 - 6, pit.y0 - 40, 6, 40); hazardStripes(play, blk.x0, pit.y0 - 40, 6, 40);
+  hazardPlacard(play, (pit.x0 + pit.x1) >> 1, pit.y0 - 70);
+  lights.push({ x: (pit.x0 + pit.x1) >> 1, y: pit.y0 - 4, radius: 90, ...rgb(LIGHT.red, 0.8), haze: 0.7, flicker: 0.08 });
+  edges(room, S, { skip: (x, y) => y === 0 });
+
+  // -- the scaffold: poles, braces, netting; boards as wooden planks on steel ledgers -----------------------------
+  for (let x = SC0; x <= SC1; x += 62) for (let y = 176; y < ST; y++) { play.px(x, y, hex('#4a4a52')); play.px(x + 1, y, hex('#2a2a30')); if (y % 32 === 0) { play.rect(x - 2, y, 6, 2, hex('#6a6a72')); } }
+  for (let x = SC0; x < SC1; x += 62) for (let y = 192; y < ST - 32; y += 64) play.line(x, y + 4, x + 62, y + 60, hex('#3a3a42'));
+  for (let j = 0; j < 150; j++) for (let i = 0; i < 70; i++) if ((i + j) % 3 === 0 || (i - j) % 3 === 0) play.px(SC1 - 70 + i, 196 + j, hex('#1c3a2c'), 150);
+  for (const b of boards) {
+    for (let x = b.x0; x < b.x1; x++) {
+      const seam = (x - b.x0) % 24 === 0;
+      play.px(x, b.y, shade(hex('#8a6a44'), 0.9 + hash2(x >> 3, b.y) * 0.25)); play.px(x, b.y + 1, shade(hex('#6a4a2e'), seam ? 0.5 : 1));
+      play.px(x, b.y + 2, shade(hex('#4a3422'), seam ? 0.5 : 0.9)); play.px(x, b.y + 3, hex('#1e1812'));
+      play.px(x, b.y + 5, shade(hex('#5a5a62'), 0.9)); play.px(x, b.y + 6, hex('#2a2a30')); // the steel ledger under the planks
+    }
+    for (let x = b.x0 + 4; x < b.x1; x += 31) play.rect(x, b.y + 4, 2, 4, hex('#3a3a42')); // couplers
+  }
+  hanziBoardT(play, SC0 + 70, 280, 60, 16, 7, hex('#2a2a32'), hex('#8a7a6a'));
+  for (const [lx, ly] of [[SC0 + 4, 230], [SC0 + 4, 330]]) { cageLamp(play, lx, ly, true); lights.push({ x: lx, y: ly + 6, radius: 90, ...rgb(LIGHT.lamp, 0.75), haze: 0.5 }); }
+  floorClutter(play, SC0, SC1, boards.find((b) => b.y === 256).y, 33, { kinds: ['bucket', 'gap', 'box', 'gap', 'gap'], puddles: false });
+
+  // -- rooftops and the street ---------------------------------------------------------------------------------
+  parapet(play, den.x0, MX - 30, den.y0, 4); roofTank(play, 60, den.y0, 22, 14); acBox(play, 260, den.y0 - 14, 7, true); acBox(play, 300, den.y0 - 14, 8, false);
+  pipeRun(play, 240, den.x1 - 4, den.y0 - 6, hex('#36383e'), 3);
+  floorClutter(play, blk.x0 + 10, sp2.x0 - 10, blk.y0, 34, { kinds: ['bags', 'box', 'gap', 'gap', 'bucket'] });
+  for (let k = 0; k < 3; k++) acBox(play, 1140 + k * 18, sp2.y0 - 14, 50 + k, k === 1);
+  dish(play, 1300, sp3.y0); antenna(play, 1250, 40, sp2.y0);
+  railing(play, blk.x0 + 2, blk.x0 + 40, blk.y0, 10);
+  for (const lx of [600, 1000]) lights.push(...streetLamp(play, lx, ST));
+  floorClutter(play, 360, pag.x0 - 4, ST, 35, { avoid: (x) => x > 590 && x < 612 });
+  floorClutter(play, blk.x0 + 4, room.w - 8, ST, 36, { avoid: (x) => x > 990 && x < 1012 });
+  for (let x = 0; x < room.w; x++) for (let j = 4; j < 8; j++) if (S.solidPx(x, ST + j)) play.px(x, ST + j, shade(C.asphalt, 0.8 + hash2(x >> 2, j) * 0.2));
+
+  // front: cables strung over the alley and the street, a lantern string across the scaffold
+  front.cable(den.x1 - 40, 120, pag.x0 + 10, 150, 18, P.cable);
+  front.cable(pag.x1 - 10, 120, blk.x0 + 60, 110, 8, P.cable);
+
+  Object.assign(room, {
+    far: cityFar(S.fw, S.fh, 101), mid: cityMid(S.mw, S.mh, 103), play, front, farP: S.farP, midP: S.midP,
+    ambient: [0.15, 0.13, 0.165], sky: [0.012, 0.01, 0.016], indoor: false, rain: 1, lights: [],
+  });
+  const dead = jade.cells[4];
+  room.hooks = hooksFor(room, {
+    lights, hazardStyle: (z) => (z.arc ? 'arc' : 'wire'),
+    drawDyn(api, dyn, cam, t) {
+      const off = Math.sin(t * 1.5) > 0.6 && hash2(Math.floor(t * 11), 6) > 0.3;
+      if (off) for (const [x, y] of dead) { const sx = x - cam.x, sy = y - cam.y; if (inView(sx, sy)) { dyn.px(sx, sy, [20, 60, 44]); dyn.aux(sx, sy, 0, 0); } }
+      if (hash2(Math.floor(t * 5), 8) > 0.88) for (const cell of blade) for (const [x, y] of cell) { const sx = x - cam.x, sy = y - cam.y; if (inView(sx, sy)) { dyn.px(sx, sy, [90, 30, 34]); dyn.aux(sx, sy, 0, 0); } }
+      for (const b of boards) if (b.x1 - b.x0 > 60) for (let k = 0; k < 2; k++) drip(dyn, b.x0 + 20 + k * 120 - cam.x, b.y + 3 - cam.y, 28, t + k * 0.6 + b.y * 0.01, k + b.y);
+      for (let k = 0; k < 4; k++) drip(dyn, dr.x1 - 4 - cam.x, dr.y0 + k * 2 - cam.y, ST - dr.y0, t * 0.9 + k * 0.4, k + 90);
+    },
+  });
+  return room;
 }

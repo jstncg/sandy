@@ -3,6 +3,20 @@
 The global tracking file from `PROMPT.md`. Every agent reads it before work and adds to it after: round number, what
 changed, who changed it, why, what the critics found, what was reverted.
 
+## Dec 4, 03:30 UTC: shared fixes (integrator thread)
+
+- The game is called Sandy (title, end screen, page title).
+- Kit runs 180 (was 160), accel 3400. The ??? is derived from Kit's numbers at 0.9 for every speed (run, accel, wall
+  kick, roll, slide, lunge, air dash, Sandevistan run) and jumps exactly as high (at 0.9 he fell 8 px short of the
+  perches). e2e-ronin asserts the ratio and that Kit and the ??? outrun every enemy kind.
+- A death wipes every stain, droplet, body, Kit's pieces and loose particles from the try, even after the zone's CLEAR;
+  blood is kept for good only once Kit walks on (e2e-zones asserts it).
+- Real CC0 blade, gun and gore sounds (SFX thread, sfx/SOURCES.md).
+- Replays play every recorded sound effect in sync, except the Sandevistan's; each skip over a Sandevistan stretch
+  plays audio.glitch and tears Kit's spot (red/cyan split, static). e2e-ready and e2e-zones assert it.
+- e2e-stages now checks Katana Zero flow: every section plays its replay at its exit.
+- Stage threads (1-4, boss drop-in, ??? finale) hand back here; briefs in /mnt/project-files/small-change-maps/BRIEFS.md.
+
 ## Now
 
 Direction (Justin, Dec 2 ~22:18 UTC): movement-first parkour Metroidvania (feel of Celeste / Katana Zero), a
