@@ -28,7 +28,8 @@ const ZB = { far: zb(Z.BG2), mid: zb(Z.BG1), wall: zb(Z.WALL), surface: zb(Z.SUR
 const qs = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
 
 // repainted rooms: id -> module path (bake(room) → { baked, env, palette, lights, rain? })
-const PX_ROOMS = { m4: '../game/px/m4.js' };
+const PX_ROOMS = Object.fromEntries(['m4', 'm5', 'm6', 's5', 's6', 's7', 'k4', 'k5', 'k6', 't5', 't6', 't7', 'boss', 'sewer']
+  .map((id) => [id, `../game/px/${id}.js`])); // a room without its file yet plays its legacy art
 const pxMods = {};
 export async function preloadRooms() {
   await Promise.all(Object.entries(PX_ROOMS).map(([id, p]) => import(p).then((m) => { pxMods[id] = m; }).catch(() => {})));
