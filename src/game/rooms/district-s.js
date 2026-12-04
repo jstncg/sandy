@@ -1736,7 +1736,8 @@ function dressStage2(room, id) {
       for (let k = 0; k < 4; k++) { const ix = bx + 16 + k * 40; for (let j = 0; j < 30; j++) play.px(ix, by - j, hex('#6a5a4a')); for (let d = 0; d < 6; d++) play.rect(ix - 3, by - 6 - d * 4, 7, 2, hex('#8a7a6a')); play.cable(ix, by - 30, ix + 20, 24, 10, S2.ink); }
       hanziBoard(play, bx + 50, by + 20, 50, 14, 77, hex('#5a1010'), shade(hex('#ffe0c0'), 0.8)); }
     // warning signs (yellow triangles with a bolt)
-    for (const [x, y] of [[300, 252], [1016, 200], [1060, 250], [600, 154]]) { for (let j = 0; j < 9; j++) for (let i = -j; i <= j; i++) play.px(x + i, y + j, j === 8 || Math.abs(i) === j ? S2.ink : hex('#c8a020')); play.line(x, y + 3, x - 1, y + 5, S2.ink); play.line(x - 1, y + 5, x + 1, y + 5, S2.ink); play.line(x + 1, y + 5, x, y + 7, S2.ink); }
+    // (the two bolt signs on the transformer bank went with the wall, Dec 4 evening)
+    for (const [x, y] of [[300, 252], [600, 154]]) { for (let j = 0; j < 9; j++) for (let i = -j; i <= j; i++) play.px(x + i, y + j, j === 8 || Math.abs(i) === j ? S2.ink : hex('#c8a020')); play.line(x, y + 3, x - 1, y + 5, S2.ink); play.line(x - 1, y + 5, x + 1, y + 5, S2.ink); play.line(x + 1, y + 5, x, y + 7, S2.ink); }
     // control panel on the deck's back wall, blinking
     { const x = 560, y = 150; play.rect(x, y, 56, 34, hex('#2a3034')); play.rect(x + 1, y + 1, 54, 32, hex('#3a4248')); for (let k = 0; k < 10; k++) { const lx = x + 4 + (k % 5) * 10, ly = y + 5 + Math.floor(k / 5) * 8; play.rect(lx, ly, 4, 3, hex('#1a1a1a')); out.blinks.push([lx + 1, ly + 1, k % 3 === 0 ? [80, 255, 120] : null]); } for (let k = 0; k < 4; k++) { play.rect(x + 6 + k * 12, y + 22, 8, 8, hex('#1e2224')); play.px(x + 9 + k * 12, y + 25, hex('#c8c0a0')); } }
     meterBox(B, 160, 250, 3); meterBox(B, 640, 250, 2); meterBox(B, 860, 246, 3);
@@ -1765,7 +1766,7 @@ function dressStage2(room, id) {
     for (const x of [180, 330, 470, 620]) tube(play, x, 36, x !== 470, lights, { radius: 150, chain: 6, flicker: x === 330 ? 0.05 : 0 });
     bulb(play, 220, 244, lights, S2.lamp, { flex: 4, radius: 90 }); bulb(play, 600, 244, lights, S2.lamp, { flex: 4, radius: 90 }); bulb(play, 860, 196, lights, hex('#ffb060'), { flex: 6, radius: 110 });
     lights.push({ x: 324, y: 264, radius: 90, r: 0.5, g: 0.8, b: 1.6, haze: 0.8, arc: true });
-    for (const y of [60, 150, 250]) lights.push({ x: 1044, y, radius: 120, r: 0.45, g: 0.75, b: 1.6, haze: 0.9, arc: true, fence: 'fence' });
+    // Dec 4 evening: the electric wall's three blue glows went with it (Justin still read the lit transformer bank as one)
     lights.push({ x: 1196, y: 264, radius: 140, r: 0.3, g: 1.2, b: 1.1, haze: 0.9 });
     lights.push({ x: 940, y: 330, radius: 90, r: 1.2, g: 0.6, b: 0.25, haze: 0.5 }); // trench work lamp
     play.rect(936, 316, 8, 3, S2.steelD); play.rect(938, 319, 4, 2, hex('#ffb060')); play.emit(938, 319, 4, 2, 255);

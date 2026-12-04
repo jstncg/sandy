@@ -8,7 +8,7 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const server = http.createServer((req, res) => { const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(p)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(p).pipe(res); }).listen(0);
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-let fails = 0, checks = 0; const MIN_CHECKS = 9; // vacuous-truth guard (tools/lint.mjs test-guard)
+let fails = 0, checks = 0; const MIN_CHECKS = 12; // vacuous-truth guard (tools/lint.mjs test-guard)
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
 const errors = []; page.on('pageerror', (e) => errors.push(e.message));
@@ -55,6 +55,29 @@ check('nobody else hears the lesson shots', r.othersCalm, r);
 check('one slash at the shot ends the lesson and the returned shot drops the gunman', r.done && r.deflected === 1 && r.gunDead, r);
 check('then the street is open', r.pastWall > r.wall + 20, r);
 check('the lesson stays done after a restart', r.hint && r.doneAfterRestart, r);
+// The movement lesson at the start of 1-1 (Justin, Dec 4: "in the beginning there's no S to roll to teach the user"):
+// A/D MOVE, then SPACE JUMP, then S + A/D ROLL, each retiring once Kit has done it.
+const mp = await browser.newPage({ viewport: { width: 960, height: 540 } });
+mp.on('pageerror', (e) => errors.push(e.message));
+await mp.goto(`${base}?play&test&zone=1-1`);
+await mp.waitForFunction(() => window.__step && window.__game && window.__game.zone);
+const mv = await mp.evaluate(() => {
+  const key = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code }));
+  const g = __game, p = g.player, steps = [];
+  g.readyT = 0; g.titleCard = null; p.graceT = 99; p.idleGrace = 99; g.enemies.length = 0; if (g.room.hazards) g.room.hazards.length = 0; __step(5);
+  const step = () => (g.moveLesson && g.moveLesson.step) || null;
+  steps.push(step());
+  key('KeyD', true); for (let i = 0; i < 25; i++) __step(1); key('KeyD', false); __step(10); steps.push(step());
+  for (let i = 0; i < 60 && !p.grounded; i++) __step(1); const air = { x: p.x, y: p.y, grounded: p.grounded };
+  key('Space', true); __step(4); key('Space', false); for (let i = 0; i < 50; i++) __step(1); steps.push(step()); steps.push(air.grounded);
+  key('KeyD', true); __step(2); key('KeyS', true); __step(3); key('KeyS', false); for (let i = 0; i < 40; i++) __step(1); key('KeyD', false); __step(5); steps.push(step());
+  return { steps, used: { ...g.used } };
+});
+check('1-1 opens by teaching A/D MOVE, then SPACE JUMP, then S + A/D ROLL', mv.steps[0] === 'move' && mv.steps[1] === 'jump' && mv.steps[2] === 'roll', mv);
+check('each step retires once done: after a roll nothing is left on screen', mv.steps[4] === null, mv);
+const mv2 = await mp.evaluate(() => { const g = __game; for (const k of Object.keys(g.used)) delete g.used[k]; g.moveLesson = null; g.floor.n = 2; __step(3); const a = g.moveLesson; g.floor.n = 1; return { onFloor2: !!(a && a.step) }; });
+check('the movement prompts only show on floor 1', mv2.onFloor2 === false, mv2);
+await mp.close();
 check('no page errors', errors.length === 0, errors.slice(0, 3));
 console.log(fails ? `${fails} FAILED` : `ALL PASS (${checks} checks)`);
 await browser.close(); server.close(); process.exitCode = fails ? 1 : 0;

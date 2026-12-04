@@ -49,7 +49,8 @@ export const FLOOR = {
       items: [],
       // no words (Justin, Dec 4): a pulsing keycap mark at each beat, gone once Kit first uses that move. S at the start
       // shop's arced shutter (the roll), SHIFT at the box truck's east edge over the pincer (the Sandevistan).
-      props: [{ kind: 'glyph', x: 48, y: 328, key: 'S' }, { kind: 'glyph', x: 548, y: 296, key: 'SHIFT' },
+      // Dec 4 evening: the S glyph at the start gave way to the movement lesson's keycaps (main.js MOVE_STEPS)
+      props: [{ kind: 'glyph', x: 548, y: 296, key: 'SHIFT' },
         { kind: 'sign', x: 1100, y: 268, w: 48, h: 14, color: 'pink' }], // E1: hung under the car park deck
     },
     // 1-2 (his drawing 2, room m5, 150x40): two ways on. Over the top: the billboard walkway's two thugs, up onto the

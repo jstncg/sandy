@@ -13,3 +13,4 @@ run_worker_first = ["/api/*"]
 [[d1_databases]]
 binding = "DB"
 database_name = "sandy-scores"
+database_id = "a3a328ec-3a7e-4c50-81d7-d9d501dd26b4"

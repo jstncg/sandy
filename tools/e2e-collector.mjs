@@ -53,7 +53,11 @@ const fight = ([phase, secs]) => {
   check(`phase 2: missiles never closer than ${BOSS.MISSILE_GAP} s apart`, p2.launches >= 3 && p2.minGap >= BOSS.MISSILE_GAP - 0.02, p2);
   check(`phase 3: missiles never closer than ${BOSS.MISSILE_GAP} s apart`, p3.launches >= 3 && p3.minGap >= BOSS.MISSILE_GAP - 0.02, p3);
   check('the gap holds across gunfire: missile, gun, missile still waits the full gap', p2.gunBetween + p3.gunBetween >= 2, { p2: p2.gunBetween, p3: p3.gunBetween });
-  check('phase 2 leads with the gun: more gunshots than missiles, at least 3 to 1', p2.shots >= 3 * p2.launches, { shots: p2.shots, missiles: p2.launches });
+  // phase 2 (Justin, Dec 4 evening): missiles, the shockwave and gunfire, about a third each (missile launches, stomps, volleys)
+  const trio = { missiles: p2.launches, shockwave: p2.starts.stomp || 0, gun: p2.starts.volley || 0 }, tot = trio.missiles + trio.shockwave + trio.gun;
+  const share = Object.fromEntries(Object.entries(trio).map(([k, v]) => [k, Math.round(v / tot * 100)]));
+  console.log('phase 2 trio', JSON.stringify(trio), JSON.stringify(share));
+  check('phase 2 is mainly missiles: missiles 40-60%, shockwaves 20-40%, gunfire 10-30% of those attacks, nothing else over 10% of all its attacks', share.missiles >= 40 && share.missiles <= 60 && share.shockwave >= 20 && share.shockwave <= 40 && share.gun >= 10 && share.gun <= 30 && Object.entries(p2.starts).every(([k, v]) => ['volley', 'stomp', 'missiles'].includes(k) || v * 10 <= Object.values(p2.starts).reduce((a, b) => a + b, 0)), { trio, share, starts: p2.starts });
   check('phase 3 jumps a lot: jumps are at least a third of its attacks', ((p3.starts.leap || 0) + (p3.starts.drop || 0)) * 3 >= Object.values(p3.starts).reduce((a, b) => a + b, 0), p3.starts);
   check(`phase 3 walks fast (${BOSS.P3_WALK} px/s, phase 1-2 ${BOSS.WALK})`, p3.walkMax >= BOSS.P3_WALK - 5 && p2.walkMax <= BOSS.WALK + 5, { p2: p2.walkMax, p3: p3.walkMax });
   await page.close();

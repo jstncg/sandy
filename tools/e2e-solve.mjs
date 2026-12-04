@@ -514,6 +514,7 @@ for (const slow of [true, false]) {
     for (const q of g.enemies) if (!pair.includes(q)) { q.dead = true; q.x = -999; }
     p.x = 540; p.y = 296; __step(2); p.graceT = 0; p.idleGrace = 0; __key('KeyD', true); let f = 0, landed = -1, slowSeen = false;
     for (; f < 600 && !p.caught && !pair.every((q) => q.dead); f++) {
+      if (slow && !p.grounded && !g.slow.on) __key('ShiftLeft', true); // Dec 4 late (enemies ~18% quicker): slow time goes on as Kit leaves the truck
       if (landed < 0 && p.grounded && p.y > 320) { landed = f; __key('KeyD', false); if (slow) __key('ShiftLeft', true); }
       if (landed >= 0) {
         const live = pair.filter((q) => !q.dead).sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x))[0];

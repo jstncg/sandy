@@ -167,14 +167,14 @@ const shot = (page, name) => page.screenshot({ path: path.join(out, name) });
   const r = await ev(() => {
     const p = __arena(), g = __game; p.invuln = 99; // let it fire past Kit
     const [t] = __spawn([{ kind: 'turret', id: 't1', mount: 'wall', x: p.x + 130, y: p.y - 14, face: -1 }]);
-    let aimed = 0, firstShot = -1, shots = 0; const seen = new Set();
+    let aimed = 0, firstShot = -1, shots = 0, lastShot = -1, minGap = 999; const seen = new Set();
     for (let i = 0; i < 150; i++) { // 2.5 s
       __step(1); if (t.aim) aimed++;
-      for (const b of g.bullets) if (b.from === t && !seen.has(b)) { seen.add(b); shots++; if (firstShot < 0) firstShot = i; }
+      for (const b of g.bullets) if (b.from === t && !seen.has(b)) { seen.add(b); shots++; if (firstShot < 0) firstShot = i; if (lastShot >= 0) minGap = Math.min(minGap, i - lastShot); lastShot = i; }
     }
-    return { aimedFrames: aimed, firstShot, shots, counts: E.countsForClear(t) };
+    return { aimedFrames: aimed, firstShot, shots, minGap, counts: E.countsForClear(t) };
   });
-  check('turret lasers ~0.45 s (Justin, Dec 3: faster shots, a glint before), fires one shot, then cools down (1 shot in the next 2 s)', r.aimedFrames >= 24 && r.firstShot >= 24 && r.shots === 1 && r.counts === false, r);
+  check('turret lasers before it fires (a glint first), one shot at a time, then cools down (shots >= 1.2 s apart; Dec 4 late: 1.1 s cooldown)', r.aimedFrames >= 16 && r.firstShot >= 24 && r.shots >= 1 && r.shots <= 2 && (r.shots === 1 || r.minGap >= 72) && r.counts === false, r);
   await shot(page, '4-turret.png');
   const r2 = await ev(() => {
     const p = __game.player, g = __game, t = g.enemies[0];

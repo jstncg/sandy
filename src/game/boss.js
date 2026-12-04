@@ -30,7 +30,7 @@ export const BOSS = {
   WALK: 52, KEEP: 130, HITS: 9, PER_PHASE: 3, INTRO: 1.2,
   GAP: [0.45, 0.28, 0.1], // breathers (were 0.7 / 0.55 / 0.4); a chained attack follows after CHAIN_GAP
   CHAIN_GAP: 0.08,
-  LEAP_TELL: 0.28, LEAP_TIME: 0.42, DROP_TIME: 0.36, HOP_TIME: 0.42, SKID: 46, // were 0.4 / 0.6 / 0.5
+  LEAP_TELL: 0.28, LEAP_TIME: 0.6, DROP_TIME: 0.5, HOP_TIME: 0.6, SKID: 46, // 30% slower jumps (Justin, Dec 4: "make jumping slower"); were 0.42 / 0.36 / 0.42
   MISSILE_TELL: 0.36, MISSILE_LOCK: 0.3, MISSILES: [0, 1, 1], MISSILE_EVERY: 0.55, MISSILE_SPEED: 660, MISSILE_LAUNCH: 260, MISSILE_TURN: 6.5, // were 0.6 / 0.5 / 0.95 / 520 / 180 / 6
   MISSILE_LIFE: 3.2, MISSILE_BACK: 620,
   // Justin, Dec 4 evening: a missile not sent back always kills, hugging him included. Its turn circle (660 / 6.5 = 100 px)
@@ -62,8 +62,9 @@ const K = BOSS;
 // air at the right moment. 'hop' is a dash from one catwalk to the other. Mines stay as rare as before.
 export const ORDER = [
   ['volley', 'charge', 'volley>charge', 'volley', 'charge', 'stomp', 'charge'],
-  // phase 2 (Justin, Dec 4 pm: "use guns more and not just spam missiles"): the gun leads, two missiles a cycle
-  ['volley', 'stomp', 'volley>charge', 'leap>hop', 'volley', 'stomp+missiles', 'drop', 'volley>volley', 'charge', 'mines', 'volley>missiles'],
+  // phase 2 (Justin, Dec 4 late: "make it mainly missiles"): about half missiles, a third shockwaves, the rest gunfire,
+  // one missile at a time and MISSILE_GAP apart; while the gap runs he walks (startAttack). No jumps in phase 2.
+  ['missiles', 'stomp', 'missiles', 'volley', 'missiles', 'stomp', 'missiles', 'volley', 'missiles', 'stomp'],
   // phase 3: jumps everywhere (each jump fires on the way up), missiles held to the gap
   ['leap>hop', 'volley', 'drop+missiles', 'leap>hop', 'charge', 'volley>leap', 'stomp', 'leap>hop', 'volley>missiles', 'drop', 'mines', 'leap>hop', 'stomp+missiles'],
 ];
@@ -90,13 +91,13 @@ export function createBoss(room) {
   // (room.bossMet) Kit still drops in, but the Collector is already standing there.
   if (ar.grate) {
     for (let tx = ar.grate.tx0; tx < ar.grate.tx1; tx++) room.tiles[ar.grate.ty * room.tw + tx] = ONEWAY; // whole again
-    b.state = 'enter'; b.gapT = 999; b.walkIn = !!(ar.enter && !room.bossMet); b.grateT = room.bossMet ? ENTER.REBREAK : ENTER.BREAK;
+    b.state = 'enter'; b.gapT = 999; b.walkIn = false; b.grateT = ENTER.BREAK; // Justin, Dec 4 late: "u immediately drop down and the boss fight starts": no walk-in, he's already there
     if (b.walkIn) { b.x = ar.enter.x; b.facing = -1; }
   }
   return b;
 }
 // Entrance timing (world s, px/s): the grate holds through the 0.5 s ready beat, then breaks; he walks in at WALK_IN.
-export const ENTER = { BREAK: 0.75, REBREAK: 0.55, LAND: 0.25, WALK_IN: 85 };
+export const ENTER = { BREAK: 0.05, REBREAK: 0.05, LAND: 0.1, WALK_IN: 85 }; // were 0.75 / 0.55 / 0.25 with a walk-in from the door
 
 // Restart the current phase (Kit died): his spot, the attack list from the top, and he gets back ONE hit, never past
 // the phase start (fun check: losing the whole phase to a shot in the back 'made me want to stop').
@@ -405,6 +406,8 @@ function startAttack(b, token, p, events) {
   const [head, ...rest] = String(token).split('>'), [a, add] = head.split('+');
   b.chain = rest.length ? rest.join('>') : null;
   if (add === 'missiles') b.comboMissile = true;
+  // phase 2 (Justin, Dec 4: "make it mainly missiles"): too soon for the next missile, he walks until it's ready
+  if (a === 'missiles' && b.phase === 1 && !missileReady(b, K.MISSILE_TELL + 0.25)) { b.ai--; b.chain = null; b.comboMissile = false; toIdle(b); b.gapT = Math.max(b.gapT, K.MISSILE_GAP - (b.clock + K.MISSILE_TELL + 0.25 - b.lastMissile) + 0.02); return; }
   if (a === 'missiles' && !missileReady(b, K.MISSILE_TELL + 0.25)) { startAttack(b, 'volley' + (rest.length ? '>' + rest.join('>') : ''), p, events); return; } // too soon after the last one: the gun
   if (a === 'volley') { setState(b, 'volley'); b.shot = 0; b.aimT = K.AIM_FIRST; b.aimDir = null; events.push({ type: 'aim', boss: true }); }
   else if (a === 'charge') { b.dir = sign(dx) || b.facing; b.facing = b.dir; setState(b, 'chargeTell'); }
@@ -1055,13 +1058,16 @@ export function drawBossBar(b, hud) {
   drawHealthBar(hud, b, 'THE COLLECTOR', 1 - b.hits / 9, [230, 50, 60], [255, 150, 150], b.barFlash > 0 ? [255, 230, 220] : [235, 200, 200]);
 }
 // A smooth bar: the bright part snaps to the new value, a pale chunk behind it drains after (shown on the object).
+export const BAR_TOP = 246; // 270 - 24: the boss bar's panel top (tools/e2e-hud.mjs)
 export function drawHealthBar(hud, o, name, frac, col, hi, nameCol) {
-  const W = 480, w = 180, x0 = Math.floor((W - w) / 2), y = 16;
+  // always at the bottom of the screen, over the floor under the arena (Justin, Dec 4: "the boss hp bars should always
+  // sit at the bottom of the screen ... under the floor"); the Sandevistan meter owns the top
+  const W = 480, w = 180, x0 = Math.floor((W - w) / 2), top = BAR_TOP, y = top + 12;
   frac = Math.max(0, Math.min(1, frac));
   if (o.barTrail == null || o.barTrail < frac) o.barTrail = frac;
   o.barTrail += (frac - o.barTrail) * 0.06;
-  hud.rect(x0 - 4, 4, w + 8, 20, [8, 7, 12], 190);
-  drawText(hud, name, Math.floor((W - textWidth(name)) / 2), 7, nameCol);
+  hud.rect(x0 - 4, top, w + 8, 20, [8, 7, 12], 190);
+  drawText(hud, name, Math.floor((W - textWidth(name)) / 2), top + 3, nameCol);
   hud.rect(x0, y, w, 4, [40, 30, 36]);
   hud.rect(x0, y, Math.round(w * o.barTrail), 4, [240, 225, 220]);
   const fw = Math.round(w * frac);

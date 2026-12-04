@@ -17,6 +17,26 @@ The full history is in git (`git log`, and this file's own history: `git log -p 
 - Checks: `node tools/test.mjs` (lint, build, core suites; `--all` for every suite). Known flaky: `e2e-stages` times
   out under heavy CPU load (seen Dec 4 during the doc audit), so rerun it alone before calling it a failure.
 
+## Dec 4, 23:00 UTC: fresh runs, gore, HUD, kill-all exits, quicker enemies, Ronin anti-camp (rfynv3)
+
+- NEW GAME, CONTINUE, LEVEL SELECT, the ??? and QUIT TO MENU build a fresh run (`freshRun` in main.js): every tutorial
+  (game.hints, game.used), kills, gore and fight state go back to a first launch. Settings, the scoreboard name and
+  the leaderboard are never touched (the Worker only uses CREATE TABLE IF NOT EXISTS). `tools/e2e-resets.mjs`.
+- Gore (`clearGore`): wiped on every death (earlier zones included), every new stage, every fresh run.
+- No full-screen impact frame: kills, deflects and boss hits no longer set hitFlash or the screen-wide hitRay.
+- The stage clock stops on the death screen and the rewind.
+- Movement lesson at 1-1 (A/D MOVE, SPACE JUMP, S + A/D ROLL, S DROP THROUGH on a thin ledge), tested in e2e-lesson.
+- Every section holds its exit until its men are down (2-2 is no longer `free`); "N ENEMIES LEFT" top right.
+- Enemies about 18% quicker (wind-ups, aims, recoveries, cooldowns; notice 0.06); bullet speeds unchanged so deflect
+  windows are the same. `tools/check-enemy-tune.mjs` has the before/after table.
+- HUD: Sandevistan bar always top centre with a SHIFT keycap, no label; boss bars always at the bottom (BAR_TOP 246).
+  `tools/e2e-hud.mjs` reads the HUD layer's pixels.
+- Collector: phase 2 mostly missiles (measured 50/31/19 missiles/shockwave/gun; while the missile gap runs he walks),
+  jumps 30% slower (LEAP 0.6, DROP 0.5, HOP 0.6 s), drop-in entrance with no walk-in (fight starts 0.1 s after Kit lands).
+- Ronin: Kit standing on a high perch (y <= floor - 60) that he isn't on for 1.6 s: superTell (0.32 s crouch with
+  afterimages), then superJump (0.5 s scripted arc) onto Kit's perch. Tested in e2e-ronin (camping section).
+- wrangler.toml now carries the D1 database_id; the deploy line restores the local copy before pulling.
+
 ## Dec 4, 22:00 UTC: Collector fairness pass, Ronin 10% slower (rfynv3)
 
 - Missiles: never two back to back, a gunshot in between included: `MISSILE_GAP` 1.65 s between launches (the meter
@@ -24,7 +44,7 @@ The full history is in git (`git log`, and this file's own history: `git log -p 
   kills: within 48 px (after 0.1 s) it turns straight at Kit, it brakes to turn when he is behind it, it launches
   straight up when Kit is under or beside the launcher, and its hit test sweeps its path (it used to sail past a
   standing Kit or hop his 8 px body). 1x deflect window (no Sandevistan), bot-measured: 150 ms mid range, 167 ms hugging.
-- Phase 2 leads with the gun (60 s bot fight: 69 gunshots, 7 missiles). Phase 3: more jumps (74% of attack starts),
+- Phase 2 is missiles, shockwaves and gunfire only, about a third each (60 s bot fight: 17 / 21 / 21). Phase 3: more jumps (74% of attack starts),
   a shot or missile at the top of each jump, a 120 px/s walk (52 before) on top of the slide, quicker breathers.
 - Crush: landing on a catwalk kills Kit standing under his boots (red landing marker during the jump); jumping off saves.
 - Sprite drawn 8% bigger from his feet (`BOSS.SPRITE`), hitbox unchanged (24x58): in the dash his cap now shows above
