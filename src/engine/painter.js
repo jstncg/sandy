@@ -319,3 +319,20 @@ export function refineLegacy(L) {
     }
   }
 }
+
+// A world-res layer (s = 1) copied up to art scale: each world px becomes an s x s block (albedo and aux), so the
+// refine pass can smooth and bevel rooms whose painters are not art-res yet. The copy is cached on the source layer.
+export function upscaleLayer(L, s) {
+  if (!L || (L.s || 1) !== 1 || s === 1) return L;
+  if (L._up && L._up.s === s) return L._up;
+  const U = createLayer(L.w, L.h, s), bw = L.w * s;
+  for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
+    const i = (y * L.w + x) * 4;
+    for (let j = 0; j < s; j++) for (let k = 0; k < s; k++) {
+      const d = ((y * s + j) * bw + x * s + k) * 4;
+      for (let c = 0; c < 4; c++) { U.albedo[d + c] = L.albedo[i + c]; U.auxBuf[d + c] = L.auxBuf[i + c]; }
+    }
+  }
+  L._up = U;
+  return U;
+}

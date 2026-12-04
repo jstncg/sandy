@@ -42,6 +42,11 @@ function shifted(L, dx, dy) {
   Q.set = (x, y, c, a) => L.set(x + dx, y + dy, c, a);
   Q.aux = (x, y, ch, v) => L.aux(x + dx, y + dy, ch, v);
   Q.getA = (x, y) => L.getA(x + dx, y + dy);
+  Q.get = (x, y) => L.get(x + dx, y + dy);
+  Q.getAux = (x, y, ch) => L.getAux(x + dx, y + dy, ch);
+  Q.auxMax = (x, y, ch, v) => L.auxMax(x + dx, y + dy, ch, v);
+  Q.remap = (x0, y0, x1, y1, fn) => L.remap(x0 + dx, y0 + dy, x1 + dx, y1 + dy, (c, u, v, X, Y) => fn(c, u - dx, v - dy, X, Y));
+  Q.s = L.s || 1;
   Q.rect = (x, y, w, h, c, a) => L.rect(x + dx, y + dy, w, h, c, a);
   Q.line = (x0, y0, x1, y1, c, a) => L.line(x0 + dx, y0 + dy, x1 + dx, y1 + dy, c, a);
   Q.cable = (x0, y0, x1, y1, s, c) => L.cable(x0 + dx, y0 + dy, x1 + dx, y1 + dy, s, c);

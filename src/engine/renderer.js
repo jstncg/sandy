@@ -11,7 +11,7 @@
 //   4. final:  screen shake, tonemap, grade, Sandevistan green grade (frame.slow), vignette, ordered dither +
 //              palette quantize, HUD (never shaken or graded), integer upscale.
 import { W, H, ART } from './core.js';
-import { refineLegacy } from './painter.js';
+import { refineLegacy, upscaleLayer } from './painter.js';
 
 const RW = W * ART, RH = H * ART; // render size in art px
 
@@ -622,7 +622,14 @@ export function createRenderer(canvas) {
   function setRoom(r) {
     // r: { far, mid, play, front } layers (painter layers) + parallax factors
     for (const k of ['farT', 'midT', 'playT', 'playXT', 'frontT', 'frontXT']) if (room && room[k]) gl.deleteTexture(room[k]);
-    for (const k of ['far', 'mid', 'play', 'front']) refineLegacy(r[k]); // art scale: smooth and bevel world-px props
+    // art scale: rooms still painted at world res are copied up to art scale, then every layer's world-px blocks are
+    // smoothed and bevelled (refineLegacy). A layer too wide for a texture at art scale stays at world res.
+    const maxT = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    r = { ...r };
+    for (const k of ['far', 'mid', 'play', 'front']) {
+      if (ART === 3 && (r[k].s || 1) === 1 && r[k].w * 3 <= maxT && r[k].h * 3 <= maxT) r[k] = upscaleLayer(r[k], 3);
+      refineLegacy(r[k]);
+    }
     room = {
       ...r,
       farT: texture(bw(r.far), bh(r.far), r.far.albedo), midT: texture(bw(r.mid), bh(r.mid), r.mid.albedo),
