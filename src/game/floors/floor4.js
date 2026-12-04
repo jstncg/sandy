@@ -25,17 +25,22 @@ export const FLOOR = {
       enemies: [
         T(1040, 464, -1, [1000, 1084]),
         E('shotgunner', 912, 464, -1, null, 0),
-        E('brute', 760, 464, 1), T(716, 464, -1, [704, 760]),
+        // S13 (Dec 4 slow-time pass): the brute walks a beat behind the shutter; slash it open while he is close to it
+        // (the flying panel is the one thing his guard can't stop). S14: security beams on the wall-hop climb blink off
+        // for 0.08 s (0.4 s in slow time).
+        { ...E('brute', 740, 464, -1), patrol: [688, 772], turnEvery: 0 }, T(716, 464, -1, [704, 760]),
         E('parry', 652, 464, 1),
         T(540, 352, 1, [520, 568]),
         E('gunman', 476, 240, 1, null, 3),
         T(600, 144, -1, [560, 660]),
         E('gunman', 780, 112, -1, null, 3),
-        T(380, 144, 1, [340, 430]), E('brute', 300, 144, 1),
+        E('brute', 300, 144, 1),
         E('shotgunner', 152, 144, 1), T(72, 144, 1, [48, 120]),
       ],
       items: [],
-      props: [door(98, 54, 4, -1)],
+      props: [door(98, 54, 4, -1),
+        { kind: 'beam', x0: 500, y0: 252, x1: 500, y1: 348, on: 0.95, off: 0.08 },
+        { kind: 'beam', x0: 436, y0: 150, x1: 436, y1: 236, on: 0.95, off: 0.08, phase: 0.5 }],
       prompt: 'JUMP OFF THE WALLS TO CLIMB',
     },
     // 4-2 (his drawing 2, room t6): the building. Down the back stairs (a thug on them) into the basement: a shotgunner,
@@ -53,18 +58,19 @@ export const FLOOR = {
       enemies: [
         T(152, 416, -1),
         E('shotgunner', 520, 480, 1),
-        E('brute', 672, 480, -1), T(800, 480, 1, [760, 880]), E('parry', 1000, 480, -1), T(1120, 480, 1, null, 3),
-        E('gunman', 1080, 352, -1, null, 3), T(900, 352, -1, [860, 960]), T(648, 352, 1), E('brute', 520, 352, 1), T(400, 352, 1, null, 4),
-        T(136, 224, 1), T(224, 224, -1, [176, 232]), E('gunman', 184, 160, 1, null, 3), T(400, 224, -1, [376, 440]),
-        E('shotgunner', 640, 224, -1), T(760, 224, 1, [720, 792]),
+        E('brute', 672, 480, -1), T(800, 480, 1, [760, 880]), E('parry', 1000, 480, -1),
+        // S15 (Dec 4 slow-time pass): the vault. Three gunmen notice together the moment Kit is through the shutter and
+        // fire from three distances: one slow-time window, three bullets, three targets.
+        { ...E('gunman', 960, 352, -1, null, 0), group: 'vault' }, { ...E('gunman', 1080, 352, -1, null, 0), group: 'vault' }, { ...E('gunman', 1180, 352, -1, null, 0), group: 'vault' },
+        E('brute', 520, 352, 1), T(400, 352, 1, null, 4),
+        T(136, 224, 1), T(224, 224, -1, [176, 232]), E('gunman', 184, 160, 1, null, 3),
+        E('shotgunner', 640, 224, -1),
         E('gunman', 700, 96, -1, null, 3), T(1000, 96, 1, [940, 1080]),
       ],
       items: [],
       props: [
         door(80, 55, 5, 1), door(84, 39, 5, 1),
-        corridor('B1', 416, 480, 'S1'), corridor('S1', 560, 352, 'B1'),
-        corridor('S2', 1000, 352, 'B2'), corridor('B2', 1104, 480, 'S2'),
-        corridor('S3', 600, 352, 'H1'), corridor('H1', 704, 224, 'S3'),
+        corridor('S3', 600, 352, 'H1'), corridor('H1', 704, 224, 'S3'), // Dec 4: six corridors became two, so one alarm can't empty the building
       ],
       prompt: 'ROLL THROUGH THE LIVE WIRES',
     },
@@ -80,9 +86,11 @@ export const FLOOR = {
       gate: { tx: 168, ty: 5, tw: 1, th: 6 },
       next: { x0: 1352, y0: 40, x1: 1368, y1: 88 },
       enemies: [
-        T(120, 160, 1, null, 3), E('gunman', 264, 160, 1, null, 3), T(330, 160, -1, [296, 350]),
+        T(120, 160, 1, null, 3), E('gunman', 264, 160, 1, null, 3),
+        // S16 (Dec 4 slow-time pass): Kit comes in from the scaffold; the brute faces him with the shotgunner behind and
+        // the parry thug in front. Pellets fired at Kit hit both in the back (crossfire).
         E('shotgunner', 90, 288, 1), E('brute', 180, 288, 1), E('parry', 280, 288, 1),
-        E('parry', 600, 192, -1), E('shotgunner', 560, 352, 1), T(680, 416, -1, [600, 728]),
+        E('parry', 600, 192, -1), T(680, 416, -1, [600, 728]),
         E('gunman', 784, 160, -1, null, 3),
         E('brute', 960, 152, 1), E('shotgunner', 1080, 152, -1),
         E('gunman', 1216, 120, -1, null, 3), E('brute', 1320, 88, -1),
