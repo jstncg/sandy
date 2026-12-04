@@ -25,7 +25,14 @@ function resize() {
 resize(); addEventListener('resize', resize);
 
 const params = new URLSearchParams(location.search);
-const renderer = createRenderer(canvas);
+const renderer = params.has('px') ? pxRenderer(canvas) : createRenderer(canvas);
+// ?px=1: pixelcore's engine draws the game (src/px/bridge.js). Loaded on demand so the shipped build is unchanged.
+function pxRenderer(cv) {
+  let impl = null, pending = null;
+  const ready = import('./px/bridge.js').then(async (m) => { await m.preloadRooms(); impl = m.createPxRenderer(cv); window.__pxr = impl; if (pending) impl.setRoom(pending); });
+  ready.catch((e) => console.error('px bridge', e));
+  return { setRoom(r) { pending = r; if (impl) impl.setRoom(r); }, render(f) { if (impl) impl.render(f); }, look: {}, floatOK: true, ready };
+}
 const input = createInput(canvas);
 const audio = createAudio();
 const dyn = createLayer(W, H, ART), hud = createLayer(W, H);
