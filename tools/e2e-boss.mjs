@@ -99,6 +99,35 @@ async function open() {
 }
 const shot = (page, name) => page.screenshot({ path: path.join(out, name + '.png') });
 
+// ---- the entrance (Justin's drawing, Dec 4): Kit drops down the skylight shaft to mid-floor, then the Collector
+// walks out of the freight door on the right; after a death he is already standing there
+{
+  const { page, errors, ev } = await open();
+  const r = await ev(() => {
+    const g = __game, p = g.player, B = g.boss, out = { startY: Math.round(p.y), startState: B.state, bossX0: Math.round(B.x) };
+    let f = 0; while (f++ < 240 && !(B.broke && p.grounded && p.y > 200)) __step(1);
+    out.landX = Math.round(p.x); out.landY = Math.round(p.y); out.landSecs = +(f / 60).toFixed(2); out.stillEntering = B.state === 'enter';
+    const h0 = B.hits; let walked = false, slashed = false;
+    while (f++ < 600 && B.state === 'enter') { if (B.x < out.bossX0 - 10) walked = true; if (walked && !slashed) { p.x = B.x - 20; p.slashCD = 0; __click(0, B.x, B.y - 30); slashed = true; } __step(1); }
+    out.walked = walked; out.secs = +(f / 60).toFixed(2); out.state = B.state; out.bossX = Math.round(B.x); out.start = B.ar.bossStart.x; out.hitDuringEntrance = B.hits !== h0;
+    let a = 0; while (a++ < 240 && B.state === 'idle') __step(1); out.attack = B.state; out.alive = g.state === 'play';
+    return out;
+  });
+  check('entrance: Kit starts up the shaft, the grate gives way, he lands mid-floor', r.startY < 40 && r.startState === 'enter' && Math.abs(r.landX - 240) < 12 && r.landY === 240 && r.landSecs < 2.2 && r.stillEntering, r);
+  check('entrance: the Collector walks in from the right door to his mark, untouchable, then the fight starts', r.bossX0 > 440 && r.walked && r.state !== 'enter' && r.bossX === r.start && !r.hitDuringEntrance && r.attack !== 'idle' && r.alive, r);
+  const d = await ev(() => {
+    const g = __game, p = g.player; p.graceT = 0; p.idleGrace = 0; p.invuln = 0;
+    let f = 0; while (f++ < 900 && g.floor.deaths === 0) __step(1);
+    const B0 = g.boss; f = 0; while (f++ < 600 && (g.state !== 'play' || g.boss === B0)) __step(1); // the restart (rewind first)
+    __step(2); const B = g.boss, o = { deaths: g.floor.deaths, state: B.state, x: Math.round(B.x), py: Math.round(p.y) };
+    let k = 0; while (k++ < 200 && B.state === 'enter') __step(1); o.after = B.state; o.secs = +(k / 60).toFixed(2);
+    return o;
+  });
+  check('entrance after a death: Kit drops in again, the Collector is already on his mark (no walk-in)', d.deaths === 1 && d.state === 'enter' && d.x === 360 && d.py < 40 && d.after === 'idle' && d.secs < 1.8, d);
+  check('entrance: no page errors', !errors.length, errors.slice(0, 3));
+  await page.close();
+}
+
 const { page, errors, ev } = await open();
 
 // ---- phase 1

@@ -15,6 +15,10 @@ const TW = 60, TH = 34;
 export const ARENA = {
   floorRow: 30, wallL: 3, wallR: 57, overhang: 10, ceil: 3, sky0: 25, sky1: 35,
   ledgeRow: 23, ledges: [[14, 22], [38, 46]], doorRows: [25, 30],
+  // Dec 4 (Justin's boss-entrance drawing): Kit drops in through the skylight shaft and lands mid-floor; the Collector
+  // walks in through the freight door on the right. Every platform is a plain jump: a hanging step under the outer
+  // end of each catwalk (3 up from the floor, then 4 up to the catwalk; the catwalks alone were 7 up).
+  grate: [27, 33], grateRow: 2, steps: [[6, 10], [50, 54]], stepRow: 27, freightRows: [22, 30],
 };
 const A = ARENA;
 export const FLOOR_Y = A.floorRow * TILE; // 240
@@ -45,9 +49,12 @@ function layoutRows() {
       else if (x < A.wallL || x >= A.wallR) c = '#';
       else if (y < A.overhang && (x < A.overhang + 1 || x >= TW - A.overhang - 1)) c = '#';
       else if (y < A.ceil) c = '#';
-      if (y >= A.doorRows[0] && y < A.doorRows[1] && (x === 1 || x === 2 || x === TW - 2 || x === TW - 3)) c = '.'; // door alcoves
-      if (y >= 1 && y < A.ceil && x >= A.sky0 && x < A.sky1) c = '.'; // skylight well
+      if (y >= A.doorRows[0] && y < A.doorRows[1] && (x === 1 || x === 2)) c = '.'; // door alcove (left)
+      if (y >= A.freightRows[0] && y < A.freightRows[1] && (x === TW - 2 || x === TW - 3)) c = '.'; // freight door (right): he walks in here
+      if (y < A.ceil && x >= A.sky0 && x < A.sky1) c = '.'; // skylight well: the shaft Kit drops down
+      if (y === A.grateRow && x >= A.grate[0] && x < A.grate[1]) c = '='; // the skylight's last grate: Kit lands on it, it gives way
       if (y === A.ledgeRow && A.ledges.some(([a, b]) => x >= a && x < b)) c = '=';
+      if (y === A.stepRow && A.steps.some(([a, b]) => x >= a && x < b)) c = '=';
       s += c;
     }
     rows.push(s);
@@ -111,6 +118,7 @@ function shelf(L, x0, x1, y0, y1, seed) {
     }
   }
 }
+function hazardStripesA(L, x, y, w, h) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) L.px(x + i, y + j, ((x + i + y + j) >> 2) % 2 ? hex('#8a7a30') : hex('#1a1a1e')); }
 // Steel door in a side alcove. side -1 = left wall.
 function steelDoor(L, x, y, w, h, seed) {
   L.rect(x, y, w, h, hex('#2a2c32'));
@@ -248,6 +256,10 @@ function paint(room) {
       play.wet(X, Y, TILE, 1, 70);
     }
   }
+  for (const [a, b] of A.steps) for (const tx of [a, b - 1]) { // the hanging steps: chained to the catwalks' beam line
+    const x = tx * TILE + 3;
+    for (let y = A.overhang * TILE; y < A.stepRow * TILE; y += 3) { play.px(x, y, P.steelD); play.px(x + 1, y + 1, shade(P.steel, 0.8)); }
+  }
   for (const [a, b] of A.ledges) for (const tx of [a, b - 1]) {
     const x = tx * TILE + 3;
     for (let y = A.ceil * TILE; y < A.ledgeRow * TILE; y += 3) { play.px(x, y, P.steelD); play.px(x + 1, y + 1, shade(P.steel, 0.8)); }
@@ -266,8 +278,9 @@ function paint(room) {
   }
   // doors in the alcoves, a caged lamp above each, hazard paint on the alcove floor
   for (const side of [-1, 1]) {
-    const dx = side < 0 ? 0 : w - 8, y0 = A.doorRows[0] * TILE;
+    const dx = side < 0 ? 0 : w - 8, y0 = (side < 0 ? A.doorRows[0] : A.freightRows[0]) * TILE;
     steelDoor(play, dx, y0, 8, FL - y0, 31 + side);
+    if (side > 0) { hazardStripesA(play, w - 24, y0 - 4, 24, 3); play.rect(w - 24, y0 - 1, 24, 1, P.steelL); } // freight lintel
     cageLamp(play, side < 0 ? 12 : w - 12, y0 - 4);
     for (let i = 0; i < 16; i++) for (let j = 0; j < 2; j++) play.px((side < 0 ? 8 : w - 24) + i, FL + j, ((i + j) >> 1) % 2 ? hex('#8a7a30') : hex('#1a1a1e'));
   }
@@ -316,6 +329,9 @@ export function buildBossArena() {
       ledges: A.ledges.map(([a, b]) => [a * TILE, b * TILE]),
       doors: [{ x: 14, y: FLOOR_Y, face: 1 }, { x: w - 14, y: FLOOR_Y, face: -1 }],
       bossStart: { x: w - 120, y: FLOOR_Y, face: -1 },
+      // the entrance (boss.js state 'enter'): the grate Kit starts on, and the freight door the Collector walks out of
+      grate: { tx0: A.grate[0], tx1: A.grate[1], ty: A.grateRow },
+      enter: { x: w - 12, door: { x0: (TW - 3) * TILE, x1: w, y0: A.freightRows[0] * TILE, y1: FLOOR_Y } },
     },
     noPopulate: true, notes: '',
   };
