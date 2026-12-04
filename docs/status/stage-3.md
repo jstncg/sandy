@@ -35,3 +35,12 @@
   above it, clear of their heads. Rails added on the k5 gantries and bracket step, k6's floating deck and k4's tank lid.
 - Tests: check-floors 3 0 errors; e2e-zones 25/25; e2e-solve 22/22 (two new: walking into the billboard arcs is
   death, rolling through them is not; MIN_CHECKS raised to 22).
+
+## Polish (Dec 4): the difficulty ramp
+- Stage 3 scored 58 against stage 2's 59 (tools/difficulty.mjs). Thugs swapped for shotgunners and brutes, with no men added:
+  - 3-1: a shotgunner on roof 1, a brute on the billboard with his back to Kit, and a shotgunner at the street exit.
+  - 3-2: a brute under the line, two shotgunners (on the line and on the roof).
+  - 3-3: a shotgunner on the gantry, and a brute on the skybridge with his back to Kit.
+- Now 3-1 19.5, 3-2 23.0, 3-3 29.0, stage 71.5 (RAMP OK).
+- Light means 21.1 / 20.0 / 26.4.
+- check-floors 0 errors; check-reach 34/34 in both modes; e2e-solve 50/50 (the street brute bot now picks the brute by its floor).
