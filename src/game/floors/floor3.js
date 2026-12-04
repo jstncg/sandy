@@ -5,6 +5,7 @@
 // Back outside on the roofs. Every climb is a plain jump of 4 tiles or less (Kit jumps 6); tools/check-reach.mjs
 // --nowall proves it. Every gap between roofs is a fall to death, and section 2 has electric pits.
 // New this stage: shotgunners (roll through the spread) and brutes (no front opening: get behind him).
+// Polish (Dec 4): thugs swapped for shotgunners and brutes so stage 3 is harder than stage 2 (tools/difficulty.mjs).
 // The old eight zones over k1/k3 are in git history (before Dec 4).
 const T = (x, y, face, patrol = null) => ({ kind: 'thug', x, y, face, patrol, turnEvery: patrol ? 0 : undefined });
 const G = (x, y, face, turnEvery = 0) => ({ kind: 'gunman', x, y, face, patrol: null, turnEvery });
@@ -26,10 +27,10 @@ export const FLOOR = {
       gate: { tx: 163, ty: 34, tw: 1, th: 6 },
       next: { x0: 1304, y0: 272, x1: 1320, y1: 320 },
       enemies: [
-        T(200, 192, 1, [184, 264]), G(308, 160, 1, 4), T(430, 192, -1, [360, 510]),
-        T(620, 160, 1, [580, 680]), T(740, 160, -1, [700, 768]),
+        T(200, 192, 1, [184, 264]), G(308, 160, 1, 4), SG(440, 192, -1, 3.5),
+        T(620, 160, 1, [580, 680]), BR(744, 160, 1),
         T(590, 216, -1, [540, 656]), SG(800, 216, -1, 3.5),
-        T(1030, 320, 1, [1000, 1100]), BR(1180, 320, 1), T(1270, 320, -1),
+        T(1030, 320, 1, [1000, 1100]), BR(1180, 320, 1), SG(1270, 320, -1, 3),
       ],
       items: [], props: [],
     },
@@ -47,8 +48,8 @@ export const FLOOR = {
         T(220, 320, 1, [150, 340]),
         T(440, 256, 1), SG(548, 288, -1, 4), T(590, 288, 1),
         T(650, 320, 1, [616, 684]), G(900, 256, -1, 3),
-        BR(1015, 288, 1), T(1056, 288, -1), T(1130, 320, -1, [1085, 1170]), T(1260, 320, -1, [1212, 1296]),
-        T(800, 160, 1, [740, 900]), SG(1200, 160, -1),
+        BR(1015, 288, 1), T(1056, 288, -1), BR(1120, 320, 1), SG(1260, 320, -1, 3),
+        SG(820, 160, 1, 3), SG(1200, 160, -1),
       ],
       items: [], props: [],
     },
@@ -64,10 +65,10 @@ export const FLOOR = {
       next: { x0: -8, y0: 160, x1: 8, y1: 208 },
       enemies: [
         T(252, 384, -1), T(296, 384, 1), SG(416, 352, 1, 3),
-        BR(540, 368, -1), T(580, 368, 1), T(720, 336, -1),
+        BR(540, 368, -1), T(580, 368, 1), SG(724, 336, -1, 3),
         G(860, 304, -1, 4), SG(1060, 208, -1),
         BR(700, 240, 1), G(820, 240, 1, 3), laser('laser-3-3b', 612, 252, -1),
-        T(220, 208, 1, [120, 330]), SG(84, 208, 1), laser('laser-3-3a', 420, 220, 1),
+        BR(240, 208, -1), SG(84, 208, 1), laser('laser-3-3a', 420, 220, 1),
       ],
       items: [], props: [],
     },

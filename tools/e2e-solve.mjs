@@ -496,7 +496,7 @@ for (const [zone, kx, ky] of [['1-2', 662, 272], ['1-3', 884, 352]]) { // the wa
 { // 3-1: down on the street the brute has his back turned: walk up behind him and cut him (a BACKSTAB), Kit alive
   const { page, ev } = await open('3-1');
   const r = await ev(() => {
-    const g = __game, p = g.player, b = g.enemies.find((e) => e.kind === 'brute' && e.zone === g.zone.id);
+    const g = __game, p = g.player, b = g.enemies.find((e) => e.kind === 'brute' && e.zone === g.zone.id && e.y === 320); // the street brute
     for (const e of g.enemies) if (e !== b) { e.dead = true; e.x = -999; }
     p.x = 1000; p.y = 320; p.vx = 0; p.vy = 0; __step(2);
     __key('KeyD', true); let f = 0;
