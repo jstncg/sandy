@@ -28,7 +28,7 @@ await page.mouse.move(700, 200);
 const r = await page.evaluate(() => {
   const g = __game, p = g.player, k = (c, d) => window.dispatchEvent(new KeyboardEvent(d ? 'keydown' : 'keyup', { code: c }));
   const q = (a, pc) => { const v = [...a].sort((x, y) => x - y); return +v[Math.floor((v.length - 1) * pc)].toFixed(2); };
-  const setup = () => { __resetZone('restart'); g.enemies.length = 0; g.readyT = 0; g.respawnFreeze = 0; p.x = 150; p.y = 328; p.vx = 0; p.facing = 1; g.camS = null; __tick(60); };
+  const setup = () => { __resetZone('restart'); g.enemies.length = 0; if (g.room.hazards) g.room.hazards.length = 0; g.readyT = 0; g.respawnFreeze = 0; p.x = 150; p.y = 328; p.vx = 0; p.facing = 1; g.camS = null; __tick(60); };
   const run = (slow, frames) => {
     setup(); const ms = [];
     if (slow) k('ShiftLeft', true);
@@ -41,7 +41,7 @@ const r = await page.evaluate(() => {
     return ms.slice(-200);
   };
   const slowMs = run(true, 700);
-  const trail = p.ghosts.length, slowOn = g.slow.on;
+  const trail = p.ghosts.length, slowOn = g.slow.on && !p.caught && g.state === 'play';
   const same = (n) => { const a = []; for (let i = 0; i < n; i++) { __step(0); a.push(g.paintMs); } return q(a, 0.5); };
   const withTrail = same(30); const gh = p.ghosts; p.ghosts = []; const noTrail = same(30); p.ghosts = gh;
   const tapeGhosts = g.rec && g.rec.frames.length ? Math.max(...g.rec.frames.slice(-60).map((f) => (f.p.ghosts || []).length)) : -1;
