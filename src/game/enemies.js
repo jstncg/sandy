@@ -65,7 +65,7 @@ export function resetEnemy(e, force) {
 
 export const isAlive = (e) => !e.dead;
 // Turrets (and anything else mounted) don't hold the gate shut.
-export const countsForClear = (e) => e.kind !== 'turret';
+export const countsForClear = (e) => e.kind !== 'turret' || !!e.mustKill; // a mustKill turret holds the gate too (Justin, Dec 4)
 
 // A turret's def x, y is its mount point. mount: 'ceiling' (hangs below) or 'wall' (sticks out toward `face`).
 // Unset: decided on the first update from the room (solid just above the point = ceiling).

@@ -45,8 +45,8 @@ export function createAudio() {
   let kTarget = 1, kS = 1, kLast = 0, kSent = 1, tapeNode = null, tapeLP = null, world = null, rainSrcs = [];
   // music state
   // Sandevistan: a long reverb that swells in as time slows (world bus and every one-shot), and an optional real
-  // music track (music/track.mp3 next to the page) that replaces the procedural loop and rides the same tape.
-  let sfx = null, slowSend = null, trackSrc = null, trackGain = null, trackState = 'none';
+  // music tracks (music/main.mp3, boss.mp3, ronin.mp3 next to the page) that replace the procedural loop and ride the same tape.
+  let sfx = null, slowSend = null, trackState = 'none';
   let musicOn = true, musicOut = null, musicDry = null, duck = null, padBus = null, arpBus = null, bassBus = null, drumBus = null;
   let snareBus = null, verbSend = null, delayIn = null, delay = null, crunch = null, mStep = 0, nextStep = 0;
   const MUSIC_VOL = 0.4, TRACK_VOL = 0.55; // measured: a mastered track at 1.1 gave output RMS 0.17 vs 0.06 for the synth loop and drowned the sfx
@@ -228,7 +228,7 @@ export function createAudio() {
     if (tapeNode) { tapeNode.connect(droneA.detune); tapeNode.connect(droneB.detune); }
 
     buildMusic();
-    loadTrack('music/track.mp3'); // optional: drop a track at music/track.mp3 and it replaces the synth loop
+    loadTrack(); // music/main.mp3 (then boss.mp3 and ronin.mp3): replace the synth loop when present
 
     const t = ctx.currentTime;
     nextDrop = t + 0.2; nextCrackle = t + 1; nextBeat = t + 0.1; nextStep = t + 0.25; mStep = 0;
@@ -436,7 +436,7 @@ export function createAudio() {
     tapeLP.frequency.setTargetAtTime(kTarget >= 0.999 ? 20000 : 650 * Math.pow(18000 / 650, u * u), t, tc);
     if (delay) delay.delayTime.setTargetAtTime(Math.min(3.9, STEP16 * 3 / q), t, tc * 2);
     if (slowSend) slowSend.gain.setTargetAtTime((1 - u) * 0.85, t, down ? 0.12 : 0.25); // the reverb swells in, then rings out
-    if (trackSrc) trackSrc.playbackRate.setTargetAtTime(q, t, tc);
+    for (const n in tr) if (tr[n].src) tr[n].src.playbackRate.setTargetAtTime(q, t, tc);
     kSent = kTarget;
   }
   function setTimeScale(k) {
@@ -450,22 +450,57 @@ export function createAudio() {
     if (Math.abs(kS - k) < 0.002) kS = k;
     if (ctx && Math.abs(kTarget - kSent) > 0.002) applyTape(false);
   }
-  // A real track: fetched and decoded once, looped through musicOut (so it follows mute, the music toggle, the tape
-  // lowpass, the slow-time pitch drop and the reverb). Missing file: the procedural loop keeps playing.
-  function loadTrack(url) {
-    if (!ctx || trackState !== 'none') return;
-    trackState = 'loading';
-    fetch(url).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+  // Real tracks (Justin, Dec 4): music/main.mp3 is the main theme and loops everywhere; music/boss.mp3 takes over for
+  // a boss fight and music/ronin.mp3 for the Ronin. Each is fetched and decoded once, played through musicOut (so it
+  // follows mute, the music toggle, the tape lowpass, the slow-time pitch drop and the reverb), and scenes crossfade
+  // over about 1.5 s. The main theme keeps its place while a fight track plays; a fight track starts from its top.
+  // Missing files: the procedural loop keeps playing.
+  const TRACKS = { main: 'music/main.mp3', boss: 'music/boss.mp3', ronin: 'music/ronin.mp3' };
+  const tr = {}; // name -> { state: none|loading|ready|missing, buf, src, g }
+  let scene = 'main';
+  const FADE = 0.45; // setTargetAtTime constant: ~95% of the way in 1.35 s
+  function fetchTrack(name) {
+    const t = tr[name] || (tr[name] = { state: 'none' });
+    if (!ctx || t.state !== 'none') return;
+    t.state = 'loading';
+    fetch(TRACKS[name]).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
       .then((b) => new Promise((res, rej) => ctx.decodeAudioData(b, res, rej)))
       .then((buf) => {
-        trackGain = gain(0); trackGain.connect(musicOut);
-        trackSrc = ctx.createBufferSource(); trackSrc.buffer = buf; trackSrc.loop = true;
-        trackSrc.playbackRate.value = Math.pow(kTarget, 0.7);
-        trackSrc.connect(trackGain); trackSrc.start();
-        trackGain.gain.setTargetAtTime(TRACK_VOL, ctx.currentTime, 0.4);
-        trackState = 'playing';
+        t.buf = buf; t.state = 'ready';
+        if (name === 'main') { for (const n of Object.keys(TRACKS)) if (n !== 'main') fetchTrack(n); } // prefetch the fight tracks
+        if (scene === name) playTrack(name);
       })
-      .catch(() => { trackState = 'missing'; });
+      .catch(() => { t.state = 'missing'; if (name === 'main' && trackState !== 'playing') trackState = 'missing'; if (name !== 'main' && scene === name) playTrack('main'); }); // no fight track: the theme carries on
+  }
+  function playTrack(name) {
+    const t = tr[name];
+    if (!ctx || !t || !t.buf || !musicOut) return;
+    const now0 = ctx.currentTime;
+    if (!t.src) {
+      t.g = gain(0); t.g.connect(musicOut);
+      t.src = ctx.createBufferSource(); t.src.buffer = t.buf; t.src.loop = true;
+      t.src.playbackRate.value = Math.pow(kTarget, 0.7);
+      t.src.connect(t.g); t.src.start();
+    }
+    t.g.gain.cancelScheduledValues(now0); t.g.gain.setTargetAtTime(TRACK_VOL, now0, FADE);
+    trackState = 'playing';
+  }
+  function fadeTrack(name) {
+    const t = tr[name];
+    if (!ctx || !t || !t.src || (name === 'main' && tr[scene] && tr[scene].state === 'missing')) return;
+    const now0 = ctx.currentTime;
+    t.g.gain.cancelScheduledValues(now0); t.g.gain.setTargetAtTime(0, now0, FADE);
+    if (name !== 'main') { const src = t.src, g = t.g; src.stop(now0 + 5 * FADE); src.onended = () => g.disconnect(); t.src = null; t.g = null; }
+  }
+  function loadTrack() { fetchTrack('main'); }
+  function setScene(name) {
+    if (!TRACKS[name]) name = 'main';
+    if (name === scene) return;
+    const old = scene; scene = name;
+    if (!ctx) return;
+    fadeTrack(old);
+    const st = tr[name] && tr[name].state;
+    if (st === 'ready') playTrack(name); else if (st === 'missing') playTrack('main'); else fetchTrack(name);
   }
   function setMusic(on) {
     on = !!on;
@@ -537,7 +572,8 @@ export function createAudio() {
     start, setRoom, setChase, setVolume, setMix, setMuted, setTimeScale,
     // Music on/off (on by default: it starts with start()). Turning it back on restarts the loop from bar 1.
     music(on = true) { setMusic(on); return musicOn; },
-    track(url) { loadTrack(url); },
+    // Which track plays: 'main', 'boss' or 'ronin' (crossfades; cheap to call every frame)
+    musicScene(name) { setScene(name); },
     toggleMute() { setMuted(!muted); return muted; },
     get volume() { return volume; },
     get muted() { return muted; },
@@ -739,6 +775,7 @@ export function createAudio() {
       const t = now();
       burst({ t, dur: 0.12, f0: 6000, f1: 1800, Q: 2, vol: 0.18, attack: 0.005 });
       tone({ t, f0: 90, f1: 55, dur: 0.18, type: 'sine', vol: 0.35 });
+      tone({ t, f0: 520, f1: 1900, dur: 0.48, type: 'sawtooth', vol: 0.09 }); // Dec 4: a rising whine across the whole 0.5 s tell, learnable by ear
     },
     // A missile leaving the tube: a hard pop, then a rising hiss of burning fuel.
     missile() {
@@ -788,7 +825,7 @@ export function createAudio() {
     debug() {
       return {
         ctx: ctx ? ctx.state : 'none', room: room.id, chase, chaseLive, muted, volume, hum: currentHum(), muffle: room.muffle,
-        music: musicOn, track: trackState, slowWet: slowSend ? slowSend.gain.value : 0, musicStep: mStep, timeScale: kTarget, tape: kS, lowpass: tapeLP ? tapeLP.frequency.value : 0,
+        music: musicOn, track: trackState, scene, tracks: Object.fromEntries(Object.entries(tr).map(([k, v]) => [k, v.state + (v.src ? '+playing' : '')])), slowWet: slowSend ? slowSend.gain.value : 0, musicStep: mStep, timeScale: kTarget, tape: kS, lowpass: tapeLP ? tapeLP.frequency.value : 0,
       };
     },
     meter() {

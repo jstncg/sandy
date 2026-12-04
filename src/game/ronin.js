@@ -14,18 +14,21 @@ import { moveX, moveY, onGround } from './world.js';
 import { RONIN_PAL, RONIN_ANIMS, RONIN_EM, RONIN_EYE } from './ronin-sprites.js';
 
 export const RONIN = {
-  HITS: 5, W: 8, H: 28, G: 900, MAX_FALL: 420, RUN: 178, ACC: 1500, JUMP: 300, WJ_VX: 210, WJ_VY: 290, INTRO: 1.1,
+  // Dec 4 (Justin: 'a tiny bit slower than the character' in every way): each movement number sits under Kit's
+  // (Kit: RUN 160, ACCEL 2000, JUMP 290, WALL_JUMP_VY 280, WALL_JUMP_AWAY_VX 185, ROLL_SPEED 250).
+  HITS: 5, W: 8, H: 28, G: 900, MAX_FALL: 420, RUN: 148, ACC: 1300, JUMP: 280, WJ_VX: 175, WJ_VY: 270, INTRO: 1.1,
   SPACE: [44, 70, 56, 84], // the gaps he likes to keep while he circles
-  LUNGE_TELL: 0.14, LUNGE: 440, LUNGE_T: 0.16, LUNGE_END: 0.14, BLADE_R: 13, CLASH: 0.2, CLASH_PUSH: 180,
-  ROLL: 270, ROLL_T: 0.3, BLOCK: 0.18,
-  SANDE_FIRST: 3.2, SANDE_TELL: 0.25, SANDE_K: 0.1, SANDE_RUN: 250, SANDE_WIND: 0.13, SANDE_STRIKE: 0.14,
-  SANDE_LUNGE: 400, OPEN: 0.5, OPEN_MISS: 0.75, // a parry leaves him close (0.5 s); a dodge leaves Kit further away (0.75 s to turn and run back) SANDE_MAX: 1.2, HURT: 0.4,
-  MATCH_EARLY: 0, MATCH_WINDOWS: [0.45, 0.38, 0.33, 0.3, 0.3], // Kit's Sandevistan must go on within this of the tell starting: easy first, tighter after, never below human reaction time + input lag (Justin, Dec 3)
+  LUNGE_TELL: 0.2, LUNGE: 330, LUNGE_T: 0.16, LUNGE_END: 0.14, BLADE_R: 13, CLASH: 0.2, CLASH_PUSH: 180,
+  ROLL: 235, ROLL_T: 0.3, BLOCK: 0.18,
+  SANDE_FIRST: 3.2, SANDE_TELL: 0.5, SANDE_K: 0.1, SANDE_RUN: 155, SANDE_WIND: 0.13, SANDE_STRIKE: 0.14,
+  SANDE_LUNGE: 300, OPEN: 0.5, OPEN_MISS: 0.75, // a parry leaves him close (0.5 s); a dodge leaves Kit further away (0.75 s to turn and run back)
+  SANDE_MAX: 1.2, HURT: 0.4,
+  MATCH_EARLY: 0, MATCH_WINDOWS: [0.8, 0.7, 0.62, 0.56, 0.5], // Kit's Sandevistan must go on within this of the tell starting. Dec 4 (Justin: 'more forgiving, i cant even react'): was 0.45 to 0.30; now never under 0.5 s, the whole 0.5 s tell plus a beat
   SANDE_GAPS: [5.2, 4.1, 6.3, 4.6, 5.7, 4.0, 6.5, 4.9], // seconds between his Sandevistans: a fixed pattern, not a beat to count
   BLINK_T: 0.12, // missed the window: Kit never sees him move; he is simply through Kit
-  SLIDE: 330, SLIDE_T: 0.26, PARRY_EVERY: 3, PARRY_STAGGER: 0.15, COUNTER_TELL: 0.2,
+  SLIDE: 240, SLIDE_T: 0.26, PARRY_EVERY: 3, PARRY_STAGGER: 0.15, COUNTER_TELL: 0.2,
   REFILL: 5.5, // Kit's meter refill time in this fight (7 elsewhere): a duel costs about a third of the bar; other uses leave him short
-  AIR_DASH: 430, AIR_DASH_T: 0.12, AIR_DASHES: 2, // air dashes: up to 2 in a row, chained into a cut
+  AIR_DASH: 245, AIR_DASH_T: 0.14, AIR_DASHES: 2, // air dashes: up to 2 in a row, chained into a cut
   PART_PUSH: 260, LINE_T: 2.8, LEAVE: 900,
   LINE: 'WE CAN CONTINUE THIS ANOTHER TIME..', // Justin's line
 };
@@ -370,7 +373,7 @@ export function slashRonin(r, hitFn, p, events, slowOn) {
 // ---------------------------------------------------------------------------------------------------------------
 // Art: Justin's Ronin frames (tools/ronin-from-png.py), flipped by facing; afterimages in aqua; the tell ring; sparks.
 
-const ANIM = { intro: 'idle', hunt: 'dash', vault: 'jump', airDash: 'dash', blink: 'slash', slide: 'roll', counter: 'slash', lungeTell: 'slash', lunge: 'slash', lungeEnd: 'slash', clash: 'slash', block: 'slash', roll: 'roll', kick: 'jump', sandeTell: 'idle', sandeRun: 'dash', sandeWind: 'slash', sandeStrike: 'slash', open: 'slash', hurt: 'roll', parting: 'idle', leave: 'dash' };
+const ANIM = { intro: 'idle', hunt: 'dash', vault: 'jump', airDash: 'dash', blink: 'slash', slide: 'roll', counter: 'slash', lungeTell: 'slash', lunge: 'slash', lungeEnd: 'slash', clash: 'slash', block: 'slash', roll: 'roll', kick: 'jump', sandeTell: 'slash', sandeRun: 'dash', sandeWind: 'slash', sandeStrike: 'slash', open: 'slash', hurt: 'roll', parting: 'idle', leave: 'dash' };
 function frameOf(r) {
   let a = ANIM[r.state] || 'idle';
   if ((r.state === 'hunt' || r.state === 'sandeRun') && !r.grounded) a = 'jump';
@@ -379,6 +382,7 @@ function frameOf(r) {
   let i;
   if (a === 'jump') i = r.grounded ? n - 1 : clamp(2 + Math.floor(((r.vy || 0) + 300) / 120), 1, n - 2);
   else if (r.state === 'lungeTell' || r.state === 'sandeWind') i = Math.min(1, Math.floor(t / 0.08));
+  else if (r.state === 'sandeTell') i = 1; // the draw stance: low, hand on the hilt, held through the whole tell
   else if (r.state === 'lunge' || r.state === 'sandeStrike') i = 2 + Math.min(2, Math.floor(t / 0.05));
   else if (['lungeEnd', 'clash', 'block', 'open'].includes(r.state)) i = 5 + Math.min(2, Math.floor(t / 0.1));
   else if (r.state === 'roll' || r.state === 'hurt') i = Math.min(n - 1, Math.floor(t / (K.ROLL_T / n)));
@@ -412,9 +416,11 @@ export function drawRonin(r, D, cam, t) {
   const tell = r.state === 'sandeTell', ex = sx + f * RONIN_EYE[0], ey = sy + RONIN_EYE[1];
   if (tell || roninSandeOn(r)) {
     for (const [ox, oy] of [[0, 0], [f, 0], [0, -1], [0, 1], [-f, 0]]) { D.px(ex + ox, ey + oy, [170, 255, 255]); D.aux(ex + ox, ey + oy, 0, 255); }
-    if (tell) { // the ring snapping in to him: the whole tell is 0.14 s
-      const rr = 26 * (1 - r.t / K.SANDE_TELL) + 3, n = Math.ceil(rr * 6);
-      for (let i = 0; i < n; i += 2) { const a = i / n * 6.283, x = Math.round(sx + Math.cos(a) * rr), y = Math.round(sy - 18 + Math.sin(a) * rr); D.px(x, y, [90, 240, 255], 220); D.aux(x, y, 0, 230); }
+    if (tell) { // Dec 4: two big rings closing on him over the whole tell (0.5 s), so it reads mid-fight
+      for (const [r0, lag] of [[64, 0], [40, 0.12]]) {
+        const k = clamp((r.t - lag) / (K.SANDE_TELL - lag), 0, 1), rr = r0 * (1 - k) + 4, n = Math.ceil(rr * 6);
+        for (let i = 0; i < n; i += 2) { const a = i / n * 6.283, x = Math.round(sx + Math.cos(a) * rr), y = Math.round(sy - 14 + Math.sin(a) * rr); D.px(x, y, [90, 240, 255], 230); D.aux(x, y, 0, 240); }
+      }
     }
   }
   // the glint on the blade during the wind-up (normal cut tell)

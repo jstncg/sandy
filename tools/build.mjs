@@ -57,10 +57,12 @@ const html = `<title>Small Change</title>
 fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
 fs.writeFileSync(path.join(root, 'dist/index.html'), html);
 console.log('dist/index.html', (html.length / 1024).toFixed(1) + ' KB,', order.length, 'modules');
-// optional real music: music/track.mp3 ships next to the page (fetched at runtime; the synth loop plays if missing)
-const trackSrc = path.join(root, 'music/track.mp3');
-if (fs.existsSync(trackSrc)) {
+// real music (Dec 4): music/main.mp3, boss.mp3 and ronin.mp3 ship next to the page (fetched at runtime; the synth loop
+// plays if one is missing)
+for (const name of ['main', 'boss', 'ronin']) {
+  const src = path.join(root, `music/${name}.mp3`);
+  if (!fs.existsSync(src)) continue;
   fs.mkdirSync(path.join(root, 'dist/music'), { recursive: true });
-  fs.copyFileSync(trackSrc, path.join(root, 'dist/music/track.mp3'));
-  console.log('dist/music/track.mp3', (fs.statSync(trackSrc).size / 1048576).toFixed(1) + ' MB');
+  fs.copyFileSync(src, path.join(root, `dist/music/${name}.mp3`));
+  console.log(`dist/music/${name}.mp3`, (fs.statSync(src).size / 1048576).toFixed(1) + ' MB');
 }

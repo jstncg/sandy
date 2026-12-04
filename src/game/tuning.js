@@ -1,7 +1,8 @@
 // Every game-feel number in one place (the critics tune these, not the code).
 export const T = {
   HIT_W: 6, HIT_H: 14, SLIDE_H: 6, // SLIDE_H = the low (rolling) hitbox height
-  RUN: 128, WALK: 46, SNEAK: 46, ACCEL: 1400, DECEL: 1700, TURN: 2400, AIR_MULT: 0.95,
+  RUN: 160, WALK: 46, SNEAK: 46, ACCEL: 3000, DECEL: 4200, TURN: 4500, // Dec 4: Kit outruns everyone and stops on a dime: full run in 0.05 s, stop in 0.04 s (was RUN 128, ACCEL 1400, DECEL 1700, TURN 2400)
+  AIR_MULT: 0.95,
   // jump (forgiving): higher jump, long coyote and buffer, strong apex hang while Jump is held
   GRAVITY: 860, MAX_FALL: 280, FAST_FALL: 430, FAST_FALL_G: 1.7,
   JUMP: 290, JUMP_CUT: 0.45, COYOTE: 0.16, BUFFER: 0.16, CORNER: 5, APEX_V: 60, APEX_G: 0.5,
@@ -18,8 +19,9 @@ export const T = {
   SLASH_BOOST: 290, LUNGE_TIME: 0.12, LUNGE_FREEZE: 0.025, LUNGE_KEEP: 0.65, LUNGE_KEEP_UP: 0.5, LUNGE_INVULN: 0.12,
   SLASH_LAUNCH_DY: 0.45, // ground slash aimed above this (dy < -0.45) launches; else a ground lunge
   SLASH_GROUND_LUNGE: 170, SLASH_PUSH: 90, SLASH_AIR_FLOAT: 0.6,
+  SLASH_NUDGE: 70, SLASH_NUDGE_T: 0.14, SLASH_NUDGE_DRAG: 420, // Dec 4: every air slash nudges Kit a little along the aim (about 3 px of lift at most), never a jump
   // dodge roll (S / Down on the ground): invulnerable the whole roll, low hitbox
-  ROLL_TIME: 0.35, ROLL_SPEED: 215, ROLL_END_SPEED: 110, ROLL_COOLDOWN: 0.12,
+  ROLL_TIME: 0.35, ROLL_SPEED: 250, ROLL_END_SPEED: 140, ROLL_COOLDOWN: 0.12,
   // Sandevistan afterimages (time slow and lunges)
   GHOST_EVERY: 0.035, GHOST_LIFE: 0.5, GHOST_MAX: 16,
   STEAL_TIME: 0.3, STEAL_REACH: 20,

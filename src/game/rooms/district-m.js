@@ -1350,4 +1350,4 @@ export function dress(room, id) {
 }
 
 import { dressRoom } from './dress.js';
-function dressFallback(room, id) { return dressRoom(room, 'market', { seed: id.charCodeAt(1) * 13 + id.charCodeAt(0) }); }
+function dressFallback(room, id) { return dressRoom(room, ['m4', 'm5', 'm6'].includes(id) ? 'gom' : 'market', { seed: id.charCodeAt(1) * 13 + id.charCodeAt(0) }); }

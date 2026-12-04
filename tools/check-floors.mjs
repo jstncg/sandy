@@ -77,7 +77,7 @@ function err(_, m) { console.log('  ERROR ' + m); errors++; }
 function checkZone(z, room, E, W, nextZone) {
   const { tw, th } = room;
   const hazard = new Set();
-  for (const h of room.hazards || []) hazard.add(Math.floor((h.x + 1) / TILE) + ',' + Math.floor((h.y + 1) / TILE));
+  for (const h of room.hazards || []) if (!h.arc) hazard.add(Math.floor((h.x + 1) / TILE) + ',' + Math.floor((h.y + 1) / TILE)); // live arcs (z): a roll passes, so they're open ground here
   const base = (tx, ty) => (tx < 0 || tx >= tw ? SOLID : ty < 0 ? EMPTY : ty >= th ? SOLID : room.tiles[ty * tw + tx]);
   const g = z.gate;
   const inGate = (tx, ty) => g && tx >= g.tx && tx < g.tx + g.tw && ty >= g.ty && ty < g.ty + g.th;

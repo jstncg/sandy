@@ -48,6 +48,7 @@ const game = {
   settings: loadSettings(),
 };
 window.__game = game;
+window.__audio = () => audio; // test hook: the music scene and track states (e2e-music)
 if (params.has('test')) { window.__menuItems = () => menuItems(); window.__startReplay = (segs) => startReplay(segs); window.__resetZone = (m) => resetZone(m); window.__goOn = (n) => goOnFrom(n); } // test hooks
 function loadSettings() {
   const s = { shake: true, hitpause: true, master: 0.8, music: 1, sfx: 1 };
@@ -696,14 +697,7 @@ function drawKitTag(cam) {
   const x = Math.round(p.x - cam.x), y = Math.round(p.y - 34 - cam.y) + Math.round(Math.sin(game.time * 8)), c = [255, 214, 90];
   for (let r = 0; r < 3; r++) for (let i = -(2 - r); i <= 2 - r; i++) hud.px(x + i, y + r, c, 235);
 }
-function drawSpawnPulse(cam) {
-  if (!(game.spawnPulse > 0) || game.state !== 'play') return;
-  const k = Math.max(0, (game.spawnPulse - 0.7) / 0.7), p = game.player, cx = Math.round(p.x - cam.x), cy = Math.round(p.y - 8 - cam.y);
-  const r = Math.round(10 + 26 * k * k), a = Math.round(255 * Math.min(1, (1 - k) * 3) * Math.min(1, game.spawnPulse / 0.3)), c = [255, 214, 90]; // close in, hold, fade
-  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) for (let i = 0; i < 5; i++) {
-    hud.px(cx + sx * r - sx * i, cy + sy * r, c, a); hud.px(cx + sx * r, cy + sy * r - sy * i, c, a);
-  }
-}
+// Justin, Dec 4: no frame around Kit on respawn ('thats ugly') and no other marker in its place (drawSpawnPulse removed).
 // The last enemy of a zone gets a bobbing red marker, clamped inside the screen below the HUD so a man standing under
 // the score or off screen is still findable (floor 4 fun check: "the zone didn't end and nothing told me why").
 function drawLastEnemy(cam) {
@@ -1006,7 +1000,6 @@ function allLights() {
   }
   if (!dark) out.push(...guideLights(MAX_LIGHTS - 1 - out.length));
   // a faint warm rim light that follows Kit so the player never loses them in shadow (not counted by guards' eyes)
-  if (game.spawnPulse > 0 && game.player) out.push({ x: game.player.x, y: game.player.y - 20, radius: 70, r: 1.0, g: 0.85, b: 0.5, haze: 0.5, shadow: false }); // a spotlight on Kit as a zone starts
   if (game.player && game.state !== 'title') out.push({ x: game.player.x, y: game.player.y - 12, radius: 30, r: 0.7, g: 0.66, b: 0.6, haze: 0.25, shadow: false, flash: true });
   if (game.room.hooks && game.room.hooks.lights) out.push(...game.room.hooks.lights(api));
   return out;
@@ -1175,7 +1168,7 @@ function update(dt) {
   else if (game.staggerT > 0) { game.staggerT -= dt; updatePlayer(p, NOINPUT, room, pdt, events, game.cam); } // parried
   else updatePlayer(p, game.readyKeys && game.readyKeys.size ? GATED : input, room, pdt, events, game.cam);
   // one hit point: a zap or a fall is death, straight back to the start of the scene
-  if (!p.caught && room.hazards && room.hazards.some((z) => p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - p.h < z.y + z.h))
+  if (!p.caught && room.hazards && room.hazards.some((z) => !(z.arc && p.roll > 0) && p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - p.h < z.y + z.h))
     zapKill(p, events);
   else if (!p.caught && p.y > room.h + 12) events.push({ type: 'die', why: '' });
   // cracked grates and shutters break under a slash or a roll
@@ -1241,6 +1234,7 @@ function update(dt) {
   if (game.props) updateProps(game.props, { room, player: p, enemies: game.enemies, bullets: game.bullets, wtime: game.wtime }, wdt, events);
   if (game.boss && game.floor) updateBoss(game.boss, { room, player: p, bullets: game.bullets, enemies: game.enemies, wtime: game.wtime, meter: game.slow.meter, items: game.items }, wdt, events);
   if (game.ronin && game.floor) updateRonin(game.ronin, { room, player: p, slow: game.slow, time: game.time }, roninRealTime(game.ronin) ? dt : wdt, events); // his own time runs at real speed
+  if (audio.musicScene) audio.musicScene(game.state === 'play' && game.boss && !game.boss.dead ? 'boss' : game.state === 'play' && game.ronin && !game.ronin.gone ? 'ronin' : 'main'); // Justin, Dec 4: Death Racer for the boss, Into the Void for the Ronin
   if (audio.setChase) audio.setChase(game.enemies.some((e) => !e.dead && (e.state === 'fight' || e.state === 'chase')));
 
   // pickups (coins only now; every move is there from the start)
@@ -1302,7 +1296,7 @@ function update(dt) {
     if (ev.type === 'roninSlowEnd') { if (audio.slowOut) audio.slowOut(); }
     if (ev.type === 'roninJump' || ev.type === 'roninKick') { if (audio.jump) audio.jump(); }
     if (ev.type === 'roninClash') { sparks(ev.x, ev.y, 12, [255, 240, 170]); game.rings.push({ x: ev.x, y: ev.y, t: 0.2 }); if (audio.deflect) audio.deflect(); if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.05); }
-    if (ev.type === 'roninSlowTell') { if (audio.roninTell) audio.roninTell(); }
+    if (ev.type === 'roninSlowTell') { game.flash = Math.max(game.flash, 0.28); game.flashCol = [0.3, 0.95, 1]; if (audio.roninTell) audio.roninTell(); } // Dec 4: the whole screen blinks aqua at the tell
     if (ev.type === 'roninSlow') {
       game.flash = Math.max(game.flash, 0.18); game.flashCol = [0.3, 0.95, 1]; if (audio.slowIn) audio.slowIn();
     }
@@ -1765,7 +1759,7 @@ function render() {
   if (game.room.hooks && game.room.hooks.drawDyn) game.room.hooks.drawDyn(api, dyn, cam);
   if (game.state !== 'replay') drawHud();
   if (game.state !== 'title' && game.room.hooks && game.room.hooks.drawHud) game.room.hooks.drawHud(api, hud);
-  if (game.state !== 'title' && game.state !== 'replay' && game.floor) { drawZoneHud(); drawRestartPrompt(); drawSpawnPulse(cam); drawKitTag(cam); drawLastEnemy(cam); } // no score, combo or numbers anywhere (Justin, Dec 3)
+  if (game.state !== 'title' && game.state !== 'replay' && game.floor) { drawZoneHud(); drawRestartPrompt(); drawKitTag(cam); drawLastEnemy(cam); } // no score, combo or numbers anywhere (Justin, Dec 3)
   if (game.state === 'results' && game.results) drawResults();
   if (game.state === 'replay' && game.replay) drawReplay();
   else if (game.revealT > 0) drawStageReveal();
