@@ -1248,7 +1248,9 @@ function update(dt) {
   // one hit point: a zap or a fall is death, straight back to the start of the scene
   if (!p.caught && room.hazards && room.hazards.some((z) => !(z.arc && !z.fence && p.roll > 0) && !z.off && p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - p.h < z.y + z.h))
     zapKill(p, events);
-  else if (!p.caught && p.y > room.h + 12) events.push({ type: 'die', why: '' });
+  // the room's bottom edge is solid to the engine (world.js), so a hole open to the last row used to be a floor Kit
+  // stood on (Justin, Dec 4: "falling in is supposed to kill you"). Feet at the bottom edge = he fell out: death.
+  else if (!p.caught && p.y >= room.h - 1) events.push({ type: 'die', why: '' });
   // cracked grates and shutters break under a slash or a roll
   if (room.doors) {
     const hitting = slashActive(p) || p.roll > 0 || p.invuln > 0;
