@@ -645,6 +645,16 @@ function drawKitGlitch(R, cam, sd) {
   for (let i = 0; i < 18 * k; i++) { const h = (sd + i * 40503) >>> 0, x = cx - 14 + h % 28, y = top + (h >>> 7) % (bot - top), s = 1 + (h >>> 3) % 3; hud.rect(x, y, s, s, (h & 4) ? [240, 245, 240] : [10, 12, 14], Math.round(220 * k)); }
   const by = top + ((sd >>> 4) % (bot - top)); hud.rect(cx - 22, by, 44, 2, [255, 255, 255], Math.round(160 * k));
 }
+// Dec 4: the death rewind looks like a tape winding back, not like the green CRT replay: a cold blue-white wash,
+// tracking bars rolling UP the screen, chroma tear, and a big rewind mark (two left triangles) in the corner.
+function drawRewind(k) {
+  hud.rect(0, 0, W, H, [20, 30, 60], Math.round(70 * k));
+  const roll = Math.floor((1 - k) * 900) % (H + 30);
+  for (let b = 0; b < 3; b++) { const y = H - ((roll + b * 97) % (H + 30)); for (let j = 0; j < 4; j++) hud.rect(0, y + j, W, 1, [235, 240, 255], Math.round((90 - j * 20) * k)); hud.rect(0, y + 4, W, 1, [255, 60, 120], Math.round(60 * k)); }
+  for (let i = 0; i < 40 * k; i++) { const h = (Math.floor(game.time * 60) * 2654435761 + i * 40503) >>> 0; hud.rect(h % W, (h >>> 9) % H, 2 + (h >>> 3) % 10, 1, [230, 235, 255], Math.round(120 * k)); }
+  const a = Math.round(230 * Math.min(1, k * 1.5)), x0 = 14, y0 = 14;
+  for (const ox of [0, 13]) for (let j = 0; j < 15; j++) { const w = Math.round(12 * (1 - Math.abs(j - 7) / 7.5)); hud.rect(x0 + ox + 12 - w, y0 + j, w, 1, [240, 245, 255], a); }
+}
 // The set switching off: the picture squeezes to a bright line, the line to a dot, the dot fades
 function drawTvOff(k) {
   if (k < 0.45) {
@@ -855,7 +865,7 @@ function killKit(ev) {
   // the scene's tape runs backward to its first frame (Justin, Dec 3: a death starts the scene over, and you see it go)
   game.state = 'dead'; game.deadT = 0; game.rewindFrom = { x: p.x, y: p.y };
   p.caught = true; game.slow.on = false; game.deaths = (game.deaths || 0) + 1; game.floor.deaths++;
-  game.flash = 0.35; game.flashCol = [0.25, 1, 0.45];
+  game.flash = 0.35; game.flashCol = [1, 0.25, 0.3]; // death: a red flash (green is the Sandevistan and the replay)
   if (game.settings.shake) game.shake = 3;
   if (audio.death) audio.death(); else audio.caught();
 }
@@ -865,7 +875,7 @@ function beginRewind() {
   game.rewindDur = clamp(0.3 + frames.length / 60 * 0.03, REWIND, REWIND_MAX);
   game.state = 'rewind'; game.rewindT = game.rewindDur; game.rewindFrom = { x: p.x, y: p.y };
   game.tape = frames.length > 2 ? { frames, still: game.rec.still, stash: { player: game.player, enemies: game.enemies, bullets: game.bullets, boss: game.boss } } : null;
-  game.kitDeath = null; game.msgT = 0;
+  game.kitDeath = null; game.msgT = 0; game.whiffs = [];
   if (audio.rewind) audio.rewind(game.rewindDur);
 }
 // Kit's body after a death: pieces fly, fall and land; blood keeps coming from the cuts for a while.
@@ -1023,7 +1033,7 @@ function allLights() {
   const cx = game.cam.x, cy = game.cam.y;
   const near = (l, m = 0) => { const r = (l.radius || 60) + m; return l.x > cx - r && l.x < cx + W + r && l.y > cy - r && l.y < cy + H + r; };
   // a faint warm rim light that follows Kit so the player never loses them in shadow (not counted by guards' eyes)
-  if (game.player && game.state !== 'title') out.push({ x: game.player.x, y: game.player.y - 12, radius: 30, r: 0.7, g: 0.66, b: 0.6, haze: 0.25, shadow: false, flash: true });
+  if (game.player && game.state !== 'title') out.push({ x: game.player.x, y: game.player.y - 12, radius: 40, r: 1.0, g: 0.92, b: 0.72, haze: 0.3, shadow: false, flash: true }); // Dec 4: brighter, so Kit is the most lit figure near him
   const own = game.room.lights.filter((l) => near(l));
   if (own.length > 14) { const mx = cx + W / 2, my = cy + H / 2; own.sort((a, b) => Math.hypot(a.x - mx, a.y - my) - Math.hypot(b.x - mx, b.y - my)); own.length = 14; }
   for (const l of own) {
@@ -1330,7 +1340,7 @@ function update(dt) {
     if (ev.type === 'jump' || ev.type === 'walljump') audio.jump();
     if (ev.type === 'land') { audio.land(); if (inPuddle(ev.x)) { splash(ev.x, ev.y, 10); audio.splash(); } }
     if (ev.type === 'roll' || ev.type === 'dash') { if (audio.dash) audio.dash(ev.type); else audio.slide(); }
-    if (ev.type === 'slash') { audio.slash ? audio.slash() : audio.slide(); game.used.slash = (game.used.slash || 0) + 1; }
+    if (ev.type === 'slash') { audio.slash ? audio.slash() : audio.slide(); game.used.slash = (game.used.slash || 0) + 1; (game.whiffs || (game.whiffs = [])).push({ a: Math.atan2(ev.dy || 0, ev.dx || 1), t: SWING_T }); } // Dec 4 cold play: a miss showed nothing
     if (ev.type === 'alert') { if (!ev.quiet) audio.alert(); if (ev.e && !ev.aggro) alertNearby(game.enemies, ev.e, room, events); }
     if (ev.type === 'enemyZapped') { sparks(ev.x, ev.y, 16, [150, 230, 255]); game.rings.push({ x: ev.x, y: ev.y, t: 0.22 }); if (audio.zap) audio.zap(); game.popups.push({ x: ev.x, y: ev.y - 16, s: 'ZAPPED', t: 0.7, c: [150, 230, 255] }); }
     if (ev.type === 'shoot') { if (audio.gunshot) audio.gunshot(ev); game.shake = Math.max(game.shake, 1.5); for (const e of game.enemies) hearNoise(e, ev.x, ev.y, 160); }
@@ -1532,6 +1542,7 @@ function updateParticles(rdt) {
   if (game.spawnPulse > 0) game.spawnPulse -= rdt;
   if (game.hitRay && (game.hitRay.t -= rdt) <= 0) game.hitRay = null;
   for (const r of game.rings) r.t -= rdt; game.rings = game.rings.filter((r) => r.t > 0);
+  if (game.whiffs) { for (const w of game.whiffs) w.t -= dt; game.whiffs = game.whiffs.filter((w) => w.t > 0); }
   // rain splashes on surfaces open to the sky (room.splashLines: [x0, x1, y]) and drips off edges (room.drips: [x0, x1, y, yEnd])
   const lines = (room.splashLines || []).filter((l) => l[1] > cam.x && l[0] < cam.x + W && l[2] > cam.y && l[2] < cam.y + H);
   for (let i = 0; i < 6 && lines.length; i++) {
@@ -1791,6 +1802,25 @@ function drawGuide(cam) {
   for (const [x, y] of pts) for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) hud.px(x + ox, y + oy, [10, 8, 14]);
   for (const [x, y] of pts) hud.px(x, y, col);
 }
+// The blade's path on every swing (Dec 4 cold play: "a missed slash gives no feedback"): a pale crescent at slash
+// reach around Kit along the aim, bright at the leading edge, gone in SWING_T. A hit adds its own blood and ring.
+const SWING_T = 0.13;
+function drawSwings(cam) {
+  const p = game.player; if (!game.whiffs || !game.whiffs.length || !p) return;
+  const cx = p.x - cam.x, cy = p.y - 7 - cam.y;
+  for (const w of game.whiffs) {
+    const k = w.t / SWING_T, sweep = 1 - k; // the edge runs from the back of the arc to the front
+    for (let i = 0; i <= 28; i++) {
+      const u = i / 28; if (u > sweep + 0.25) continue;
+      const ang = w.a - 1.15 + 2.3 * u, lead = Math.max(0, 1 - Math.abs(u - sweep) * 3);
+      for (const [rr, al] of [[T.SLASH_RANGE - 2, 0.95], [T.SLASH_RANGE - 5, 0.55]]) {
+        const x = Math.round(cx + Math.cos(ang) * rr), y = Math.round(cy + Math.sin(ang) * rr * 0.8);
+        dyn.px(x, y, lead > 0.5 ? [255, 255, 255] : [200, 215, 240], Math.round(255 * al * Math.max(0.3, k) * (0.45 + 0.55 * lead)));
+        if (lead > 0.3) dyn.aux(x, y, 0, Math.round(200 * lead * k));
+      }
+    }
+  }
+}
 // Kit is drawn last over particles and gore, and wherever he overlaps an enemy, blood or a prop he gets a 1 px ink
 // outline, so in a pile-up the one-hit hero never vanishes (fun check 4-7/4-8: "my yellow player was hidden").
 const kitMask = new Set();
@@ -1841,7 +1871,7 @@ function drawKit(cam) {
     const x = k % 4096, y = (k - x) / 4096;
     for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const nx = x + ox, ny = y + oy;
-      if (!kitMask.has(ny * 4096 + nx) && (slowInk || dyn.getA(nx, ny) > 0)) { dyn.set(nx, ny, ink, 255); for (let ch = 0; ch < 4; ch++) dyn.aux(nx, ny, ch, 0); }
+      if (!kitMask.has(ny * 4096 + nx)) { dyn.set(nx, ny, ink, 255); for (let ch = 0; ch < 4; ch++) dyn.aux(nx, ny, ch, 0); } // Dec 4 cold play ("hard to tell which one is Kit"): always a full ink outline
     }
     for (let ch = 0; ch < 4; ch++) dyn.aux(x, y, ch, 0); // an enemy's glow or keep-hue under Kit must not tint him
   }
@@ -1866,7 +1896,7 @@ function render() {
   if (game.state !== 'title') { drawGuides(cam); drawLanterns(cam); }
   drawBlood(blood, dyn, cam);
   for (const q of game.particles) { dyn.px(q.x - cam.x, q.y - cam.y, q.c, 200); if (q.glow) dyn.aux(Math.round(q.x - cam.x), Math.round(q.y - cam.y), 0, 200); }
-  if (game.state !== 'title') drawKit(cam);
+  if (game.state !== 'title') { drawSwings(cam); drawKit(cam); }
   drawBullets(dyn, game.bullets, cam);
   for (const r of game.rings) { // impact ring: expands fast, thins, white-blue
     const k = 1 - r.t / 0.22, rad = 4 + k * 22, n = Math.ceil(rad * 6.3);
@@ -1878,6 +1908,7 @@ function render() {
   if (game.state !== 'title' && game.state !== 'replay' && game.floor) { drawZoneHud(); drawRestartPrompt(); drawKitTag(cam); drawLastEnemy(cam); } // no score, combo or numbers anywhere (Justin, Dec 3)
   if (game.state === 'results' && game.results) drawResults();
   if (game.state === 'replay' && game.replay) drawReplay();
+  if (rewindK > 0) drawRewind(rewindK);
   else if (game.revealT > 0) drawStageReveal();
   if (game.paused) {
     if (game.state === 'title' || game.state === 'end') drawControls('CONTROLS');
@@ -1891,7 +1922,7 @@ function render() {
   renderer.render({
     cam, time: game.time, lights: game.lights.length ? game.lights : allLights(), dyn, hud,
     fade: game.state === 'title' ? 1 : game.fade, flash: game.flash, flashCol: game.flashCol || [0.55, 0.6, 0.6],
-    slow: Math.max(game.slow.vis, rewindK), rainTime: game.wtime, hitFlash: game.hitFlash,
+    slow: game.slow.vis, // Dec 4: the rewind no longer borrows the green grade (it read as the CRT replay) rainTime: game.wtime, hitFlash: game.hitFlash,
     slowAt: game.player ? { x: game.player.x - cam.x, y: game.player.y - 10 - cam.y } : null,
     hitRay: game.hitRay ? { x: game.hitRay.x - cam.x, y: game.hitRay.y - cam.y, dx: game.hitRay.dx, dy: game.hitRay.dy, t: game.hitRay.t / 0.15 } : null, shake: shakeOff,
   });
