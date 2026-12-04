@@ -38,9 +38,7 @@ export const FLOOR = {
         E('shotgunner', 152, 144, 1), T(72, 144, 1, [48, 120]),
       ],
       items: [],
-      props: [door(98, 54, 4, -1),
-        { kind: 'beam', x0: 500, y0: 252, x1: 500, y1: 348, on: 0.95, off: 0.08 },
-        { kind: 'beam', x0: 436, y0: 150, x1: 436, y1: 236, on: 0.95, off: 0.08, phase: 0.5 }],
+      props: [door(98, 54, 4, -1)], // the two blinking red beams are gone (Justin, Dec 4 pm: only the blue arcs hurt)
       prompt: 'JUMP OFF THE WALLS TO CLIMB',
     },
     // 4-2 (his drawing 2, room t6): the building. Down the back stairs (a thug on them) into the basement: a shotgunner,
