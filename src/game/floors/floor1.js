@@ -35,7 +35,7 @@ export const FLOOR = {
       items: [],
       // no words (Justin, Dec 4): a pulsing keycap mark at each beat, gone once Kit first uses that move. S at the start
       // shop's arced shutter (the roll), SHIFT at the box truck's east edge over the pincer (the Sandevistan).
-      props: [{ kind: 'glyph', x: 80, y: 300, key: 'S' }, { kind: 'glyph', x: 552, y: 280, key: 'SHIFT' }],
+      props: [{ kind: 'glyph', x: 48, y: 328, key: 'S' }, { kind: 'glyph', x: 548, y: 296, key: 'SHIFT' }],
     },
     // 1-2 (his drawing 2, room m5, 150x40): two ways on. Over the top: the billboard walkway's two thugs, up onto the
     // market tower roof (thug). Or the street and the arcade passage through the tower (a thug inside). The wall laser
