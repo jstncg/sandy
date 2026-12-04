@@ -27,15 +27,25 @@ export const FLOOR = {
         // them; they're one group, so both wind up together and only slow time (Shift) cuts both before they land.
         T(200, 328, 1),
         { ...T(600, 328, 1), group: 'pincer' }, { ...T(680, 328, -1), group: 'pincer' },
-        T(968, 328, -1), TP(1128, 328, -1, 1048, 1220), TP(1270, 328, 1, 1220, 1310),
-        TP(1090, 232, -1, 1040, 1150), T(1200, 232, -1), TP(1280, 232, -1, 1230, 1310),
-        T(800, 200, 1), TP(880, 200, -1, 840, 920), T(968, 200, -1),
-        TP(1140, 136, 1, 1100, 1200), T(1228, 136, -1), T(1290, 136, -1),
+        // Dec 4 slow-time pass (Justin: "not everyone surrounding you"): every deck held 3 men who all saw each other;
+        // now 2 a deck, each its own small fight. The street: one man facing the tower, and two walking out of step
+        // under a hanging neon sign (E1): drop it when both are under it (slow time makes the overlap easy to catch).
+        // Pockets (fresh tester, Dec 4: 7 of 12 deaths were men dropping off the decks onto the street fight from every
+        // side): each storey's men stay on their storey, so the street is three men and every deck its own fight of two.
+        { ...T(968, 328, -1), pocket: 'street' }, { ...TP(1104, 328, -1, 1064, 1160), pocket: 'street' }, { ...TP(1150, 328, 1, 1092, 1176), pocket: 'street' },
+        { ...TP(1090, 232, -1, 1040, 1150), pocket: 'deck' }, { ...TP(1280, 232, -1, 1230, 1310), pocket: 'deck' },
+        { ...T(800, 200, -1), pocket: 'cat' }, { ...T(968, 200, 1), pocket: 'cat' }, // the first has his back to the catwalks Kit comes up by (Q2)
+        { ...TP(1140, 136, 1, 1100, 1200), pocket: 'top' }, { ...T(1290, 136, -1), pocket: 'top' },
       ],
+      pockets: {
+        street: { x0: 880, x1: 1328, y0: 300, y1: 340 }, deck: { x0: 1016, x1: 1328, y0: 200, y1: 240 },
+        cat: { x0: 760, x1: 1000, y0: 180, y1: 210 }, top: { x0: 1000, x1: 1328, y0: 60, y1: 176 },
+      },
       items: [],
       // no words (Justin, Dec 4): a pulsing keycap mark at each beat, gone once Kit first uses that move. S at the start
       // shop's arced shutter (the roll), SHIFT at the box truck's east edge over the pincer (the Sandevistan).
-      props: [{ kind: 'glyph', x: 48, y: 328, key: 'S' }, { kind: 'glyph', x: 548, y: 296, key: 'SHIFT' }],
+      props: [{ kind: 'glyph', x: 48, y: 328, key: 'S' }, { kind: 'glyph', x: 548, y: 296, key: 'SHIFT' },
+        { kind: 'sign', x: 1100, y: 268, w: 48, h: 14, color: 'pink' }], // E1: hung under the car park deck
     },
     // 1-2 (his drawing 2, room m5, 150x40): two ways on. Over the top: the billboard walkway's two thugs, up onto the
     // market tower roof (thug). Or the street and the arcade passage through the tower (a thug inside). The wall laser
@@ -49,14 +59,18 @@ export const FLOOR = {
       gate: { tx: 149, ty: 0, tw: 1, th: 23 },
       next: { x0: 1192, y0: 8, x1: 1208, y1: 184 },
       enemies: [
-        T(312, 160, -1), TP(360, 160, 1, 324, 376),
+        T(312, 160, 1), TP(360, 160, 1, 324, 376), // the first has his back to Kit (Q); his partner walks the board
         TP(560, 128, -1, 456, 630),
         TP(560, 272, 1, 470, 630),
-        { kind: 'turret', id: 'laser-1-2', x: 648, y: 196, face: 1, mount: 'wall', mustKill: true, patrol: null, turnEvery: 0 },
-        T(776, 248, -1), TP(850, 272, -1, 816, 880),
+        // S2: armoured, a slash only sparks off it. The way to break it: send its own shot back (slow time to aim).
+        { kind: 'turret', id: 'laser-1-2', x: 648, y: 196, face: 1, mount: 'wall', mustKill: true, armored: true, patrol: null, turnEvery: 0 },
+        // E2: two men cross the puddle by the truck out of step; a live cable hangs over it. Cut it near the truck and
+        // the long strand drops into the water: anyone standing in it dies. Slow time to wait until both are in.
+        TP(826, 272, 1, 812, 868), TP(856, 272, -1, 812, 868),
         TP(1080, 184, -1, 940, 1180),
       ],
-      items: [], props: [],
+      items: [],
+      props: [{ kind: 'puddle', x0: 812, x1: 872, y: 272 }, { kind: 'cable', id: 'c-1-2', x0: 790, y0: 214, x1: 868, y1: 184 }],
     },
     // 1-3 (his drawing 3, room m6, 132x48), the stage finale: walk down the canal bank into the canal. Two transformer
     // cages stand on columns of live arcs (roll through them on the floor); the pump house is the step up to both roofs.
@@ -70,14 +84,18 @@ export const FLOOR = {
       gate: { tx: 122, ty: 4, tw: 6, th: 1 },
       next: { x0: 968, y0: -24, x1: 1032, y1: 12 },
       enemies: [
+        // S3 (Dec 4 slow-time pass): the whole canal floor is water and a live cable hangs off the pump house. Drop in
+        // and the canal men all come (the stage's brawl). Or stand on the pump house roof, wait in slow time until
+        // they are all in the water, and cut the cable near its high end: the long strand drops into the canal.
         TP(260, 352, -1, 200, 330),
-        TP(420, 208, 1, 320, 600), // on the service gantry
-        T(396, 288, -1), T(532, 320, -1), T(608, 352, 1), T(668, 288, -1),
+        TP(420, 208, 1, 320, 600), // on the service gantry, walking away from the start ledge (Q)
+        T(396, 288, -1), T(400, 352, 1), T(608, 352, 1), T(668, 288, -1),
         TP(820, 352, -1, 740, 890),
-        { kind: 'turret', id: 'laser-1-3', x: 896, y: 300, face: -1, mount: 'wall', mustKill: true, patrol: null, turnEvery: 0 },
+        { kind: 'turret', id: 'laser-1-3', x: 896, y: 300, face: -1, mount: 'wall', mustKill: true, armored: true, patrol: null, turnEvery: 0 },
         T(1000, 352, -1),
       ],
-      items: [], props: [],
+      items: [],
+      props: [{ kind: 'puddle', x0: 176, x1: 1024, y: 352 }, { kind: 'cable', id: 'c-1-3', x0: 590, y0: 300, x1: 700, y1: 250 }],
       prompt: 'JUMP OFF THE WALLS TO CLIMB OUT',
     },
   ],
