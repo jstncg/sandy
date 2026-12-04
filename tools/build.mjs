@@ -66,3 +66,13 @@ for (const name of ['main', 'boss', 'ronin']) {
   fs.copyFileSync(src, path.join(root, `dist/music/${name}.mp3`));
   console.log(`dist/music/${name}.mp3`, (fs.statSync(src).size / 1048576).toFixed(1) + ' MB');
 }
+// recorded sound effects (Dec 4): sfx/*.mp3 ship next to the page (fetched at runtime; the synth versions play if one
+// is missing). Sources and licences: sfx/SOURCES.md
+{
+  const dir = path.join(root, 'sfx');
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.mp3')) : [];
+  if (files.length) fs.mkdirSync(path.join(root, 'dist/sfx'), { recursive: true });
+  let bytes = 0;
+  for (const f of files) { fs.copyFileSync(path.join(dir, f), path.join(root, 'dist/sfx', f)); bytes += fs.statSync(path.join(dir, f)).size; }
+  console.log(`dist/sfx/ ${files.length} files,`, (bytes / 1024).toFixed(0) + ' KB');
+}
