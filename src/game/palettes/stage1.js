@@ -1,7 +1,7 @@
 // Stage 1 palette, built by tools/pc-palette.mjs from 15 pre-snap frames of 1-1, 1-2, 1-3
 // (k-means in Oklab: 48 by share with 8 accent slots, 24 over the distinct colours, emitter ramps). 250 colours. Regenerate after
 // a change to the stage's materials or lights; every lit colour needs a home in it (pixelcore style.md §7).
-export default [
+export const PALETTE = [
 0x050508, 0x0f0c12, 0x0c050e, 0x020005, 0x200f12, 0x26171b, 0x131124, 0x412624, 0x503127, 0x2f2327,
  0x644336, 0x34181b, 0x251d3d, 0x13202e, 0x755346, 0x233344, 0x000000, 0x3a2c57, 0x50393f, 0x511646,
  0x230820, 0x390f32, 0x886755, 0x6c1f60, 0x2f495c, 0x3f6075, 0x9d806e, 0x8d8da8, 0x8c3082, 0x55426e,

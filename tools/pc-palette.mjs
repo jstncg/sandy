@@ -121,7 +121,7 @@ fs.mkdirSync(path.dirname(outFile), { recursive: true });
 fs.writeFileSync(outFile, `// Stage ${stage} palette, built by tools/pc-palette.mjs from ${frames.length} pre-snap frames of ${zones.join(', ')}
 // (k-means in Oklab: ${n} by share with ${accents} accent slots, ${nSpread} over the distinct colours, emitter ramps). ${budget.count} colours. Regenerate after
 // a change to the stage's materials or lights; every lit colour needs a home in it (pixelcore style.md §7).
-export default [
+export const PALETTE = [
 ${budget.colors.map((c) => '0x' + c.toString(16).padStart(6, '0')).join(', ').replace(/(([^,]*,){10})/g, '$1\n')}
 ];
 `);
