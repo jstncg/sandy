@@ -943,6 +943,7 @@ function drawResults() { // no numbers (Justin, Dec 3): the floor's name, CLEAR,
 }
 
 function snapCamera() {
+  if (game.freezeCam) return; // ?cam=x,y (and the light meter) hold the camera on one spot
   const p = game.player, r = game.room;
   game.cam.x = clamp(p.x - W / 2, 0, r.w - W);
   game.cam.y = clamp(p.y - H * 0.6, 0, Math.max(0, r.h - H));
@@ -1013,14 +1014,24 @@ function drawGuides(cam) {
 }
 
 function allLights() {
+  // Dec 4: rooms are 2-3 screens wide now, so the 24 slots go to what the camera can see, in order of importance:
+  // Kit's rim light, the room's own practicals near the view, its hook lights, then actors, props, and the guide
+  // lamps fill what is left. (Before, every room light went first, far ones included, and the hook lights came last
+  // and were dropped: the stage 2 thread found only 1-2 of 5-8 visible lamps rendering.)
   const out = [];
   const dark = game.zone && game.zone.def.dark && !(game.zone.cleared); // power-cut set piece: only neon and enemies light the zone
-  for (const l of game.room.lights) {
+  const cx = game.cam.x, cy = game.cam.y;
+  const near = (l, m = 0) => { const r = (l.radius || 60) + m; return l.x > cx - r && l.x < cx + W + r && l.y > cy - r && l.y < cy + H + r; };
+  // a faint warm rim light that follows Kit so the player never loses them in shadow (not counted by guards' eyes)
+  if (game.player && game.state !== 'title') out.push({ x: game.player.x, y: game.player.y - 12, radius: 30, r: 0.7, g: 0.66, b: 0.6, haze: 0.25, shadow: false, flash: true });
+  const own = game.room.lights.filter((l) => near(l));
+  if (own.length > 14) { const mx = cx + W / 2, my = cy + H / 2; own.sort((a, b) => Math.hypot(a.x - mx, a.y - my) - Math.hypot(b.x - mx, b.y - my)); own.length = 14; }
+  for (const l of own) {
     let k = dark ? (l.neon || (l.r > 0.9 && l.b > 0.7) ? 0.6 : 0.06) : 1;
     if (l.flicker) { const n = Math.sin(game.time * 31 + l.x) * Math.sin(game.time * 7.3 + l.y); if (n > 1 - l.flicker * 6) k = 0.25; }
     out.push({ ...l, r: l.r * k, g: l.g * k, b: l.b * k });
   }
-  const cx = game.cam.x, cy = game.cam.y;
+  if (game.room.hooks && game.room.hooks.lights) out.push(...game.room.hooks.lights(api));
   for (const e of game.enemies) if (e.x > cx - 60 && e.x < cx + W + 60 && e.y > cy - 40 && e.y < cy + H + 80) out.push(...enemyLights(e, game.wtime));
   for (const l of game.lanterns) if (l.cool <= 0) out.push({ x: l.x, y: l.y, radius: 40, r: 1.3, g: 0.45, b: 1.0, haze: 0.7, shadow: false });
   if (game.floor) {
@@ -1029,10 +1040,7 @@ function allLights() {
     if (game.boss && game.floor) out.push(...bossLights(game.boss));
     if (game.ronin && game.floor) out.push(...roninLights(game.ronin));
   }
-  if (!dark) out.push(...guideLights(MAX_LIGHTS - 1 - out.length));
-  // a faint warm rim light that follows Kit so the player never loses them in shadow (not counted by guards' eyes)
-  if (game.player && game.state !== 'title') out.push({ x: game.player.x, y: game.player.y - 12, radius: 30, r: 0.7, g: 0.66, b: 0.6, haze: 0.25, shadow: false, flash: true });
-  if (game.room.hooks && game.room.hooks.lights) out.push(...game.room.hooks.lights(api));
+  if (!dark && out.length < MAX_LIGHTS) out.push(...guideLights(MAX_LIGHTS - out.length));
   return out;
 }
 
@@ -1493,6 +1501,7 @@ function titleCam(dt) {
 }
 
 function updateCamera(dt) {
+  if (game.freezeCam) return;
   const p = game.player, r = game.room;
   const look = clamp(p.vx * 0.5, -50, 50);
   // vertical look-ahead: climbing shows what's above, falling shows where he'll land (fun check: Kit near the top edge
