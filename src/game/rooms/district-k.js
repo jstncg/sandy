@@ -346,10 +346,31 @@ function lanternWire(L, g, ax, ay) {
 // Tenement block in pixel bounds [x0,x1) x [top,bottom): stained concrete, floor ledges, windows, ACs, conduit,
 // cracks, rain streaks. opts.slab paints the wet roof slab (the walkable lip); opts.lit lists lit window numbers.
 // Returns the window list (for TV flicker etc.).
+function grimeK(x, y, s) { // smooth value noise, 11 x 9 px cells (the old per-px blot, without the blocks)
+  const gx = x / 11, gy = y / 9, a0 = Math.floor(gx), b0 = Math.floor(gy), fx = gx - a0, fy = gy - b0;
+  const a = hash2(a0 + s, b0), b = hash2(a0 + 1 + s, b0), c = hash2(a0 + s, b0 + 1), d = hash2(a0 + 1 + s, b0 + 1);
+  return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
+}
 function tenement(L, x0, x1, top, bottom, seed, opts = {}) {
   const rnd = rng(seed), w = x1 - x0, tiled = !!opts.tiled, panelW = 26 + (seed % 3) * 6, tone = opts.tone || FACE;
   const winTop = opts.slab === false ? top + 6 : top + 20;
-  for (let y = top; y < bottom; y++) for (let x = x0; x < x1; x++) {
+  if (L.s > 1) { // art res: mottled render or 1 art px grouted tile, panel seams with a lit lip, bevelled floor ledges
+    const Q = 1 / L.s, fl = Math.floor;
+    L.fill(x0, top, x1, bottom, (u, v) => {
+      const x = fl(u), y = fl(v), n = hash2(fl(u * L.s / 2) + seed, fl(v * L.s / 2)), fy = (v - top) % 38, du = u - x0;
+      const blot = grimeK(u + seed * 13, v, seed);
+      const panel = [0.86, 0.97, 1.07, 0.92][fl(hash2(fl(du / panelW), seed) * 4)];
+      let k = (0.84 + n * 0.12) * (0.82 + blot * 0.3) * panel * (1 - Math.min(0.45, Math.max(0, (y - top - 60) / 400)));
+      if (tiled) {
+        const tu = du % 4, tv = (v - top) % 4, id = hash2(fl(du / 4) + seed, fl((v - top) / 4));
+        if (tu < Q || tv < Q) k *= 0.72; else { k *= 0.94 + id * 0.1; if (tv < 2 * Q) k *= 1.14; else if (tu < 2 * Q) k *= 1.06; if (tv > 4 - Q || tu > 4 - Q) k *= 0.88; if (tv < 2 * Q && tu > Q && tu < 3 * Q) k *= 1.18; }
+      } else { const pu = du % panelW; if (pu < Q) k *= 0.7; else if (pu < 2 * Q) k *= 1.1; }
+      let c = shade(tone, k);
+      if (fy >= 35) { const lv = fy - 35; c = lv < Q ? shade(R.slab, 1.6) : lv < 1 ? shade(R.slab, 1.3) : lv < 2 - Q ? shade(R.slab, 0.95 - (lv - 1) * 0.2) : lv < 2 ? shade(R.slab, 0.7) : shade(R.faceDark, 0.8 - (lv - 2) * 0.25); }
+      if (du < 2 || x1 - u < 3) c = shade(R.faceDark, 0.8 + n * 0.2 + (du < Q || x1 - u < Q ? 0.25 : 0));
+      return c;
+    });
+  } else for (let y = top; y < bottom; y++) for (let x = x0; x < x1; x++) {
     const n = hash2(x, y), fy = (y - top) % 38;
     const blot = hash2(Math.floor((x + seed * 13) / 11), Math.floor(y / 9));
     const panel = [0.86, 0.97, 1.07, 0.92][Math.floor(hash2(Math.floor((x - x0) / panelW), seed) * 4)];
