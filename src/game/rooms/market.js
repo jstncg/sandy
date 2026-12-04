@@ -431,7 +431,26 @@ export function window_(L, x, y, lit, seed) {
     if (kind === 'laundry' && j > 1 && j < 8 && (i % 4 !== 3)) c = shade(r.pick([D.curtainA, D.posterBlue, D.paperDim]), 0.7);
     L.px(x + i, y + j, c);
   }
-  if (kind === 'grille') {
+  if (kind === 'grille' && L.s > 1) {
+    // art res: round bars (lit left edge, shaded right, a shadow on the glass behind), welded rails, a planter with
+    // soil and leaves that hang over its lip
+    const p = 1 / L.s;
+    for (const gx of [0, 3, 6, 9]) {
+      L.frect(x + gx + 2 * p, y - 1 + p, p, 13, shade(D.frame, 0.6), 150); // the bar's shadow on the glass
+      L.frect(x + gx, y - 1, p, 13, shade(D.metal, 1.05)); L.frect(x + gx + p, y - 1, p, 13, shade(D.metalDark, 0.8));
+    }
+    for (const gy of [2, 8]) { L.frect(x - 1, y + gy, 12, p, shade(D.metal, 1.15)); L.frect(x - 1, y + gy + p, 12, p, shade(D.metalDark, 0.7)); }
+    L.frect(x - 1, y - 1, 12, p, shade(D.metal, 1.2)); L.frect(x - 1, y - 1 + p, 12, p, shade(D.metal, 0.75));
+    L.fill(x, y + 10, x + 10, y + 12, (u, v) => { const j = v - y - 10; return shade(D.pot, j < p ? 1.45 : j > 2 - p ? 0.6 : 0.9 + hash2(Math.floor(u * L.s), 3) * 0.15); });
+    L.frect(x + p, y + 10 + p, 10 - 2 * p, p, hex('#2a1e16'));
+    for (let k = 0; k < 9; k++) {
+      const lx = x + 0.6 + k * 1.1, a = -1.9 + hash2(seed + k, 3) * 1.6, len = 1.6 + hash2(k, seed) * 2.6;
+      for (let t = 0; t < len; t += p) {
+        const px = lx + Math.cos(a) * t + (t > len * 0.6 ? Math.sign(Math.cos(a)) * (t - len * 0.6) * 0.6 : 0), py = y + 10 + Math.sin(a) * t + (t > len * 0.6 ? (t - len * 0.6) * 0.9 : 0);
+        L.fpx(px, py, t > len - 2 * p ? D.leafHi : k % 2 ? D.leaf : shade(D.leaf, 1.25));
+      }
+    }
+  } else if (kind === 'grille') {
     // protruding security bars, with a little planter box
     for (const gx of [0, 3, 6, 9]) L.rect(x + gx, y - 1, 1, 13, D.metalDark);
     for (const gy of [2, 8]) L.rect(x - 1, y + gy, 12, 1, D.metalDark);

@@ -11,6 +11,7 @@
 //   4. final:  screen shake, tonemap, grade, Sandevistan green grade (frame.slow), vignette, ordered dither +
 //              palette quantize, HUD (never shaken or graded), integer upscale.
 import { W, H, ART } from './core.js';
+import { refineLegacy } from './painter.js';
 
 const RW = W * ART, RH = H * ART; // render size in art px
 
@@ -621,6 +622,7 @@ export function createRenderer(canvas) {
   function setRoom(r) {
     // r: { far, mid, play, front } layers (painter layers) + parallax factors
     for (const k of ['farT', 'midT', 'playT', 'playXT', 'frontT', 'frontXT']) if (room && room[k]) gl.deleteTexture(room[k]);
+    for (const k of ['far', 'mid', 'play', 'front']) refineLegacy(r[k]); // art scale: smooth and bevel world-px props
     room = {
       ...r,
       farT: texture(bw(r.far), bh(r.far), r.far.albedo), midT: texture(bw(r.mid), bh(r.mid), r.mid.albedo),

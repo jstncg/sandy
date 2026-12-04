@@ -264,3 +264,58 @@ export function scale3x(get, x, y, out) {
   } else for (let k = 0; k < 9; k++) out[k] = E;
   return out;
 }
+
+// Art-scale refinement of whatever a layer still holds at world res (props, sign boards, trucks, stalls, letters
+// that older painters draw per world px). Every s x s block that is one flat colour is Scale3x'd against its
+// neighbours (smooth diagonals and rounded corners, no new colours; albedo and aux move together), then gets a 1 art
+// px bevel where it meets a different block: lit top and left, shaded bottom and right. Blocks already painted at art
+// res (not flat) are left alone and never match a neighbour. Runs once per layer (L.refined).
+export function refineLegacy(L) {
+  if (!L || L.refined || (L.s || 1) !== 3) return;
+  L.refined = true;
+  const { w, h, bw, albedo: A, auxBuf: X } = L, S = 3;
+  const key = new Int32Array(w * h); // packed rgb, -2 empty, -1 not flat (art-res detail or partial alpha)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i0 = ((y * S) * bw + x * S) * 4, r = A[i0], g = A[i0 + 1], b = A[i0 + 2], a = A[i0 + 3];
+    let k = a === 0 ? -2 : a === 255 ? (r << 16) | (g << 8) | b : -1;
+    if (k !== -1) for (let j = 0; j < S && k !== -1; j++) for (let i = 0; i < S; i++) {
+      const q = (((y * S + j) * bw) + x * S + i) * 4;
+      if (A[q + 3] !== a || (a && (A[q] !== r || A[q + 1] !== g || A[q + 2] !== b))) { k = -1; break; }
+    }
+    key[y * w + x] = k;
+  }
+  const K = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? -3 : key[y * w + x]);
+  // flat colours within a small distance count as the same surface (older painters add per world px noise)
+  const dist = (a, b) => Math.abs((a >> 16) - (b >> 16)) + Math.abs(((a >> 8) & 255) - ((b >> 8) & 255)) + Math.abs((a & 255) - (b & 255));
+  const eq = (a, b) => a !== -1 && a !== -3 && b !== -1 && b !== -3 && (a === b || (a >= 0 && b >= 0 && dist(a, b) < 30));
+  const edge = (n, E) => n !== -1 && n !== -3 && (n === -2 || dist(n, E) > 60); // a real edge, not noise
+  const srcA = A.slice(), srcX = X.slice();
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const E = key[y * w + x];
+    if (E === -1) continue;
+    const Bk = K(x, y - 1), Dk = K(x - 1, y), Fk = K(x + 1, y), Hk = K(x, y + 1);
+    const Ak = K(x - 1, y - 1), Ck = K(x + 1, y - 1), Gk = K(x - 1, y + 1), Ik = K(x + 1, y + 1);
+    // which block each art px copies: 0 self, else a neighbour offset
+    const o = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    if (!eq(Bk, Hk) && !eq(Dk, Fk)) {
+      const DB = eq(Dk, Bk), BF = eq(Bk, Fk), DH = eq(Dk, Hk), HF = eq(Hk, Fk);
+      if (DB) o[0] = 'D'; if ((DB && !eq(E, Ck)) || (BF && !eq(E, Ak))) o[1] = 'B'; if (BF) o[2] = 'F';
+      if ((DB && !eq(E, Gk)) || (DH && !eq(E, Ak))) o[3] = 'D'; if ((BF && !eq(E, Ik)) || (HF && !eq(E, Ck))) o[5] = 'F';
+      if (DH) o[6] = 'D'; if ((DH && !eq(E, Ik)) || (HF && !eq(E, Gk))) o[7] = 'H'; if (HF) o[8] = 'F';
+    }
+    const emis = srcX[((y * S + 1) * bw + x * S + 1) * 4] > 0;
+    for (let q = 0; q < 9; q++) {
+      const qx = q % 3, qy = (q / 3) | 0, d = (((y * S + qy) * bw) + x * S + qx) * 4;
+      let sx = x, sy = y;
+      if (o[q] === 'B') sy--; else if (o[q] === 'H') sy++; else if (o[q] === 'D') sx--; else if (o[q] === 'F') sx++;
+      if (o[q]) { const s0 = ((sy * S + qy) * bw + sx * S + qx) * 4; for (let c = 0; c < 4; c++) { A[d + c] = srcA[s0 + c]; X[d + c] = srcX[s0 + c]; } continue; }
+      if (E < 0 || emis) continue;
+      // bevel on the block's own px: only where the neighbour on that side is a different flat colour or empty
+      let k = 1;
+      if (qy === 0 && edge(Bk, E)) k *= 1.16; else if (qy === 2 && edge(Hk, E)) k *= 0.8;
+      if (qx === 0 && edge(Dk, E)) k *= 1.07; else if (qx === 2 && edge(Fk, E)) k *= 0.9;
+      k *= 1 + (hash2(((x * S + qx) >> 1) + 517, (y * S + qy) >> 1) - 0.5) * 0.09; // 2 art px grain on flat surfaces
+      if (k !== 1) { A[d] = Math.min(255, A[d] * k); A[d + 1] = Math.min(255, A[d + 1] * k); A[d + 2] = Math.min(255, A[d + 2] * k); }
+    }
+  }
+}

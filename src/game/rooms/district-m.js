@@ -1374,6 +1374,7 @@ function catwalk(L, x0, x1, y, opts = {}) {
 // Corrugated steel canopy over a market stall (one solid tile Kit and thugs stand on): ridged edge with a lit wet lip,
 // a striped scalloped valance, steel poles to the street, a bulb on a cord. The stall itself goes on a street strip.
 function stallCanopy(L, x0, x1, y, gy, colA, colB) {
+  if (L.s > 1) { stallCanopyHi(L, x0, x1, y, gy, colA, colB); return; }
   for (let x = x0; x < x1; x++) {
     const ridge = (x - x0) % 4, k = ridge === 0 ? 0.78 : ridge === 2 ? 1.12 : 1;
     for (let j = 0; j < 8; j++) L.px(x, y + j, shade(hex('#4c5058'), (j === 0 ? 1.65 : j === 1 ? 1.2 : 0.95 - j * 0.05) * k * (0.92 + hash2(x >> 2, j) * 0.12)));
@@ -1388,11 +1389,59 @@ function stallCanopy(L, x0, x1, y, gy, colA, colB) {
   pop(L, x0 - 1, y, x1 - x0 + 2, 14);
 }
 
+// Art-res canopy: a corrugated steel roof (round ridges lit on one flank, rust blooms that run down the troughs, a wet
+// lit lip), then a fabric valance in 6 px stripes with soft fold shading, a stitched hem, scalloped tails and drips.
+function stallCanopyHi(L, x0, x1, y, gy, colA, colB) {
+  const P = 1 / ART;
+  L.fill(x0, y, x1, y + 8, (u, v) => {
+    const j = v - y, r4 = ((u - x0) % 4) / 4, prof = Math.sin(r4 * Math.PI * 2); // ridge profile
+    let k = (j < P ? 1.9 : j < 2 * P ? 1.45 : j < 1 ? 1.2 : 0.98 - j * 0.045) * (1 + prof * 0.18);
+    if (r4 > 0.7 && r4 < 0.78) k *= 0.6; // trough line
+    k *= 0.92 + hash2(Math.floor((u - x0) / 4), Math.floor(j * 2)) * 0.1;
+    let c = shade(hex('#4c5058'), k);
+    const rust = grime(u * 3, y, x0 + 5);
+    if (rust > 0.62 && j > 1.5) c = mix(c, shade(C.rust, k), Math.min(1, (rust - 0.62) * 4) * (0.5 + (j / 8) * 0.5));
+    return c;
+  });
+  L.wet(x0, y, x1 - x0, 2, 150);
+  L.fill(x0 - 1, y + 8, x1 + 1, y + 15, (u, v) => {
+    const t = (u - x0 + 6) / 6, c = Math.floor(t) % 2 ? colA : colB, f = t - Math.floor(t), j = v - y - 8;
+    const tail = 5 + 1.2 * Math.max(0, Math.sin(f * Math.PI)); // a scallop per stripe
+    if (j > tail) return null;
+    let k = (1 - j * 0.06) * (0.84 + Math.sin(f * Math.PI) * 0.22); // fold: round in the middle, dark at the seams
+    if (f < 0.06 || f > 0.94) k *= 0.72;
+    if (j < P) k *= 0.55; else if (j < 2 * P) k *= 1.2; // the roof's shadow line, then the lit top of the cloth
+    if (Math.abs(j - 3.6) < P * 0.5 && Math.floor(u * ART) % 3 < 2) k *= 0.7; // stitched hem
+    if (j > tail - P) k *= 0.6;
+    return shade(c, k * (0.95 + hash2(Math.floor(u * ART) >> 1, Math.floor(v * ART) >> 1) * 0.08));
+  });
+  for (let x = x0; x < x1; x += 6) if (hash2(x, y) < 0.35) L.frect(x + 3, y + 15.4, 1 / ART, (2 + hash2(x, 9) * 4) / ART, hex('#8a9ab0'), 150); // drips
+  for (const px of [x0 + 2, x1 - 4]) {
+    L.fill(px, y + 13, px + 2, gy, (u) => shade(C.pole, (u - px) < 1 / ART ? 1.8 : (u - px) > 2 - 1 / ART ? 0.8 : 1.35));
+    L.px(px, y + 13, shade(D.metal, 1.3)); L.rect(px - 1, gy - 2, 4, 2, D.metalDark); L.frect(px - 1, gy - 2, 4, 1 / ART, shade(D.metal, 1.2));
+  }
+  pop(L, x0 - 1, y, x1 - x0 + 2, 14);
+}
+
 // A parked box truck, side on, facing right (solid tiles x0..x1, y0..gy): cargo box with ribs and a faded board, a cab
 // with a dark windscreen, wheels, tail and marker lights, a lit wet roof edge (Kit can stand on it).
 function boxTruck(L, x0, x1, y0, gy, seed, col = hex('#5a5a62')) {
-  const cab = 22, bx1 = x1 - cab, by1 = gy - 8;
-  for (let y = y0; y < by1; y++) for (let x = x0; x < bx1; x++) {
+  const cab = 22, bx1 = x1 - cab, by1 = gy - 8, P = 1 / ART, hi = L.s > 1;
+  if (hi) L.fill(x0, y0, bx1, by1, (u, v) => {
+    // aluminium box: smooth panels between vertical posts (a lit left face, a dark right face), rivet lines along the
+    // top and bottom rails, faint horizontal panel joints, a few dents, grime
+    const pu = (u - x0) % 9;
+    let k = (0.8 + grime(u, v, seed) * 0.28) * (0.96 + hash2(Math.floor(u * ART) >> 1, Math.floor(v * ART) >> 1) * 0.07);
+    if (pu < P) k *= 1.5; else if (pu < 2 * P) k *= 1.22; else if (pu < 3 * P) k *= 0.62; else if (pu < 4 * P) k *= 0.85;
+    const rv = (v - y0 - 3), rb = (by1 - 2 - v);
+    if ((Math.abs(rv) < P * 0.6 || Math.abs(rb) < P * 0.6) && ((u - x0) * ART) % 4 < 1) k *= 1.45; // rivet heads
+    else if ((Math.abs(rv - P) < P * 0.6 || Math.abs(rb + P) < P * 0.6) && ((u - x0) * ART) % 4 < 1) k *= 0.6;
+    if (Math.abs(((v - y0) % 11) - 10.5) < P * 0.6) k *= 0.8; // panel joint
+    const dn = hash2(Math.floor(u / 7), seed * 3 + Math.floor(v / 6));
+    if (dn > 0.93) k *= 0.9 + ((u % 7) / 7) * 0.12; // a shallow dent catching light across it
+    return shade(col, k);
+  });
+  else for (let y = y0; y < by1; y++) for (let x = x0; x < bx1; x++) {
     let k = 0.82 + grime(x, y, seed) * 0.25; if ((x - x0) % 9 === 0) k *= 1.25; else if ((x - x0) % 9 === 1) k *= 0.7;
     L.px(x, y, shade(col, k));
   }
@@ -1402,19 +1451,61 @@ function boxTruck(L, x0, x1, y0, gy, seed, col = hex('#5a5a62')) {
   L.rect(x0, y0 + 4, 2, 4, hex('#ff3a30')); L.emit(x0, y0 + 4, 2, 4, 200); // tail light
   L.rect(x0, by1, x1 - x0, 2, shade(D.metalDark, 0.9)); // chassis rail
   // cab
-  for (let y = y0 + 6; y < by1; y++) for (let x = bx1; x < x1; x++) {
+  const cabC = hex('#6a2a2e');
+  if (hi) L.fill(bx1, y0 + 6, x1, by1, (u, v) => {
+    // cab: a rounded nose (the old 2:1 slope as a curve), a lit crown, a dark seam where the cab meets the box,
+    // a bumper line, wet sheen on the upper body
+    const nu = u - (x1 - 6), nv = v - (y0 + 6);
+    if (nu > 0 && nv < 12 && (nu / 6) ** 2 + ((12 - nv) / 12) ** 2 > 1 && nv < nu * 2.2) return null;
+    let k = 0.8 + grime(u, v, seed + 1) * 0.3;
+    if (nv < P) k *= 1.6; else if (nv < 2 * P) k *= 1.25;
+    if (u - bx1 < P) k *= 0.45; else if (u - bx1 < 2 * P) k *= 1.2;
+    if (nu > 0 && nv < 12 && (nu / 6) ** 2 + ((12 - nv) / 12) ** 2 > 0.82) k *= 1.3; // lit curve of the nose
+    if (Math.abs(v - (by1 - 3)) < P) k *= 0.55; else if (Math.abs(v - (by1 - 3) - P * 1.5) < P * 0.6) k *= 1.2;
+    return shade(cabC, k * (0.96 + hash2(Math.floor(u * ART) >> 1, Math.floor(v * ART) >> 1) * 0.07));
+  });
+  else for (let y = y0 + 6; y < by1; y++) for (let x = bx1; x < x1; x++) {
     const slope = x > x1 - 6 && y < y0 + 6 + (x - (x1 - 6)) * 2;
     if (slope) continue;
-    L.px(x, y, shade(hex('#6a2a2e'), 0.8 + grime(x, y, seed + 1) * 0.3));
+    L.px(x, y, shade(cabC, 0.8 + grime(x, y, seed + 1) * 0.3));
   }
-  L.rect(bx1 + 3, y0 + 9, 12, 7, hex('#121820')); L.rect(bx1 + 4, y0 + 10, 4, 1, hex('#5a6a80')); // windscreen + glint
+  if (hi) L.fill(bx1 + 3, y0 + 9, bx1 + 15, y0 + 16, (u, v) => {
+    // side window: a rubber surround, dark glass with the street's reflection in two diagonal bands, a mirror arm
+    const wu = u - bx1 - 3, wv = v - y0 - 9;
+    if (wu < P || wv < P || wu > 12 - P || wv > 7 - P) return hex('#0a0a0e');
+    const d = wu - wv * 0.8;
+    let c = mix(hex('#121820'), hex('#1e2838'), wv / 7);
+    if ((d > 2 && d < 3.2) || (d > 4 && d < 4.6)) c = mix(c, hex('#6a7a94'), 0.55);
+    if (wv < 2 * P && wu < 6) c = mix(c, hex('#8a9ab0'), 0.5);
+    return c;
+  });
+  else { L.rect(bx1 + 3, y0 + 9, 12, 7, hex('#121820')); L.rect(bx1 + 4, y0 + 10, 4, 1, hex('#5a6a80')); } // windscreen + glint
   L.rect(bx1, y0 + 6, x1 - bx1 - 5, 1, shade(hex('#6a2a2e'), 1.6)); L.wet(bx1, y0 + 6, x1 - bx1 - 5, 1, 120);
   L.rect(x1 - 2, by1 - 7, 2, 3, hex('#ffd08a')); L.emit(x1 - 2, by1 - 7, 2, 3, 220); // headlight
   L.rect(bx1 + 1, y0 + 18, 10, 1, shade(D.metal, 1.1)); L.px(bx1 + 13, y0 + 19, shade(D.metal, 1.4)); // door line + handle
   // under the chassis: dark, then wheels
   for (let y = by1 + 2; y < gy; y++) for (let x = x0; x < x1; x++) L.px(x, y, hex('#08080b'));
   for (const wx of [x0 + 12, bx1 - 10, x1 - 9]) {
-    for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) { const d = Math.hypot(i, j); if (d <= 5 && gy - 5 + j < gy) L.px(wx + i, gy - 5 + j, d > 3.6 ? hex('#16161a') : d > 1.6 ? hex('#3a3a40') : hex('#6a6a70')); }
+    if (hi) {
+      // art-res wheel: a tyre with tread blocks and a wet lit crown, a steel rim with five lug nuts, a bright hub
+      const cx = wx + 0.5, cy = gy - 4.5;
+      L.fill(wx - 6, gy - 11, wx + 7, gy, (u, v) => {
+        const dx = u - cx, dy = v - cy, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+        if (d > 5.5) return null;
+        const lit = 0.5 - (dx + dy) / (2 * d + 1e-3) * 0.5; // 1 toward the upper left
+        if (d > 3.9) {
+          let k = 0.85 + lit * 0.5; if (((a + 3.2) * 18 / Math.PI) % 2 < 0.5) k *= 1.5; if (d > 5.5 - P) k *= 0.6;
+          if (d > 5.5 - 2 * P && dy < -3.5) k *= 2.2; // wet crown
+          return shade(hex('#16161a'), k);
+        }
+        if (d > 3.9 - P) return hex('#060608');
+        if (d > 1.7) {
+          for (let n = 0; n < 5; n++) { const la = n * 1.2566 - 1.5708; if (Math.hypot(dx - Math.cos(la) * 2.75, dy - Math.sin(la) * 2.75) < 0.42) return shade(hex('#8a8a90'), 1.1 + lit * 0.5); }
+          return shade(hex('#3a3a40'), 0.8 + lit * 0.7 + (d > 3.9 - 2 * P ? 0.35 : 0));
+        }
+        return d < 0.6 ? hex('#202024') : shade(hex('#6a6a70'), 0.9 + lit * 0.7);
+      });
+    } else for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) { const d = Math.hypot(i, j); if (d <= 5 && gy - 5 + j < gy) L.px(wx + i, gy - 5 + j, d > 3.6 ? hex('#16161a') : d > 1.6 ? hex('#3a3a40') : hex('#6a6a70')); }
   }
   pop(L, x0, y0, x1 - x0, gy - y0);
 }
