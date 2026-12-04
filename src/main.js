@@ -54,7 +54,7 @@ window.__game = game;
 window.__audio = () => audio; // test hook: the music scene and track states (e2e-music)
 if (params.has('test')) { window.__menuItems = () => menuItems(); window.__startReplay = (segs) => startReplay(segs); window.__resetZone = (m) => resetZone(m); window.__goOn = (n) => goOnFrom(n); window.__killKit = (ev) => killKit(ev || { type: 'caught', by: 'laser' }); window.__enterZone = (i) => enterZone(i, true); } // test hooks
 function loadSettings() {
-  const s = { shake: true, hitpause: true, master: 0.8, music: 1, sfx: 1 };
+  const s = { shake: true, hitpause: true, master: 0.8, music: 1, sfx: 1, mute: false };
   try { Object.assign(s, JSON.parse(localStorage.getItem('small-change-settings') || '{}')); } catch (e) { /* storage off */ }
   return s;
 }
@@ -234,7 +234,7 @@ function drawEnd() {
   drawCrosshair(null);
 }
 // The pause menu (Justin, Dec 3): resume, restart the stage (the floor from its start), or quit to the menu.
-const PAUSE_BTNS = [{ id: 'resume', s: 'RESUME' }, { id: 'restart', s: 'RESTART STAGE' }, { id: 'quit', s: 'QUIT TO MENU' }];
+const PAUSE_BTNS = [{ id: 'resume', s: 'RESUME' }, { id: 'settings', s: 'SETTINGS' }, { id: 'restart', s: 'RESTART STAGE' }, { id: 'quit', s: 'QUIT TO MENU' }];
 function pauseBtnRects() { return PAUSE_BTNS.map((b, i) => ({ ...b, x: 28, y: 84 + i * 22, w: 128, h: 15 })); }
 function updatePause() {
   const rs = pauseBtnRects(), mx = input.mouse.x, my = input.mouse.y, n = PAUSE_BTNS.length;
@@ -246,6 +246,7 @@ function updatePause() {
   if (go) pauseAction(PAUSE_BTNS[input.mouse.clicked && hov >= 0 ? hov : game.pauseSel || 0].id);
 }
 function pauseAction(id) {
+  if (id === 'settings') { game.menu = { page: 'settings', sel: 0, inPause: true }; return; } // the title's settings page, over the pause
   game.paused = false; game.pauseSel = 0;
   if (id === 'resume') return;
   const n = game.floor ? game.floor.n : 1;
@@ -256,7 +257,7 @@ function pauseAction(id) {
   if (id === 'restart') game.missQuietT = 0.4;
 }
 function drawPause() {
-  hud.rect(20, 60, 144, 100, [8, 7, 12], 225);
+  hud.rect(20, 60, 144, 122, [8, 7, 12], 225);
   drawText(hud, 'PAUSED', 28, 68, MAG);
   pauseBtnRects().forEach((r, i) => {
     const sel = (game.pauseSel || 0) === i;
@@ -275,10 +276,13 @@ function loadRun() {
 function saveRun() { if (params.has('test') && !params.has('saves')) return; try { localStorage.setItem('small-change-progress', JSON.stringify(progress)); } catch (e) { /* storage off */ } }
 function markBeaten(n) { if (!progress.beaten.includes(n)) { progress.beaten.push(n); progress.beaten.sort((a, b) => a - b); saveRun(); } }
 function savedFloor() { try { return +localStorage.getItem('small-change-floor') || 0; } catch (e) { return 0; } }
-function applyMix() { const s = game.settings; if (audio.setVolume) audio.setVolume(s.master ?? 0.8); if (audio.setMix) audio.setMix({ music: s.music ?? 1, sfx: s.sfx ?? 1 }); }
+function applyMix() { const s = game.settings; if (audio.setVolume) audio.setVolume(s.master ?? 0.8); if (audio.setMix) audio.setMix({ music: s.music ?? 1, sfx: s.sfx ?? 1 }); if (audio.setMuted) audio.setMuted(!!s.mute); }
+// Audio settings (Justin, Dec 4 pm: "in the settings, make an audio slider and all that"): master, music and sound
+// effects sliders plus mute, on the title's SETTINGS page and in the pause menu (SETTINGS), saved in localStorage.
+// A slider moves with A/D or the arrows, or by clicking or dragging on its bar.
+const SLIDER = { dx: 122, w: 76 }; // the bar inside a settings row (row x + dx, width w)
 function menuItems() {
   const m = game.menu || (game.menu = { page: 'main', sel: 0 }), S = game.settings;
-  const bar = (v) => '[' + '#'.repeat(Math.round((v ?? 1) * 10)) + '-'.repeat(10 - Math.round((v ?? 1) * 10)) + ']';
   const onoff = (b) => (b ? 'ON' : 'OFF');
   if (m.page === 'levels') {
     // Justin, Dec 3: every stage and the secret fight are open from the start
@@ -287,11 +291,12 @@ function menuItems() {
     return out;
   }
   if (m.page === 'settings') return [
-    { id: 'master', s: 'MASTER VOLUME  ' + bar(S.master), slider: true },
-    { id: 'music', s: 'MUSIC          ' + bar(S.music), slider: true },
-    { id: 'sfx', s: 'SOUND EFFECTS  ' + bar(S.sfx), slider: true },
+    { id: 'master', s: 'MASTER VOLUME', slider: true },
+    { id: 'music', s: 'MUSIC', slider: true },
+    { id: 'sfx', s: 'SOUND EFFECTS', slider: true },
+    { id: 'mute', s: 'MUTE ALL       ' + onoff(S.mute) },
     { id: 'shake', s: 'SCREEN SHAKE   ' + onoff(S.shake) },
-    { id: 'fullscreen', s: 'FULLSCREEN     ' + onoff(!!document.fullscreenElement) },
+    ...(m.inPause ? [] : [{ id: 'fullscreen', s: 'FULLSCREEN     ' + onoff(!!document.fullscreenElement) }]),
     { id: 'back', s: 'BACK' },
   ];
   if (m.page === 'controls') return [{ id: 'back', s: 'BACK' }];
@@ -305,7 +310,7 @@ function menuItems() {
   ];
 }
 function menuRects(items) {
-  const m = game.menu, top = m.page === 'controls' ? 228 : m.page === 'settings' ? 76 : 92, w = m.page === 'settings' ? 210 : 150;
+  const m = game.menu, top = m.page === 'controls' ? 228 : m.page === 'settings' ? 76 : 92, w = m.page === 'settings' ? 240 : 150;
   return items.map((it, i) => ({ ...it, x: Math.floor((W - w) / 2), y: top + i * 19, w, h: 15 }));
 }
 function menuGo(page) { game.menu.page = page; game.menu.sel = page === 'main' ? 0 : 0; if (page === 'main') { const it = menuItems(); game.menu.sel = it[0].off ? 1 : 0; } }
@@ -323,7 +328,12 @@ function updateMenu() {
   const it = items[m.sel];
   const lr = (input.pressed.has('KeyD') || input.pressed.has('ArrowRight') ? 1 : 0) - (input.pressed.has('KeyA') || input.pressed.has('ArrowLeft') ? 1 : 0);
   if (it.slider && lr) { const S = game.settings; S[it.id] = clamp(Math.round(((S[it.id] ?? 1) + lr * 0.1) * 10) / 10, 0, 1); saveSettings(); audio.start(); applyMix(); if (audio.pickup) audio.pickup(); }
-  if (input.pressed.has('Escape') && m.page !== 'main') { menuGo('main'); return; }
+  // click or drag on a slider's bar sets it from the pointer
+  if (input.mouse.down && hov >= 0 && items[hov].slider) {
+    const r = rs[hov], v = clamp((mx - (r.x + SLIDER.dx)) / SLIDER.w, 0, 1), S = game.settings;
+    if (mx >= r.x + SLIDER.dx - 6 && Math.abs((S[r.id] ?? 1) - v) > 0.004) { S[r.id] = Math.round(v * 20) / 20; saveSettings(); audio.start(); applyMix(); }
+  }
+  if (input.pressed.has('Escape') && m.page !== 'main') { if (m.inPause) { game.menu = null; return; } menuGo('main'); return; }
   const go = (input.mouse.clicked && hov >= 0) || input.pressed.has('Space') || input.pressed.has('Enter') || input.pressed.has('KeyZ') || input.interactPressed(); // not W/Up: those move the cursor
   if (!go || it.off) return;
   const S = game.settings;
@@ -333,10 +343,11 @@ function updateMenu() {
     case 'levels': case 'settings': case 'controls': menuGo(it.id); break;
     case 'floor': playFrom(() => startFloor(it.n)); break;
     case 'secret': playFrom(() => startSecret()); break;
-    case 'back': menuGo('main'); break;
+    case 'back': if (m.inPause) { game.menu = null; return; } menuGo('main'); break;
     case 'shake': S[it.id] = !S[it.id]; saveSettings(); break;
+    case 'mute': S.mute = !S.mute; saveSettings(); audio.start(); applyMix(); break;
     case 'fullscreen': try { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); } catch (e) { /* not allowed here */ } break;
-    case 'master': case 'music': case 'sfx': if (input.mouse.clicked) { const r = rs[m.sel]; S[it.id] = clamp(Math.round((mx - r.x) / r.w * 10) / 10, 0, 1); saveSettings(); audio.start(); applyMix(); } break;
+    case 'master': case 'music': case 'sfx': break; // set by keys or the pointer above
     default: break;
   }
 }
@@ -352,6 +363,13 @@ function drawMenu() {
     hud.rect(r.x, r.y, r.w, r.h, sel ? [40, 20, 46] : [16, 10, 20], 230);
     if (sel) { hud.rect(r.x, r.y, r.w, 1, MAG); hud.rect(r.x, r.y + r.h - 1, r.w, 1, MAG); }
     drawText(hud, r.s, r.x + 8, r.y + 4, r.off ? [70, 66, 80] : sel ? WHITE : [200, 195, 210]);
+    if (r.slider) { // a track, its fill and a knob, then the value in percent
+      const v = clamp(game.settings[r.id] ?? 1, 0, 1), tx = r.x + SLIDER.dx, ty = r.y + 6, fw = Math.round(v * SLIDER.w), dim = game.settings.mute;
+      hud.rect(tx, ty, SLIDER.w, 3, [46, 40, 56]);
+      hud.rect(tx, ty, fw, 3, dim ? [110, 100, 120] : sel ? MAG : [190, 120, 200]);
+      hud.rect(tx + fw - 1, ty - 3, 3, 9, sel ? WHITE : [220, 215, 230]);
+      const pct = Math.round(v * 100) + '%'; drawText(hud, pct, r.x + r.w - 6 - textWidth(pct), r.y + 4, dim ? [110, 100, 120] : sel ? WHITE : [200, 195, 210]);
+    }
   });
 }
 function endGame(offerRonin = false) {
@@ -1133,6 +1151,8 @@ function roninFinaleStep(p, dt) {
 
 function update(dt) {
   // H or Esc: controls screen and pause. Backquote: frame meter.
+  const pauseSettings = game.paused && game.menu && game.menu.inPause;
+  if (pauseSettings) { updateMenu(); input.endStep(); return; } // its own Esc / BACK return to the pause menu
   if ((input.pressed.has('KeyH') || input.pressed.has('Escape')) && game.state !== 'title') game.paused = !game.paused; // the title menu handles Esc itself
   if (input.pressed.has('Backquote')) game.showPerf = !game.showPerf;
   if (game.paused) {
@@ -1562,7 +1582,11 @@ function titleCam(dt) {
 //   one, or when a fall or a climb takes him near the top or bottom of the screen;
 // - the zone and room limits clamp the TARGET, so at an edge the spring settles instead of fighting a clamp;
 // - shake is light and capped (SHAKE in render).
-const CAM = { DZ: 18, LOOK: 34, TURN: 0.25, LOOK_T: 0.9, X_T: 0.22, Y_T: 0.26, PRE: 0.12, PRE_Y: 0.12, ANCHOR: 0.62, TOP: 0.3, BOTTOM: 0.8, FALL: 40 };
+// Dec 4 pm (Justin, live build: "the camera isnt catching up to the player"): at a full run the two x springs trailed
+// the focus by ~61 px plus the 18 px dead zone, more than the 34 px look-ahead, so Kit ran 47 px right of centre with
+// less picture ahead of him than behind. Now the springs are quicker (lag ~29 px at a run), the dead zone is 8 px and the
+// look-ahead is 64 px, built in ~0.4 s: Kit runs left of centre with the picture ahead. tools/e2e-camera.mjs measures it.
+const CAM = { DZ: 8, LOOK: 76, TURN: 0.12, LOOK_T: 0.4, X_T: 0.15, Y_T: 0.26, PRE: 0.08, PRE_Y: 0.12, ANCHOR: 0.62, TOP: 0.3, BOTTOM: 0.8, FALL: 40 };
 // Critically damped spring toward target (Game Programming Gems 4, 'Critically Damped Ease-In/Ease-Out Smoothing'),
 // stable at any dt. Returns [position, velocity].
 function smoothDamp(cur, target, vel, t, dt) {
@@ -1578,7 +1602,7 @@ function updateCamera(dt) {
   // look-ahead: follows the way Kit has been running for TURN s, eased slowly
   const runDir = Math.abs(p.vx) > 60 ? Math.sign(p.vx) : 0;
   if (runDir && runDir !== S.dir) { S.dirT += dt; if (S.dirT >= CAM.TURN) { S.dir = runDir; S.dirT = 0; } } else S.dirT = 0;
-  const lookTo = S.dir * (runDir ? CAM.LOOK : CAM.LOOK * 0.6);
+  const lookTo = runDir ? S.dir * CAM.LOOK : S.look; // standing still holds the look-ahead: no drift after Kit stops
   [S.look, S.lookV] = smoothDamp(S.look, lookTo, S.lookV, CAM.LOOK_T, dt);
   // dead zone around the focus point
   const fx = p.x + S.look;
@@ -1797,6 +1821,7 @@ const CONTROLS = [
   [['SHIFT'], 'HOLD: SANDEVISTAN, SLOWS TIME'],
   [['R-CLICK'], 'PICK UP / THROW AN ITEM'],
   [['S'], 'ROLL (DODGES, GOES UNDER LOW GAPS)'],
+  [['S', 'S+SPACE'], 'STANDING ON A THIN LEDGE: DROP DOWN'], // Justin, Dec 4 pm: "how can i drop from platforms"
   [['CTRL'], 'WALK'],
   [['M'], 'MUTE'],
   [['H', 'ESC'], 'PAUSE'],
@@ -2031,7 +2056,8 @@ function render() {
   else if (game.revealT > 0) drawStageReveal();
   if (game.paused) {
     if (game.state === 'title' || game.state === 'end') drawControls('CONTROLS');
-    else { drawPause(); drawControls('CONTROLS', 44, 72); drawSettings(72); }
+    else if (game.menu && game.menu.inPause) { hud.rect(0, 0, W, H, [6, 4, 10], 150); drawMenu(); }
+    else { drawPause(); drawControls('CONTROLS', 44, 72); } // screen shake and audio live in pause > SETTINGS now
   }
   if (game.showPerf) drawPerf();
   if (game.state !== 'title') drawGuide(cam);

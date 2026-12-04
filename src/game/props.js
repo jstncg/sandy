@@ -218,7 +218,9 @@ export function updateProps(state, ctx, dt, events) {
         if (p.cutAt) for (const s of p.strands) stepStrand(s, room, dt, state, p, events);
         if (!p.live) break;
         for (const q of cableSamples(p)) {
-          if (pl && inKit(pl, q.x, q.y)) { killKit('cable'); break; }
+          // a hanging live cable is a fixed hazard; once cut, its swinging ends only hurt enemies (Justin, Dec 4 pm: nothing
+          // that moves because Kit cut or triggered it may hurt Kit, only static hazards like the arcs)
+          if (pl && !p.cutAt && inKit(pl, q.x, q.y)) { killKit('cable'); break; }
         }
         for (const e of enemies) if (alive(e) && cableSamples(p).some((q) => inBody(e, q.x, q.y))) events.push({ type: 'propKill', e, dx: 0, dy: -1, by: 'cable' });
         break;
@@ -231,7 +233,7 @@ export function updateProps(state, ctx, dt, events) {
       case 'puddle':
         if (p.liveT <= 0) break;
         p.liveT -= dt;
-        if (pl && !pl.caught && standsOn(pl, p.x0, p.x1, p.y)) killKit('puddle');
+        // a puddle made live by a cut cable only kills enemies (same rule: a triggered hazard never hurts Kit)
         for (const e of enemies) if (alive(e) && standsOn(e, p.x0, p.x1, p.y)) events.push({ type: 'propKill', e, dx: 0, dy: -1, by: 'puddle' });
         break;
       case 'sign': {
@@ -267,7 +269,8 @@ export function updateProps(state, ctx, dt, events) {
         if (p.mode === 'closing') {
           p.frac = Math.min(1, p.frac + dt / p.close);
           const edge = top + h * p.frac;
-          if (pl && !pl.caught && pl.x + 3 > x0 && pl.x - 3 < x0 + TILE && pl.y > top && pl.y - (pl.h || 14) < edge - 1) killKit('shutter');
+          // it crushes men under it; Kit is pushed out to the side he's nearer instead (a triggered hazard never hurts Kit)
+          if (pl && !pl.caught && pl.x + 3 > x0 && pl.x - 3 < x0 + TILE && pl.y > top && pl.y - (pl.h || 14) < edge - 1) { pl.x = pl.x < x0 + TILE / 2 ? x0 - 3.5 : x0 + TILE + 3.5; pl.vx = 0; }
           for (const e of enemies) if (alive(e) && e.x + e.w / 2 > x0 && e.x - e.w / 2 < x0 + TILE && e.y > top && e.y - e.h < edge - 1) events.push({ type: 'propKill', e, dx: 0, dy: 1, by: 'shutter' });
           if (p.frac >= 1) { p.mode = 'closed'; setDoorTiles(room, p, SOLID); events.push({ type: 'noise', x: x0 + TILE / 2, y: top + h, r: 120 }, { type: 'shake', v: 2 }); }
         } else if (p.mode === 'closed' && p.opens.length && !enemies.some((e) => alive(e) && p.opens.includes(e.pocket) && (!pl || Math.sign(e.x - (x0 + TILE / 2)) === Math.sign(pl.x - (x0 + TILE / 2))))) {
