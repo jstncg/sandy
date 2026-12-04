@@ -27,6 +27,8 @@ The full history is in git (`git log`, and this file's own history: `git log -p 
   too hard"; 2-2's east end is just open now), live wire strips (`^`, the 3-2 and 4-3 pits are plain dips now), the
   1-2/1-3 hanging cables and puddles, the 4-1 red beams. `tools/e2e-hazards.mjs` checks every zone. check-reach still
   fails any lever reachable only through a live wall, if one ever comes back.
+- Boss arena: both side walls straight and solid (the door alcoves Kit hid in are filled; check-floors fails any open
+  tile in them). The 4-1 roof's mast arcs are gone. The Sandevistan meter is 200x10 with a 2x label.
 - 1-1 deflect lesson: past the first thug a gunman fires slow shots that can't kill; a mouse icon over Kit flashes
   the left button; Kit can't pass x 236 until one shot is slashed back (`lesson` on the zone, `tools/e2e-lesson.mjs`).
   Done once per session (`game.hints`), not saved across reloads.

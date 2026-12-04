@@ -365,8 +365,14 @@ async function rollCutBot(zone, kind, pickX, from, lead) { // stop short of a pa
 }
 {
   // 4-1: the mast's live arcs on the annex roof are gone (Justin, Dec 4 pm): Kit just walks on past the mast
-  let r = await arcsBot('4-1', [330, 144], -1, false);
-  check('4-1: no arcs left on the annex roof, and walking (no roll) along it Kit gets past the mast alive', !(r.arcs || []).some(Boolean) && r.passed && r.alive && r.deaths === 0, r);
+  const o41 = await open('4-1');
+  let r = await o41.ev((iso) => {
+    const g = __game, p = g.player; eval(iso)([]); p.x = 330; p.y = 144; __step(30);
+    const arcs = g.room.hazards.length; __key('KeyA', true); let f = 0; while (f++ < 300 && !p.caught && p.x > 60) __step(1); __key('KeyA', false); __step(10);
+    return { arcs, x: Math.round(p.x), alive: !p.caught && g.state === 'play', deaths: g.floor.deaths, frames: f };
+  }, ISOLATE.toString());
+  await o41.page.close();
+  check('4-1: no arcs on the annex roof; walking (no roll) Kit crosses it to the service door alive', r.arcs === 0 && r.x <= 60 && r.alive && r.deaths === 0, r);
   r = await arcsBot('4-2', [460, 224], 1, true);
   check('4-2: a roll carries Kit through the live arcs in the counting hall', r.passed && r.alive, r);
   r = await arcsBot('4-2', [460, 224], 1, false);
