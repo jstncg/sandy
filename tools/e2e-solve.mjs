@@ -155,6 +155,28 @@ for (const slow of [true, false]) {
   else check('2-3 (S8) control: at normal speed the second laser\'s shot lands inside the slash cooldown and kills Kit', !r.alive || r.deaths > 0, r);
   await page.close();
 }
+// 4-2 (S15, the vault): three gunmen in a row notice Kit together at the top of the stairwell. Their shots pass through
+// each other, so three bullets arrive inside one slash cooldown: slow time sends all three home; normal speed dies.
+for (const slow of [true, false]) {
+  const { page, ev } = await open('4-2');
+  const r = await ev((slow) => {
+    const g = __game, p = g.player, V = g.enemies.filter((e) => e.zone === '4-2' && e.group === 'vault');
+    for (const q of g.enemies) if (!V.includes(q)) { q.dead = true; q.x = -999; }
+    p.x = 1176; p.y = 352; p.vx = 0; p.vy = 0; p.graceT = 0; p.idleGrace = 0; __step(2);
+    const done = new Set(); let f = 0;
+    for (; f < 360 && !p.caught && !V.every((q) => q.dead); f++) {
+      p.x = 1176; p.vx = 0;
+      const b = g.bullets.filter((q) => q.owner === 'enemy' && !done.has(q) && Math.hypot(q.x - p.x, q.y - (p.y - 8)) < 34).sort((a, c) => Math.abs(a.x - p.x) - Math.abs(c.x - p.x))[0];
+      if (b) { if (slow) __key('ShiftLeft', true); if (p.slashCD <= 0 && !p.slash) { __click(b.from.x, b.from.y - 16); done.add(b); } }
+      __step(1);
+    }
+    __key('ShiftLeft', false);
+    return { n: V.length, sent: done.size, dead: V.filter((q) => q.dead).length, alive: !p.caught, deaths: g.floor.deaths, frames: f };
+  }, slow);
+  if (slow) check('4-2 (S15): in slow time Kit sends all three vault gunmen\'s shots home and lives', r.n === 3 && r.dead === 3 && r.alive && r.deaths === 0, r);
+  else check('4-2 (S15) control: at normal speed the vault\'s shots land inside one slash cooldown and kill Kit', !r.alive || r.deaths > 0, r);
+  await page.close();
+}
 { // 2-3: the finale's honest gap: a running jump from the west balcony lands on the skybridge (7 tiles across, 4 up)
   const { page, ev } = await open('2-3');
   const r = await ev((a) => {
@@ -567,33 +589,18 @@ for (const [zone, kx, ky] of [['1-2', 662, 272], ['1-3', 884, 352]]) {
   await page.close();
 }
 // ---- Stage 3 (Skyline, Justin's rebuilt k4-k6, Dec 4) ----
-{ // 3-1 (S10, Dec 4 slow-time pass): the street brute faces Kit with the shotgunner behind him. A blade can't get through
-  // his guard, but the shotgunner's spread at Kit takes him in the back (crossfire). Mechanic check (Kit untouchable).
+{ // 3-1: down on the street the brute has his back turned: walk up behind him and cut him (a BACKSTAB), Kit alive
   const { page, ev } = await open('3-1');
   const r = await ev(() => {
-    const g = __game, p = g.player, b = g.enemies.find((e) => e.kind === 'brute' && e.zone === g.zone.id && e.y === 320), sg = g.enemies.find((e) => e.kind === 'shotgunner' && e.zone === g.zone.id && e.y === 320);
-    for (const e of g.enemies) if (e !== b && e !== sg) { e.dead = true; e.x = -999; }
-    let f = 0; for (; f < 300 && !b.dead; f++) { p.x = 1120; p.y = 320; p.vx = 0; p.invuln = 99; __step(1); }
-    return { secs: +(f / 60).toFixed(2), brute: [b.x | 0, b.facing], sg: sg.x | 0, dead: b.dead, tag: b.styleTag || null };
+    const g = __game, p = g.player, b = g.enemies.find((e) => e.kind === 'brute' && e.zone === g.zone.id && e.y === 320); // the street brute
+    for (const e of g.enemies) if (e !== b) { e.dead = true; e.x = -999; }
+    p.x = 1000; p.y = 320; p.vx = 0; p.vy = 0; __step(2);
+    __key('KeyD', true); let f = 0;
+    while (f++ < 240 && p.x < b.x - 26 && !p.caught) __step(1);
+    __key('KeyD', false); __click(b.x, b.y - 16); __step(20);
+    return { frames: f, dead: b.dead, tag: b.styleTag || null, alive: !p.caught && g.state === 'play', deaths: g.floor.deaths };
   });
-  check('3-1 (S10): the shotgunner\'s spread at Kit kills the brute standing between them (CROSSFIRE)', r.dead && r.tag === 'CROSSFIRE', r);
-  await page.close();
-}
-{ // a gunman never fires through an ally (Dec 4): with a man standing in his line he holds fire
-  const { page, ev } = await open('3-1');
-  const r = await ev(() => {
-    const g = __game, p = g.player, gun = g.enemies.find((e) => e.kind === 'gunman' && e.zone === g.zone.id), t = g.enemies.find((e) => e.kind === 'thug' && e.zone === g.zone.id);
-    for (const e of g.enemies) if (e !== gun && e !== t) { e.dead = true; e.x = -999; }
-    const shots = new Set(); let f = 0;
-    for (; f < 240; f++) {
-      p.x = gun.x + gun.facing * 120; p.y = gun.y; p.vx = 0; p.invuln = 99;
-      t.x = gun.x + gun.facing * 60; t.y = gun.y; t.vx = 0; t.state = 'patrol'; t.act = null;
-      if (f === 2) { gun.state = 'fight'; gun.act = 'move'; gun.hunt = true; }
-      __step(1); for (const b of g.bullets) if (b.from === gun) shots.add(b);
-    }
-    return { shots: shots.size, thugDead: t.dead };
-  });
-  check('a gunman holds fire while an ally stands between him and Kit', r.shots === 0 && !r.thugDead, r);
+  check('3-1: walking up behind the street brute and slashing kills him (BACKSTAB), Kit alive', r.dead && r.tag === 'BACKSTAB' && r.alive && r.deaths === 0, r);
   await page.close();
 }
 { // 3-1: the gap after the start is a fall to death: walking off the start roof ends the try

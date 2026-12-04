@@ -30,9 +30,8 @@ export const FLOOR = {
         T(200, 192, 1, [184, 264]), G(308, 160, 1, 4), SG(440, 192, -1, 3.5),
         T(620, 160, 1, [580, 680]), BR(744, 160, 1),
         T(590, 216, -1, [540, 656]), SG(800, 216, -1, 3.5),
-        // S10 (Dec 4 slow-time pass): the street brute now FACES Kit with the shotgunner behind him. A blade can't get
-        // past his guard, but the shotgunner's pellets hit his back (crossfire): stand so he's in the line, roll.
-        T(1030, 320, 1, [1000, 1100]), BR(1180, 320, -1), SG(1270, 320, -1, 3),
+        // The street brute has his back to Kit (a quiet backstab), the shotgunner past him watching the street.
+        T(1030, 320, 1, [1000, 1100]), BR(1180, 320, 1), SG(1270, 320, -1, 3),
       ],
       items: [], props: [],
     },

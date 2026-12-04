@@ -819,7 +819,7 @@ function scoreKill(ev, p) {
   if (ev.e && ev.e.styleTag === 'ENVIRONMENT') { pts += 150; tag = 'ENVIRONMENT +150'; }
   else if (ev.e && ev.e.styleTag === 'BACKSTAB') { pts += 100; tag = 'BACKSTAB +100'; }
   else if (ev.e && ev.e.styleTag === 'UNSEEN') { pts += 100; tag = 'UNSEEN +100'; } // Dec 4 slow-time pass: he never saw Kit
-  else if (ev.e && ev.e.styleTag === 'CROSSFIRE') { pts += 150; tag = 'CROSSFIRE +150'; } // his friend's shot // the brute / parry lesson landing, said out loud
+ // the brute / parry lesson landing, said out loud
   else if (!p.grounded) { pts += 50; tag = 'AIR +50'; }
   c.tag = tag; fl.score += pts; fl.bestCombo = Math.max(fl.bestCombo, c.n);
 }

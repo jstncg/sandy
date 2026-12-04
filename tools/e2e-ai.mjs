@@ -4,7 +4,6 @@
 //   - Kit (untouchable, standing still) is placed on up to 5 floor runs spread over the zone; every man is alerted and
 //     hunts for 8 s. No man may die (Kit never attacks, so any death is a self-kill: arc, pit, live strip, fall), and
 //     no man may fall more than 10 px except on a planned drop (nav.js, after a pause at the edge).
-//   A crossfire kill (a man hit by another man's shot at Kit, Dec 4 slow-time pass) is the game working, so it is counted apart.
 //   - Gunmen who start on another storey than Kit, where nav.js finds a reachable spot with a clear shot: how many get
 //     a clear shot (or fire) within 8 s (>= 80%).
 //   - Line of sight: a kill seen through no wall or floor wakes only the witnesses; a man on the floor below (no line
@@ -57,7 +56,7 @@ for (const F of floors) {
           for (const bl of g.bullets) if (!seen.has(bl)) { seen.add(bl); if (bl.from) fired.add(bl.from); }
           for (const e of men) {
             const t = T.get(e);
-            if (e.dead) { if (!t.dead) { t.dead = true; if (e.styleTag === 'CROSSFIRE') { out.crossfire = (out.crossfire || 0) + 1; continue; } out.selfKills.push({ zone: z.id, kind: e.kind, x: Math.round(e.x), y: Math.round(e.y), tag: e.styleTag, kit: [s.x, s.y] }); } continue; }
+            if (e.dead) { if (!t.dead) { t.dead = true; out.selfKills.push({ zone: z.id, kind: e.kind, x: Math.round(e.x), y: Math.round(e.y), tag: e.styleTag, kit: [s.x, s.y] }); } continue; }
             if (e.hidden) { t.wasAir = false; t.gy = null; continue; }
             if (e.air) { t.wasAir = true; t.airMax = Math.max(t.airMax, e.y); if (e.navJump) t.planned = true; }
             else {
@@ -75,7 +74,7 @@ for (const F of floors) {
     }, zi);
     total.selfKills.push(...r.selfKills); total.falls.push(...r.falls); total.drops += r.drops; total.gunHunts += r.gunHunts; total.gunFired += r.gunFired; total.runs += r.spots;
     if (r.gunDbg) console.log(JSON.stringify(r.gunDbg.slice(0, 8)));
-    console.log(`  ${r.zone}: ${r.spots} Kit spots, self-kills ${r.selfKills.length}, crossfire ${r.crossfire || 0}, ledge falls ${r.falls.length}, planned drops ${r.drops}, gunmen on another storey fired ${r.gunFired}/${r.gunHunts} (${r.ms} ms)`);
+    console.log(`  ${r.zone}: ${r.spots} Kit spots, self-kills ${r.selfKills.length}, ledge falls ${r.falls.length}, planned drops ${r.drops}, gunmen on another storey fired ${r.gunFired}/${r.gunHunts} (${r.ms} ms)`);
   }
   check(`floor ${F}: no page errors`, !errs.length, errs.slice(0, 2));
   await page.close();

@@ -26,7 +26,6 @@ export const ENEMY_KINDS = {
 };
 export const ENEMY_TUNE = {
   SEE_FRONT: 320, SEE_BACK: 40, SEE_BACK_SNEAK: 24, SEE_DY: 130, // Dec 4 slow-time pass: blind backs (was 190), so a man on his own can be walked up on; Ctrl-walk gets closer
-  CROSSFIRE: true, // Dec 4 slow-time pass: enemy bullets and pellets kill other men (not the shooter); a brute's guard still blocks from the front
   NOTICE: 0.07, // sharper eyes (Justin, Dec 3: 'completely clueless' up close)
   LOSE_DIST: 320, LOSE_TIME: 3, // Dec 4 fix: these sat inside the comment above, so ET.LOSE_DIST was undefined and no man ever gave up a chase
   GRAVITY: 830, MAX_FALL: 330, ACCEL: 700,
@@ -431,22 +430,7 @@ function followNav(e, room, dt, K) {
 // When a presser starts his wind-up, a partner within reach starts his within 0.1 s, so they swing together.
 // Gunmen keep shooting over the top (fightGunman). Group mates (def `group`) notice together (main.js 'alert').
 const HOLD0 = 52, HOLD_STEP = 16, SYNC = 0.1;
-// Allies in the line of fire (Dec 4 slow-time pass): a gunman never fires through a living ally; he steps for a clear
-// line instead. So crossfire is what Kit makes happen (a man walks into a shot in flight, a shotgunner's spread, Kit
-// steps aside in slow time with a man behind him), not something a row of gunmen does to itself at normal speed.
-let ALLIES = [];
-function allyInLine(e, x0, y0, x1, y1) {
-  const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 4);
-  for (const q of ALLIES) {
-    if (q === e || q.dead || q.hidden) continue;
-    const hw = q.w / 2 + 1, top = q.y - q.h;
-    if (Math.max(x0, x1) < q.x - hw || Math.min(x0, x1) > q.x + hw) continue;
-    for (let k = 1; k < n; k++) { const t = k / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t; if (Math.abs(x - q.x) <= hw && y >= top && y <= q.y) return true; }
-  }
-  return false;
-}
 export function coordinate(enemies, p, room, zoneId) {
-  ALLIES = enemies.filter((q) => q.zone === zoneId && !q.dead && q.kind !== 'turret');
   const f = [];
   for (const e of enemies) {
     e.hold = 0;
@@ -527,7 +511,7 @@ function fightGunman(e, p, room, dt, events, bullets, K, dx, dy, dist) {
   let tv = 0;
   const s = shoulder(e), tx = p.x, ty = p.y - 8;
   const laser = e.kind === 'gunman';
-  const los = clearLine(room, s.x, s.y, tx, ty) && !(laser && allyInLine(e, s.x, s.y, tx, ty)); // an ally in the way blocks a rifle like a wall
+  const los = clearLine(room, s.x, s.y, tx, ty);
   e.cool -= dt;
   if (e.act === 'aim') {
     e.actT -= dt;
@@ -812,11 +796,6 @@ export function updateBullets(bullets, enemies, room, p, dt, events) {
       if (b.owner === 'enemy') {
         if (!p.caught && !(p.invuln > 0) && b.x + 1 > p.x - 3 && b.x - 1 < p.x + 3 && b.y + 1 > p.y - 14 && b.y - 1 < p.y) {
           events.push({ type: 'killPlayer', by: b.kind === 'pellet' ? 'pellet' : 'bullet', src: b.from || null, x: b.x, y: b.y }); gone = true;
-        }
-        if (!gone && ET.CROSSFIRE) for (const e of enemies) { // crossfire: a shot meant for Kit kills the man in its way
-          if (e === b.from || e.dead || e.hidden || e.kind === 'turret' || !bodyHit(e, b.x, b.y, 1)) continue;
-          if (e.kind === 'brute' && !(e.staggerT > 0) && hitsFront(e, b.vx)) { events.push({ type: 'spark', x: b.x, y: b.y }, { type: 'block', e, x: b.x, y: b.y }); gone = true; break; }
-          e.styleTag = 'CROSSFIRE'; killEnemy(e, b.vx, b.vy, events); events.push({ type: 'crossfire', e, x: b.x, y: b.y }); gone = true; break;
         }
       } else {
         const r = thrown ? 3 : 2;

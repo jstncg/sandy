@@ -59,10 +59,9 @@ export const FLOOR = {
         T(152, 416, -1),
         E('shotgunner', 520, 480, 1),
         E('brute', 672, 480, -1), T(800, 480, 1, [760, 880]), E('parry', 1000, 480, -1),
-        // The vault (Dec 4 slow-time pass): three gunmen in a row at the top of the stairwell, facing it. A gunman never
-        // fires through an ally, so they shoot one at a time down the row: send each shot back, one by one, or roll
-        // under and cut. (Tried as a three-bullets-at-once puzzle; in a row they can't all shoot at once, so it is a
-        // hard gunfight, not a slow-time puzzle.)
+        // S15, the vault (Dec 4 slow-time pass): three gunmen in a row at the top of the stairwell, facing it, notice
+        // together. Shots pass through other men (no crossfire), so all three fire at once and the bullets land inside one
+        // slash cooldown: only slow time sends each home (e2e-solve proves both ways).
         { ...E('gunman', 960, 352, 1, null, 0), group: 'vault' }, { ...E('gunman', 1040, 352, 1, null, 0), group: 'vault' }, { ...E('gunman', 1110, 352, 1, null, 0), group: 'vault' },
         E('brute', 520, 352, 1), T(400, 352, 1, null, 4),
         T(136, 224, 1), T(224, 224, -1, [176, 232]), E('gunman', 184, 160, 1, null, 3),
@@ -90,7 +89,8 @@ export const FLOOR = {
       enemies: [
         T(120, 160, 1, null, 3), E('gunman', 264, 160, 1, null, 3),
         // S16 (Dec 4 slow-time pass): Kit comes in from the scaffold; the brute faces him with the shotgunner behind and
-        // the parry thug in front. Pellets fired at Kit hit both in the back (crossfire).
+        // the parry thug in front. Enemy shots pass through other men (Justin, Dec 4: no crossfire),
+        // so read the shotgunner's pump past the brute's shoulder and roll it.
         E('shotgunner', 90, 288, 1), E('brute', 180, 288, 1), E('parry', 280, 288, 1),
         E('parry', 600, 192, -1), T(680, 416, -1, [600, 728]),
         E('gunman', 784, 160, -1, null, 3),

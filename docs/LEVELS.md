@@ -16,9 +16,8 @@ fine sometimes, just not everywhere. This file is the rule set for every section
 3. **Backs are blind.** A man senses Kit 40 px behind him, or 24 px if Kit is Ctrl-walking (a brute senses 24 either
    way). Slash range is 30, so a careful approach gets the backstab (UNSEEN +100 if he never noticed).
 4. **Use the world, not just the blade.** Kit can make these happen:
-   - Crossfire: a shotgunner's spread, or a shot Kit steps out of, kills the men it hits. A brute's front stops it.
-   - A gunman never fires through a living ally, so men standing in a row shoot one at a time. A row of gunmen is a
-     gunfight, not a puzzle.
+   - No crossfire (Justin, Dec 4): an enemy shot passes through other men and only kills Kit. Several gunmen in a row
+     therefore all fire at once. That is a slow-time beat, like the 4-2 vault.
    - A shot Kit sends back, or an item he throws, does what a slash does to a prop: throws a lever, cuts a cable,
      drops a sign, flings a door open.
    - Armored lasers only spark when slashed. Send their own shot back to kill them.
@@ -31,7 +30,7 @@ fine sometimes, just not everywhere. This file is the rule set for every section
    - how many men can be approached unseen from behind
 
    `node tools/e2e-ai.mjs` checks three things: no man kills himself, no man falls off a ledge, and gunmen reach a
-   clear shot. It counts crossfire kills separately.
+   clear shot.
 
 ## Numbers (stages 1 to 4)
 
@@ -43,8 +42,7 @@ fine sometimes, just not everywhere. This file is the rule set for every section
 
 ## What didn't work (keep it out)
 
-- The 4-2 vault as "three bullets at once": the three gunmen stood in a row. At first they shot each other (crossfire).
-  With the ally rule, they take turns. Either way it was no puzzle, so it is now a gunfight. A real simultaneous threat
-  needs shooters on different lines, like 2-3's wall laser plus ceiling laser.
+- Crossfire (enemy shots killing other men) was tried on Dec 4 and cut by Justin. With it, a row of gunmen shot each
+  other dead at normal speed, and men killed each other in pile-ups (about 7 per section in e2e-ai).
 - S8's first layout put the two lasers' sight ranges where they never overlapped. Check any "both at once" beat with
   a bot before calling it a puzzle.
