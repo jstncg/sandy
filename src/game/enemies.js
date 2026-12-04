@@ -620,10 +620,8 @@ export function slashEnemies(enemies, p, hitFn, room, events) {
       knockBack(p, e, room);
       return; // the slash is spent
     }
-    if (e.kind === 'turret' && e.armored) { // an armoured wall gun: the blade sparks off; only its own shot sent back breaks it
-      events.push({ type: 'block', e, x: e.x, y: e.y - e.h / 2 }, { type: 'spark', x: e.x, y: e.y - e.h / 2 });
-      return;
-    }
+    // armoured wall guns break to a slash too (Justin, Dec 4 pm: "i should be able to slash it and itll break. it shouldnt be
+    // deflect only"); a deflected shot still breaks any turret
     if ((e.kind === 'brute' || (e.kind === 'parry' && !(e.staggerT > 0) && e.act !== 'recover')) && !inFront(e, p)) e.styleTag = 'BACKSTAB'; // read by main's score
     else if (e.kind !== 'turret' && e.state === 'patrol' && !e.hunt) e.styleTag = 'UNSEEN'; // he never knew Kit was there
     killEnemy(e, p.slash.dx, p.slash.dy, events, { cut: e.kind !== 'turret' });

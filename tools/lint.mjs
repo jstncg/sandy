@@ -81,7 +81,7 @@ rule('test-guard', 'every tools/e2e-*.mjs defines MIN_CHECKS and exits 1 when fe
   fs.readdirSync(path.join(root, 'tools')).filter((f) => /^e2e-.*\.mjs$/.test(f)).filter((f) => !/MIN_CHECKS/.test(read(`tools/${f}`)) && !NO_GUARD_YET.has(f.replace('.mjs', ''))).map((f) => `tools/${f}: no MIN_CHECKS guard`));
 
 // 5. Agent-facing docs only point at files that exist (stale docs were the biggest source of wrong instructions).
-const DOCS = ['CLAUDE.md', 'AGENTS.md', 'REQUESTS.md', 'STATUS.md', ...walk('docs', '.md').filter((f) => !f.startsWith('docs/status/') && !f.startsWith('docs/archive/'))];
+const DOCS = ['CLAUDE.md', 'PROMPT.md', 'AGENTS.md', 'REQUESTS.md', 'STATUS.md', ...walk('docs', '.md').filter((f) => !f.startsWith('docs/status/') && !f.startsWith('docs/archive/'))];
 rule('doc-links', 'every `path/with/a/slash.ext` named in an agent-facing doc exists in the repo', () => {
   const bad = [];
   for (const f of DOCS.filter((f) => fs.existsSync(path.join(root, f)))) {

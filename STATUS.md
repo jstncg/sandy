@@ -31,3 +31,7 @@ The full history is in git (`git log`, and this file's own history: `git log -p 
 Dec 4, 17:55 UTC: one deploy candidate = gameplay batch + level redesign (blind backs yes, crossfire no, Justin's card) +
 3x art (Air M4 real GPU: max frame 33 ms, 0 over 50 ms). tools/test.mjs no longer passes suites a path (e2e-ai had
 been checking nothing under the runner); retired room-mode suites e2e-k/m/s/t left out of --all.
+
+Dec 4, 19:25 UTC (Justin, live build): camera keeps up (tools/e2e-camera.mjs: 266 px ahead at a run, was 192),
+armoured turrets break to a slash, audio settings (title + pause), triggered hazards never hurt Kit (tools/e2e-hazards.mjs),
+drop-through on the controls card. All suites green.

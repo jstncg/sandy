@@ -535,15 +535,19 @@ for (const slow of [true, false]) {
   await page.close();
 }
 for (const [zone, kx, ky] of [['1-2', 662, 272], ['1-3', 884, 352]]) {
-  // Armored wall lasers (Dec 4 slow-time pass, S2/S4): a jump-slash only sparks off one; its own shot sent back kills it
+  // Armored wall lasers (Dec 4 slow-time pass, S2/S4). Justin, Dec 4 pm: a slash breaks them too, not only a deflect
   const { page, ev } = await open(zone);
   const r = await ev(([kx, ky]) => {
-    const g = __game, p = g.player, zid = g.zone.id, t = g.enemies.find((q) => q.zone === zid && q.kind === 'turret');
+    const g = __game, p = g.player, zid = g.zone.id; let t = g.enemies.find((q) => q.zone === zid && q.kind === 'turret');
     for (const q of g.enemies) if (q !== t) { q.dead = true; q.x = -999; }
     p.x = kx; p.y = ky; p.invuln = 99; __step(2); __key('KeyW', true); __step(1); let f = 0;
     for (; f < 40 && p.vy < 0; f++) __step(1);
     __click(t.x, t.y); __step(1); __key('KeyW', false); __step(30);
-    const slashed = t.dead; p.x = kx; p.y = ky; p.vx = p.vy = 0; p.invuln = 0; p.graceT = 0; p.idleGrace = 0; __step(2);
+    const slashed = t.dead;
+    // then, on a fresh try, its own shot sent back breaks it too
+    __resetZone('restart'); g.state = 'play'; g.readyT = 0; g.respawnFreeze = 0; t = g.enemies.find((q) => q.zone === zid && q.kind === 'turret');
+    for (const q of g.enemies) if (q !== t) { q.dead = true; q.x = -999; }
+    p.x = kx; p.y = ky; p.vx = p.vy = 0; p.invuln = 0; p.graceT = 0; p.idleGrace = 0; __step(2);
     let sent = false; for (f = 0; f < 400 && !t.dead && !p.caught; f++) {
       p.x = kx; p.vx = 0;
       const b = g.bullets.find((q) => q.owner === 'enemy' && Math.hypot(q.x - p.x, q.y - (p.y - 8)) < 34);
@@ -553,7 +557,7 @@ for (const [zone, kx, ky] of [['1-2', 662, 272], ['1-3', 884, 352]]) {
     __key('ShiftLeft', false); __step(10);
     return { slashed, sent, dead: t.dead, tag: t.styleTag || null, alive: !p.caught, cleared: !!g.zone.cleared };
   }, [kx, ky]);
-  check(`${zone}: a jump-slash only sparks off the armored wall laser; its own shot sent back kills it (and opens the gate)`, !r.slashed && r.sent && r.dead && r.alive && r.cleared, r);
+  check(`${zone}: a jump-slash breaks the armored wall laser, and so does its own shot sent back (which opens the gate)`, r.slashed && r.sent && r.dead && r.alive && r.cleared, r);
   await page.close();
 }
 { // 1-2: every thug down is not enough while the wall laser stands (mustKill); cutting it opens the gate

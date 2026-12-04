@@ -60,7 +60,7 @@ check('New Game starts stage 1 and saves it', ng.state === 'play' && ng.floor ==
 // pause -> quit to menu
 await page.evaluate(() => { __press('Escape'); });
 const paused = await page.evaluate(() => __game.paused);
-await page.evaluate(() => { __press('ArrowDown'); __press('ArrowDown'); __press('Enter'); __step(3); });
+await page.evaluate(() => { __press('ArrowDown'); __press('ArrowDown'); __press('ArrowDown'); __press('Enter'); __step(3); }); // RESUME, SETTINGS, RESTART STAGE, QUIT TO MENU
 m = await page.evaluate(() => __menu()); it = await items();
 check('Quit to Menu lands on the main menu with Continue on', paused && m && m.state === 'title' && m.page === 'main' && !it[0].off && m.sel === 0 && !m.paused, { paused, m, cont: it[0] });
 // later save: stages 1-2 beaten, ending seen
