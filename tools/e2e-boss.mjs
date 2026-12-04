@@ -118,7 +118,8 @@ const shot = (page, name) => page.screenshot({ path: path.join(out, name + '.png
   const d = await ev(() => {
     const g = __game, p = g.player; p.graceT = 0; p.idleGrace = 0; p.invuln = 0;
     let f = 0; while (f++ < 900 && g.floor.deaths === 0) __step(1);
-    __step(5); const B = g.boss, o = { deaths: g.floor.deaths, state: B.state, x: Math.round(B.x), py: Math.round(p.y) };
+    const B0 = g.boss; f = 0; while (f++ < 600 && (g.state !== 'play' || g.boss === B0)) __step(1); // the restart (rewind first)
+    __step(2); const B = g.boss, o = { deaths: g.floor.deaths, state: B.state, x: Math.round(B.x), py: Math.round(p.y) };
     let k = 0; while (k++ < 200 && B.state === 'enter') __step(1); o.after = B.state; o.secs = +(k / 60).toFixed(2);
     return o;
   });

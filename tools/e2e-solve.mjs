@@ -133,80 +133,151 @@ if (false) { // 3-6: (thugs already down) walk at the shotgunner, roll through t
     await page.close();
   }
 }
-{ // 4-2: stop short of the parry thug, roll through his swing (early or late in the wind-up), cut him in recovery
+// Stage 4 (Justin's Dec 4 layout: 4-1 Annex Climb, 4-2 Counting House, 4-3 Pagoda Roofs). Each bot clears the other
+// men so it tests the one answer it names.
+const ISOLATE = (keep) => { for (const q of __game.enemies) if (!keep.includes(q)) { q.dead = true; q.x = -999; } };
+{ // 4-1: the parry thug at the foot of the light-well: stop short, roll through his swing, cut him in recovery
   for (const lead of [0.05, 0.2]) {
-    const { page, ev } = await open('4-2');
-    const r = await ev((lead) => {
-      const g = __game, p = g.player, e = g.enemies.find((q) => q.kind === 'parry'); let f = 0, rolled = -1, slashed = -1;
-      __key('KeyD', true);
+    const { page, ev } = await open('4-1');
+    const r = await ev(([lead, iso]) => {
+      const ISOLATE = eval(iso);
+      const g = __game, p = g.player, e = g.enemies.find((q) => q.kind === 'parry'); let f = 0, rolled = -1;
+      ISOLATE([e]); p.x = e.x + 90; p.y = e.y; __step(2);
+      __key('KeyA', true);
       for (; f < 600 && !p.caught && !e.dead; f++) {
-        if (rolled < 0 && Math.abs(e.x - p.x) < 34) __key('KeyD', false);
-        if (rolled < 0 && e.act === 'windup' && e.actT < lead) { __key('KeyD', true); __key('KeyS', true); __step(1); __key('KeyS', false); __key('KeyD', false); rolled = f; continue; }
-        if (rolled >= 0 && (!(p.roll > 0) || Math.sign(e.x - p.x) !== p.rollDir)) { // no slash lunge (Dec 3): once past him, cut out of the roll or step back in
+        if (rolled < 0 && Math.abs(e.x - p.x) < 34) __key('KeyA', false);
+        if (rolled < 0 && e.act === 'windup' && e.actT < lead) { __key('KeyA', true); __key('KeyS', true); __step(1); __key('KeyS', false); __key('KeyA', false); rolled = f; continue; }
+        if (rolled >= 0 && (!(p.roll > 0) || Math.sign(e.x - p.x) !== p.rollDir)) {
           const d = e.x - p.x, tk = d < 0 ? 'KeyA' : 'KeyD', ok = d < 0 ? 'KeyD' : 'KeyA'; __key(ok, false); __key(tk, Math.abs(d) > 20);
-          if (Math.abs(d) < 28 && !p.slash && p.slashCD <= 0 && (e.kind !== 'parry' || e.act === 'recover')) { if (slashed < 0) slashed = f; __click(e.x, e.y - 12); }
+          if (Math.abs(d) < 32 && !p.slash && p.slashCD <= 0 && e.act === 'recover') __click(e.x, e.y - 12); // SLASH_RANGE is 30 plus his half width
         }
         if (rolled >= 0 && f > rolled + 70) break;
         __step(1);
       }
-      __key('KeyD', false);
-      return { lead, dead: e.dead, alive: !p.caught, deaths: g.floor.deaths };
-    }, lead);
-    check(`4-2: roll through the parry thug's swing (${lead} s before it) and cut him in recovery`, r.dead && r.alive && r.deaths === 0, r);
+      __key('KeyA', false); __key('KeyD', false);
+      return { lead, rolled, dead: e.dead, alive: !p.caught, deaths: g.floor.deaths };
+    }, [lead, ISOLATE.toString()]);
+    check(`4-1: roll through the parry thug's swing (${lead} s before it) and cut him in recovery`, r.dead && r.alive && r.deaths === 0, r);
     await page.close();
   }
 }
-{ // 4-7: an angry brute (already fighting, no item): roll through his swing, cut him while his guard is down / back is turned
-  for (const lead of [0.05, 0.25]) {
-    const { page, ev } = await open('4-7');
-    const r = await ev((lead) => {
-      const g = __game, p = g.player, e = g.enemies.find((q) => q.kind === 'brute'); let f = 0, rolled = -1, slashed = -1;
-      for (const q of g.enemies) if (q !== e) { q.dead = true; q.x = -999; }
-      p.x = e.x - 30; p.y = e.y; __step(2); e.state = 'fight'; e.act = 'chase';
-      for (; f < 600 && !p.caught && !e.dead; f++) {
-        if (rolled < 0 && e.act === 'windup' && e.actT < lead) { __key('KeyD', true); __key('KeyS', true); __step(1); __key('KeyS', false); __key('KeyD', false); rolled = f; continue; }
-        if (rolled >= 0 && (!(p.roll > 0) || Math.sign(e.x - p.x) !== p.rollDir)) { // no slash lunge (Dec 3): once past him, cut out of the roll or step back in
-          const d = e.x - p.x, tk = d < 0 ? 'KeyA' : 'KeyD', ok = d < 0 ? 'KeyD' : 'KeyA'; __key(ok, false); __key(tk, Math.abs(d) > 20);
-          if (Math.abs(d) < 28 && !p.slash && p.slashCD <= 0 && (e.kind !== 'parry' || e.act === 'recover')) { if (slashed < 0) slashed = f; __click(e.x, e.y - 14); }
-        }
-        if (rolled >= 0 && f > rolled + 70) break;
-        __step(1);
-      }
-      return { lead, dead: e.dead, alive: !p.caught, rolled, slashed };
-    }, lead);
-    check(`4-7: roll through a fighting brute's swing (${lead} s before it) and cut him`, r.dead && r.alive, r);
-    await page.close();
-  }
-}
-{ // 4-3: walk up to the first shop door and slash it open into the brute standing behind it
-  const { page, ev } = await open('4-3');
-  const r = await ev(() => {
-    const g = __game, p = g.player, b = g.enemies.find((q) => q.kind === 'brute'); let f = 0;
-    const door = g.room.props ? null : null;
-    __key('KeyD', true); while (f++ < 300 && p.x < 306 && !p.caught) __step(1); __key('KeyD', false);
-    __click(p.x + 30, p.y - 12); __step(40);
+{ // 4-1: walk up to the arcade shutter from the street and slash it open into the brute standing behind it
+  const { page, ev } = await open('4-1');
+  const r = await ev((iso) => {
+    const ISOLATE = eval(iso);
+    const g = __game, p = g.player, b = g.enemies.find((q) => q.kind === 'brute' && q.y > 400); let f = 0;
+    ISOLATE([b]); __step(2);
+    __key('KeyA', true); while (f++ < 400 && p.x > 812 && !p.caught) __step(1); __key('KeyA', false);
+    __click(p.x - 30, p.y - 12); __step(40);
     return { frames: f, px: Math.round(p.x), dead: b.dead, alive: !p.caught, deaths: g.floor.deaths };
-  });
-  check('4-3: slashing the shop door open knocks out the brute behind it', r.dead && r.alive, r);
+  }, ISOLATE.toString());
+  check('4-1: slashing the arcade shutter open knocks out the brute behind it', r.dead && r.alive, r);
   await page.close();
 }
-{ // 4-3: Kit drops back out of the zone's box into 4-2's floor below; the camera must follow him, not stay on 4-3
+{ // 4-3: the live arcs off the dead sign mast on the den roof: a roll gets through, walking into them kills
+  for (const roll of [true, false]) {
+    const { page, ev } = await open('4-3');
+    const r = await ev(([roll, iso]) => {
+      const ISOLATE = eval(iso);
+      const g = __game, p = g.player, arcs = g.room.hazards.filter((z) => z.arc), ax = Math.min(...arcs.map((z) => z.x)), ax1 = Math.max(...arcs.map((z) => z.x + z.w));
+      ISOLATE([]); __step(40); let f = 0, rolled = -1;
+      __key('KeyD', true);
+      for (; f < 400 && !p.caught && p.x < ax1 + 30; f++) {
+        if (roll && rolled < 0 && p.x > ax - 40) { __key('KeyS', true); __step(1); __key('KeyS', false); rolled = f; continue; }
+        __step(1);
+      }
+      __key('KeyD', false); __step(10);
+      return { roll, rolled, arcs: [ax, ax1], px: Math.round(p.x), alive: !p.caught && g.state === 'play', deaths: g.floor.deaths };
+    }, [roll, ISOLATE.toString()]);
+    if (roll) check('4-3: a roll carries Kit through the live arcs on the den roof, alive', r.alive && r.px > r.arcs[1], r);
+    else check('4-3 control: walking into the live arcs kills Kit', !r.alive || r.deaths > 0, r);
+    await page.close();
+  }
+}
+// Shared stage 4 bots, run on every section so each one's answers are proven (Dec 4).
+async function arcsBot(zone, start, dir, roll) { // walk at a curtain of live arcs and roll through it (or don't)
+  const { page, ev } = await open(zone);
+  const r = await ev(([start, dir, roll, iso]) => {
+    const ISOLATE = eval(iso);
+    const g = __game, p = g.player, arcs = g.room.hazards.filter((z) => z.arc && Math.abs(z.x - start[0]) < 160);
+    const ax = Math.min(...arcs.map((z) => z.x)), ax1 = Math.max(...arcs.map((z) => z.x + z.w));
+    ISOLATE([]); p.x = start[0]; p.y = start[1]; __step(30); let f = 0, rolled = -1;
+    const k = dir > 0 ? 'KeyD' : 'KeyA', near = (x) => (dir > 0 ? x > ax - 40 : x < ax1 + 40), past = (x) => (dir > 0 ? x > ax1 + 20 : x < ax - 20);
+    __key(k, true);
+    for (; f < 400 && !p.caught && !past(p.x); f++) { if (roll && rolled < 0 && near(p.x)) { __key('KeyS', true); __step(1); __key('KeyS', false); rolled = f; continue; } __step(1); }
+    __key(k, false); __step(10);
+    return { arcs: [ax, ax1], px: Math.round(p.x), passed: past(p.x), alive: !p.caught && g.state === 'play', deaths: g.floor.deaths };
+  }, [start, dir, roll, ISOLATE.toString()]);
+  await page.close(); return r;
+}
+async function shutterBot(zone, pick, stopX, dir) { // walk up to a shutter and slash it open into the man behind it
+  const { page, ev } = await open(zone);
+  const r = await ev(([pick, stopX, dir, iso]) => {
+    const ISOLATE = eval(iso);
+    const g = __game, p = g.player, b = g.enemies.find((q) => q.kind === pick[0] && Math.abs(q.x - pick[1]) < 4 && Math.abs(q.y - pick[2]) < 4);
+    ISOLATE([b]); p.x = stopX - dir * 80; p.y = pick[2]; __step(20); let f = 0;
+    const k = dir > 0 ? 'KeyD' : 'KeyA'; __key(k, true);
+    while (f++ < 300 && (dir > 0 ? p.x < stopX : p.x > stopX) && !p.caught) __step(1);
+    __key(k, false); __click(p.x + dir * 30, p.y - 12); __step(40);
+    return { px: Math.round(p.x), dead: !!(b && b.dead), alive: !p.caught, deaths: g.floor.deaths };
+  }, [pick, stopX, dir, ISOLATE.toString()]);
+  await page.close(); return r;
+}
+async function rollCutBot(zone, kind, pickX, from, lead) { // stop short of a parry thug or angry brute, roll his swing, cut him
+  const { page, ev } = await open(zone);
+  const r = await ev(([kind, pickX, from, lead, iso]) => {
+    const ISOLATE = eval(iso);
+    const g = __game, p = g.player, e = g.enemies.find((q) => q.kind === kind && Math.abs(q.x - pickX) < 4); let f = 0, rolled = -1;
+    ISOLATE([e]); p.x = e.x + from * 90; p.y = e.y; __step(2);
+    if (kind === 'brute') { e.state = 'fight'; e.act = 'chase'; }
+    const toward = from > 0 ? 'KeyA' : 'KeyD';
+    __key(toward, true);
+    for (; f < 600 && !p.caught && !e.dead; f++) {
+      if (rolled < 0 && Math.abs(e.x - p.x) < 34) __key(toward, false);
+      if (rolled < 0 && e.act === 'windup' && e.actT < lead) { __key(toward, true); __key('KeyS', true); __step(1); __key('KeyS', false); __key(toward, false); rolled = f; continue; }
+      if (rolled >= 0 && (!(p.roll > 0) || Math.sign(e.x - p.x) !== p.rollDir)) {
+        const d = e.x - p.x, tk = d < 0 ? 'KeyA' : 'KeyD', ok = d < 0 ? 'KeyD' : 'KeyA'; __key(ok, false); __key(tk, Math.abs(d) > 20);
+        if (Math.abs(d) < 32 && !p.slash && p.slashCD <= 0 && (e.kind !== 'parry' || e.act === 'recover')) __click(e.x, e.y - 12);
+      }
+      if (rolled >= 0 && f > rolled + 70) break;
+      __step(1);
+    }
+    __key('KeyA', false); __key('KeyD', false);
+    return { lead, rolled, dead: e.dead, alive: !p.caught, deaths: g.floor.deaths };
+  }, [kind, pickX, from, lead, ISOLATE.toString()]);
+  await page.close(); return r;
+}
+{
+  let r = await arcsBot('4-1', [330, 144], -1, true);
+  check('4-1: a roll carries Kit under the dead sign mast\'s live arcs on the annex roof', r.passed && r.alive, r);
+  r = await arcsBot('4-1', [330, 144], -1, false);
+  check('4-1 control: walking into the mast\'s arcs kills Kit', !r.alive || r.deaths > 0, r);
+  r = await arcsBot('4-2', [460, 224], 1, true);
+  check('4-2: a roll carries Kit through the live arcs in the counting hall', r.passed && r.alive, r);
+  r = await arcsBot('4-2', [460, 224], 1, false);
+  check('4-2 control: walking into the hall\'s arcs kills Kit', !r.alive || r.deaths > 0, r);
+  r = await shutterBot('4-2', ['brute', 672, 480], 612, 1);
+  check('4-2: slashing the basement shutter open knocks out the brute behind it', r.dead && r.alive, r);
+  r = await shutterBot('4-2', ['thug', 648, 352], 708, -1);
+  check('4-2: slashing the storey-1 shutter open knocks out the man behind it', r.dead && r.alive, r);
+  for (const lead of [0.05, 0.2]) {
+    r = await rollCutBot('4-2', 'parry', 1000, 1, lead);
+    check(`4-2: roll through the basement parry thug's swing (${lead} s before it) and cut him`, r.dead && r.alive && r.deaths === 0, r);
+  }
+  for (const lead of [0.05, 0.2]) {
+    r = await rollCutBot('4-3', 'parry', 280, 1, lead);
+    check(`4-3: roll through the den's parry thug's swing (${lead} s before it) and cut him`, r.dead && r.alive && r.deaths === 0, r);
+  }
+}
+{ // 4-3: a fall into the live pit in the alley ends the try
   const { page, ev } = await open('4-3');
-  const r = await ev(() => {
-    const g = __game, p = g.player; p.x = 100; p.y = 632; p.vy = 0; __step(90);
-    return { py: Math.round(p.y), camY: Math.round(g.cam.y), onScreen: p.y > g.cam.y + 10 && p.y < g.cam.y + 262 };
-  });
-  check('4-3: Kit outside the zone box stays on screen (camera follows him)', r.onScreen, r);
-  await page.close();
-}
-{ // 4-8: the alarm pair behind the vault door never stand idle: they pound on it and burst through toward Kit
-  const { page, ev } = await open('4-8');
-  const r = await ev(() => {
-    const g = __game; __step(10); for (const e of g.enemies) e.dead = true; __step(2);
-    const wave = g.enemies.filter((e) => !e.dead); __step(330);
-    return { n: wave.length, xs: wave.map((e) => Math.round(e.x)), states: wave.map((e) => e.state), open: g.props.list.some((q) => q.kind === 'door' && q.open) };
-  });
-  check('4-8: the alarm pair burst through the vault door within 5.5 s and keep hunting', r.n === 2 && r.open && r.xs.every((x) => x < 960) && r.states.every((s) => s === 'fight'), r);
+  const r = await ev((iso) => {
+    const ISOLATE = eval(iso); const g = __game, p = g.player, pit = g.room.hazards.filter((z) => !z.arc);
+    ISOLATE([]); p.x = (Math.min(...pit.map((z) => z.x)) + Math.max(...pit.map((z) => z.x + z.w))) / 2; p.y = 300; p.vy = 0; let f = 0;
+    while (f++ < 240 && g.floor.deaths === 0) __step(1);
+    return { secs: +(f / 60).toFixed(2), deaths: g.floor.deaths, pitTiles: pit.length };
+  }, ISOLATE.toString());
+  check('4-3: a fall into the live pit in the alley ends the try within 4 s', r.deaths === 1 && r.secs <= 4, r);
   await page.close();
 }
 if (false) { // 2-5: from the clothesline a plain jump up into the roof gap hands over to 2-6 (fun check: never left the zone)
@@ -233,6 +304,8 @@ if (false) { // 3-7: falling into the electric pit below the walkway ends the tr
   const { page, ev } = await open('5-1');
   const r = await ev(() => {
     const g = __game, p = g.player, B = g.boss; let f = 0;
+    while (f++ < 400 && B.state === 'enter') __step(1); // the drop-in entrance (Dec 4)
+    p.x = 76; // Kit lands mid-floor now; this answer baits the charge from near the left wall (the old entry point)
     while (f++ < 1500 && B.state !== 'chargeTell') { p.invuln = 1; __step(1); }
     p.invuln = 0; const hits0 = B.hits, dir = B.dir; const dbg = []; const D = (t) => dbg.push([t, Math.round(p.x), Math.round(B.x), B.state, p.roll > 0]);
     D('tell');
