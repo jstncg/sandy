@@ -9,7 +9,12 @@ export const TILE = 8;
 // Step-driven tests (&test) default to art 1: game logic is all in world px, and SwiftShader renders 9x the pixels at
 // art 3 about 9x slower. Visual tools (snap, shots, light meter, zone smoke, maps) pass &art=3 explicitly.
 const qs = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
-const artParam = qs ? +qs.get('art') || (qs.has('test') ? 1 : 0) : 0;
+// QUALITY (Dec 4, low-end devices): the player's saved choice, or the one the game made for a device that couldn't hold
+// the frame rate (main.js autoQuality). LOW is art x1: 9x fewer pixels for the CPU to draw and the GPU to light.
+let savedQuality = null;
+try { savedQuality = typeof localStorage !== 'undefined' ? localStorage.getItem('sandy-quality') : null; } catch (e) { /* storage off */ }
+export const QUALITY_SAVED = savedQuality;
+const artParam = qs ? +qs.get('art') || (qs.has('test') ? 1 : savedQuality === 'low' || savedQuality === 'auto-low' ? 1 : 0) : 0;
 export const ART = artParam >= 1 && artParam <= 4 ? Math.round(artParam) : 3;
 
 export function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }

@@ -23,13 +23,14 @@ export function createLayer(w, h, s = 1) {
   const albedo = new Uint8ClampedArray(bw * bh * 4);
   const aux = new Uint8ClampedArray(bw * bh * 4);
   const L = { w, h, s, bw, bh, albedo, auxBuf: aux };
-  // Dirty range: the lowest and highest byte written since the last clear (albedo and aux share the indexing), so
-  // clear() and the renderer's texture upload touch only the rows that changed, not the whole art-res frame (dyn at
-  // art x3 is 2 x 4.7 MB a frame). Code that writes albedo/auxBuf directly calls L.mark(first, last).
-  let lo = Infinity, hi = -1;
-  const mk = (i) => { if (i < lo) lo = i; if (i > hi) hi = i; };
-  L.mark = (i0, i1) => { if (i0 < lo) lo = i0; if (i1 > hi) hi = i1; };
-  L.dirtyRows = () => (hi < 0 ? null : [Math.floor(lo / (4 * bw)), Math.floor(hi / (4 * bw))]);
+  // Dirty bands: which 8-row bands were written since the last clear (albedo and aux share the byte indexing), so
+  // clear() and the renderer's texture upload touch only those rows. A frame draws on 1-2% of dyn's pixels and about a
+  // third of its rows, but every frame used to clear and upload all of it (art x3: 2 x 4.7 MB). Code that writes
+  // albedo/auxBuf directly calls L.mark(firstByte, lastByte).
+  const BAND = 8, nb = Math.ceil(bh / BAND), inv = 1 / (4 * bw * BAND), bands = new Uint8Array(nb);
+  const mk = (i) => { bands[(i * inv) | 0] = 1; };
+  L.mark = (i0, i1) => { for (let b = (i0 * inv) | 0, e = (i1 * inv) | 0; b <= e; b++) bands[b] = 1; };
+  L.bands = bands; L.bandRows = BAND;
 
   const put = (i, c, a) => {
     mk(i);
@@ -231,8 +232,13 @@ export function createLayer(w, h, s = 1) {
   };
   L.occlude = (x, y, rw, rh) => { for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) L.aux(x + i, y + j, 3, 255); };
   L.clear = () => {
-    if (hi >= 0) { const a = Math.floor(lo / (4 * bw)) * 4 * bw, b = (Math.floor(hi / (4 * bw)) + 1) * 4 * bw; albedo.fill(0, a, b); aux.fill(0, a, b); }
-    lo = Infinity; hi = -1;
+    const rowB = 4 * bw * BAND;
+    for (let b = 0; b < nb; b++) {
+      if (!bands[b]) continue;
+      let e = b; while (e + 1 < nb && bands[e + 1]) e++;
+      const a = b * rowB, z = Math.min(albedo.length, (e + 1) * rowB);
+      albedo.fill(0, a, z); aux.fill(0, a, z); bands.fill(0, b, e + 1); b = e;
+    }
   };
   return L;
 }

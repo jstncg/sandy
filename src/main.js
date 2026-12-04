@@ -1,5 +1,5 @@
 // Sandy (was Small Change): boot, game state, camera, particles, HUD.
-import { W, H, ART, startLoop, createInput, clamp, lerp, rng } from './engine/core.js';
+import { W, H, ART, QUALITY_SAVED, startLoop, createInput, clamp, lerp, rng } from './engine/core.js';
 import { createRenderer, MAX_LIGHTS } from './engine/renderer.js';
 import { createLayer, drawText, textWidth, hex } from './engine/painter.js';
 import { ROOMS } from './game/rooms/index.js';
@@ -50,13 +50,31 @@ const game = {
   settings: loadSettings(),
 };
 setPropsUsed(game.used); // key glyphs (props.js) disappear once Kit has used their move
-window.__game = game;
+window.__game = game; window.__art = ART; // the art scale this load runs at (QUALITY LOW = 1)
 window.__audio = () => audio; // test hook: the music scene and track states (e2e-music)
 if (params.has('test')) { window.__menuItems = () => menuItems(); window.__startReplay = (segs) => startReplay(segs); window.__resetZone = (m) => resetZone(m); window.__goOn = (n) => goOnFrom(n); window.__killKit = (ev) => killKit(ev || { type: 'caught', by: 'laser' }); window.__enterZone = (i) => enterZone(i, true); } // test hooks
 function loadSettings() {
   const s = { shake: true, hitpause: true, master: 0.8, music: 1, sfx: 1, mute: false };
   try { Object.assign(s, JSON.parse(localStorage.getItem('small-change-settings') || '{}')); } catch (e) { /* storage off */ }
   return s;
+}
+// Quality (core.js reads it at load): 'high' | 'low' are the player's; 'auto-low' is the game's own call.
+function setQuality(q, reload) {
+  try { localStorage.setItem('sandy-quality', q); } catch (e) { /* storage off: nothing to keep */ }
+  if (reload && !params.has('test')) location.reload();
+}
+// A device that can't keep ~40 fps at HIGH drops to LOW once, by itself: after the first few seconds of frames (the
+// load hitch skipped), if the median frame is over 24 ms it saves 'auto-low' and reloads on the title screen (or keeps
+// it for the next visit mid-game). A choice the player made in SETTINGS is never overridden.
+if (!params.has('test') && !params.has('art') && !QUALITY_SAVED && ART > 1) {
+  const qt = setInterval(() => {
+    const ft = window.__perf && window.__perf.frameTimes;
+    if (!ft || ft.length < 240 || document.visibilityState !== 'visible') return;
+    clearInterval(qt);
+    const v = ft.slice(60).sort((a, b) => a - b), med = v[Math.floor(v.length / 2)], p10 = v[Math.floor(v.length * 0.1)], p90 = v[Math.floor(v.length * 0.9)];
+    const capped30 = p10 > 31 && p90 < 36; // a steady 30 Hz is a capped display or a battery saver, not a slow device
+    if (med > 24 && !capped30) setQuality('auto-low', game.state === 'title');
+  }, 1000);
 }
 function saveSettings() { try { localStorage.setItem('small-change-settings', JSON.stringify(game.settings)); } catch (e) { /* storage off */ } }
 
@@ -298,6 +316,7 @@ function menuItems() {
     { id: 'mute', s: 'MUTE ALL       ' + onoff(S.mute) },
     { id: 'shake', s: 'SCREEN SHAKE   ' + onoff(S.shake) },
     ...(m.inPause ? [] : [{ id: 'fullscreen', s: 'FULLSCREEN     ' + onoff(!!document.fullscreenElement) }]),
+    ...(m.inPause ? [] : [{ id: 'quality', s: 'QUALITY        ' + (ART === 1 ? 'LOW' : 'HIGH') }]), // reloads the page, so title only
     { id: 'back', s: 'BACK' },
   ];
   if (m.page === 'controls') return [{ id: 'back', s: 'BACK' }];
@@ -347,6 +366,7 @@ function updateMenu() {
     case 'back': if (m.inPause) { game.menu = null; return; } menuGo('main'); break;
     case 'shake': S[it.id] = !S[it.id]; saveSettings(); break;
     case 'mute': S.mute = !S.mute; saveSettings(); audio.start(); applyMix(); break;
+    case 'quality': setQuality(ART === 1 ? 'high' : 'low', true); break;
     case 'fullscreen': try { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); } catch (e) { /* not allowed here */ } break;
     case 'master': case 'music': case 'sfx': break; // set by keys or the pointer above
     default: break;
@@ -513,7 +533,9 @@ function recFrame() {
   const r = game.rec;
   if (!r || !game.zone || r.zone !== game.zone.id) return;
   const zid = r.zone;
-  r.frames.push({ p: { ...snap(game.player, 3), ghosts: [] }, // the tape never shows afterimages (replayApply drops them), so it doesn't copy up to 260 a frame en: game.enemies.filter((e) => e.zone === zid).map((e) => snap(e, 2)),
+  // the tape never shows afterimages (replayApply drops them), so it doesn't copy up to 260 of them a frame
+  const P = game.player, gh = P.ghosts; P.ghosts = []; const ps = snap(P, 3); P.ghosts = gh;
+  r.frames.push({ p: ps, en: game.enemies.filter((e) => e.zone === zid).map((e) => snap(e, 2)),
     b: game.bullets.map((b) => snap(b, 1)), cam: { x: game.cam.x, y: game.cam.y }, boss: game.boss ? snap(game.boss, 2) : null,
     wt: game.wtime, sv: game.slow.vis, ev: r.ev.length ? r.ev : null, sx: r.sfx.length ? r.sfx : null });
   r.ev = []; r.sfx = [];

@@ -688,17 +688,23 @@ export function createRenderer(canvas) {
       frontT: texture(bw(r.front), bh(r.front), r.front.albedo), frontXT: texture(bw(r.front), bh(r.front), r.front.auxBuf),
     };
   }
-  // Per-frame layers upload only the rows drawn this frame plus the rows drawn last frame (now cleared to zero); the
-  // rest of the texture is already zero. Layers without a dirty range upload whole.
+  // Per-frame layers upload only the row bands drawn this frame plus the bands drawn last frame (now cleared to zero);
+  // the rest of the texture is already zero. A layer without dirty bands uploads whole.
   function updateLayerTexture(t, layer, which = 'albedo') {
     gl.bindTexture(gl.TEXTURE_2D, t);
-    const W2 = bw(layer), H2 = bh(layer), cur = layer.dirtyRows ? layer.dirtyRows() : [0, H2 - 1];
-    const prev = t.rows === undefined ? [0, H2 - 1] : t.rows;
-    t.rows = cur;
-    let y0 = cur ? cur[0] : H2, y1 = cur ? cur[1] : -1;
-    if (prev) { y0 = Math.min(y0, prev[0]); y1 = Math.max(y1, prev[1]); }
-    if (y1 < y0) return;
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y0, W2, y1 - y0 + 1, gl.RGBA, gl.UNSIGNED_BYTE, layer[which], y0 * W2 * 4);
+    const W2 = bw(layer), H2 = bh(layer), cur = layer.bands;
+    if (!cur) { gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W2, H2, gl.RGBA, gl.UNSIGNED_BYTE, layer[which]); return; }
+    const B = layer.bandRows, n = cur.length;
+    if (!t.prev) { t.prev = new Uint8Array(n).fill(1); }
+    const prev = t.prev;
+    for (let b = 0; b < n; b++) {
+      if (!cur[b] && !prev[b]) continue;
+      let e = b; while (e + 1 < n && (cur[e + 1] || prev[e + 1])) e++;
+      const y0 = b * B, y1 = Math.min(H2, (e + 1) * B);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y0, W2, y1 - y0, gl.RGBA, gl.UNSIGNED_BYTE, layer[which], y0 * W2 * 4);
+      b = e;
+    }
+    prev.set(cur);
   }
 
   function bindTex(prog, name, unit, t) {

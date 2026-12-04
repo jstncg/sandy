@@ -1,7 +1,8 @@
 // Real-machine frame times (run on a Mac with a real GPU, not in the cloud): opens the game in a visible Chrome window
 // in real time (no ?test), clears 1-1 of enemies, and runs Kit back and forth with jumps for SECS seconds at 1x, then
 // the same with Shift held (meter kept full, so the Sandevistan trail grows), then once more at 1x. It reads the game's
-// own frame meter (window.__perf.frameTimes, the ?fps numbers) and times mouse events to the next drawn frame.
+// own render time and every frame interval, times mouse events to the next drawn frame, and fails a phase that wasn't
+// live play (Kit dead, a menu up) or wasn't in the time it claims (slow phase without slow time).
 //   node tools/fps-run.mjs [root=.] [label]     env: THR=4 (Chrome CPU throttle)  SECS=6  CH=chrome (Playwright channel)
 // root can be a checkout (serves index.html + src/) or a built dist/ folder. Prints one JSON line per phase.
 import { createRequire } from 'node:module';
@@ -21,7 +22,12 @@ const loadMs = Date.now() - t0;
 const gl = await page.evaluate(() => { const g = document.createElement('canvas').getContext('webgl2'); const d = g && g.getExtension('WEBGL_debug_renderer_info'); return d ? g.getParameter(d.UNMASKED_RENDERER_WEBGL) : 'unknown'; });
 await page.evaluate(() => {
   const g = window.__game;
-  setInterval(() => { g.enemies.length = 0; g.bullets && (g.bullets.length = 0); g.slow.meter = 1; if (g.player.caught) g.player.caught = false; }, 50);
+  g.player.x = 400; // clear of 1-1's zap strip at x 72-96 (the first Air pass walked Kit into it and timed a death screen)
+  setInterval(() => { g.enemies.length = 0; g.bullets && (g.bullets.length = 0); g.room.hazards && (g.room.hazards.length = 0); g.slow.meter = 1; }, 50);
+  // every frame, unbounded (__perf keeps only 240): rAF interval, the game's render ms, and the live state it was in
+  window.__run = { ft: [], rm: [], slow: 0, notPlay: 0, n: 0 }; let last = 0;
+  const each = (now) => { const R = window.__run; if (last) { R.ft.push(now - last); R.rm.push(window.__perf ? window.__perf.renderMs : 0); R.n++; if (g.slow.on) R.slow++; if (g.state !== 'play' || g.player.caught) R.notPlay++; } last = now; requestAnimationFrame(each); };
+  requestAnimationFrame(each);
   // mouse event -> next frame drawn: the latency of anything drawn in the frame (the old crosshair, the aim line)
   window.__lat = []; let pend = null;
   addEventListener('mousemove', (e) => { if (pend == null) pend = performance.now(); }, true);
@@ -33,7 +39,7 @@ await page.mouse.move(box.x + box.w * 0.6, box.y + box.h * 0.4);
 await page.mouse.click(box.x + box.w * 0.6, box.y + box.h * 0.4); // focus (a slash at nothing)
 const q = (a, pc) => { const v = [...a].sort((x, y) => x - y); return v.length ? +v[Math.min(v.length - 1, Math.floor((v.length - 1) * pc))].toFixed(1) : null; };
 async function phase(name, slow) {
-  await page.evaluate(() => { window.__perf.frameTimes.length = 0; window.__lat.length = 0; });
+  await page.evaluate(() => { window.__run = { ft: [], rm: [], slow: 0, notPlay: 0, n: 0 }; window.__lat.length = 0; });
   if (slow) await page.keyboard.down('Shift');
   const end = Date.now() + SECS * 1000; let i = 0, right = true;
   while (Date.now() < end) {
@@ -43,11 +49,14 @@ async function phase(name, slow) {
     await page.mouse.move(box.x + box.w * (0.5 + 0.25 * Math.cos(a)), box.y + box.h * (0.45 + 0.2 * Math.sin(a)));
     await new Promise((r) => setTimeout(r, 40)); i++;
   }
-  const r = await page.evaluate(() => ({ ft: window.__perf.frameTimes.slice(), lat: window.__lat.slice(), trail: window.__game.player.ghosts.length, slowOn: window.__game.slow.on }));
+  const r = await page.evaluate(() => ({ ...window.__run, lat: window.__lat.slice(), trail: window.__game.player.ghosts.length }));
   await page.keyboard.up('KeyA'); await page.keyboard.up('KeyD'); if (slow) await page.keyboard.up('Shift');
   const ft = r.ft.slice(3);
+  const slowFrac = +(r.slow / r.n).toFixed(2), deadFrac = +(r.notPlay / r.n).toFixed(2);
   console.log(JSON.stringify({ label, phase: name, thr: THR, frames: ft.length, p50: q(ft, 0.5), p95: q(ft, 0.95), max: q(ft, 1), over18: ft.filter((x) => x > 18.2).length,
-    over33: ft.filter((x) => x > 33.4).length, latP50: q(r.lat, 0.5), latP95: q(r.lat, 0.95), trailAtEnd: r.trail, gpu: gl, loadMs }));
+    over33: ft.filter((x) => x > 33.4).length, renderP95: q(r.rm, 0.95), latP50: q(r.lat, 0.5), latP95: q(r.lat, 0.95), trailAtEnd: r.trail, slowFrac, deadFrac, gpu: gl, loadMs }));
+  // a perf run that doesn't hold the scene it claims to measure is not a measurement
+  if (deadFrac > 0 || (slow ? slowFrac < 0.9 : slowFrac > 0.1)) { console.log(`FAIL  ${label} ${name}: not live play in the intended time (slowFrac ${slowFrac}, deadFrac ${deadFrac})`); process.exitCode = 1; }
 }
 await phase('1x', false);
 await phase('slow', true);
