@@ -14,6 +14,11 @@
 // HUD: the `hud` layer (world px) goes to r.ui as runs of exact colours, after the palette snap.
 import { createRenderer } from './engine/gfx/renderer.js';
 import { Z } from './engine/gfx/depth.js';
+import { createLife } from './engine/live/life.js';
+import { createWind } from './engine/live/core.js';
+import { createParticles } from './engine/phys/particles.js';
+import { createCollider } from './engine/fxkit/collide.js';
+import { createWeather, defineEmitters } from './engine/fxkit/emitters.js';
 import { W, H, ART } from '../engine/core.js';
 
 const VW = W * ART, VH = H * ART;
@@ -95,6 +100,7 @@ export function createPxRenderer(canvas) {
     actors = { name: 'actors', z: Z.ACTOR, parallax: [1, 1], x: 0, y: 0, width: pw, height: ph, albedo: new Uint8Array(pw * ph * 4), aux: new Uint8Array(pw * ph * 4) };
     dirty = new Set(); prevDirty = new Set();
     r.setLayers([...layers, actors]);
+    world = (rm.indoor || rm.rain === 0) ? null : makeWorld(rm);
     baseGrade = { ...(env.grade || {}) };
     r.setEnvironment(env);
     if (env.palette) r.preloadPalette(env.palette);
@@ -151,6 +157,19 @@ export function createPxRenderer(canvas) {
   // → a Set of the game objects it drew; main.js leaves those out of `dyn` from the next frame on (window.__pxNative).
   let bodies = null, lastT = null;
   if (qs.has('pcbody')) import('../game/pcbody/index.js').then((m) => { bodies = m; }).catch((e) => console.error('pcbody', e));
+  // the living world of a room: ONE wind, a collider from the room's tiles (24 art px a tile), and rain as two
+  // world-anchored sheets drawn as fx air (only the play sheet collides and splashes; life.md §3)
+  let world = null, lastWT = null;
+  function makeWorld(rm) {
+    const T = 8 * ART, tw = rm.tw, th = rm.th, tiles = rm.tiles;
+    const wind = createWind({ x: 30, gust: 40, seed: 5 });
+    const ps = createParticles({ capacity: 512, seed: 5 });
+    const emit = defineEmitters(ps, { splash: { colors: [0xb8c8d8, 0x7a8aa0] } });
+    const col = createCollider({ mask: (x, y) => { const tx = Math.floor(x / T), ty = Math.floor(y / T); return tx >= 0 && ty >= 0 && tx < tw && ty < th && tiles[ty * tw + tx] === 1; } });
+    const life = createLife({ wind, particles: ps, collider: col, emit, view: [VW, VH], seed: 7 });
+    life.add(createWeather(ps, { kind: 'rain', density: 0.8, view: [VW, VH], lit: true, colors: [0x9fb0c8, 0x7f90a8, 0xc8d4e4] }));
+    return { wind, ps, col, life };
+  }
   const camF = { x: 0, y: 0 };
   function render(frame) {
     if (!room) return;
@@ -177,6 +196,13 @@ export function createPxRenderer(canvas) {
     }
     lastT = frame.time;
     if (roomMod && roomMod.draw) roomMod.draw(r, frame.rainTime ?? frame.time);
+    else if (world) {
+      const wt = frame.rainTime ?? frame.time, dt = lastWT == null ? 1 / 60 : Math.max(0, Math.min(0.1, wt - lastWT));
+      lastWT = wt;
+      if (dt > 0) { world.life.update(dt, camF); world.ps.update(dt, world.col, world.wind.sample); }
+      world.ps.drawInto(r.batch, r.fx);
+      if (!qs.has('noair')) world.life.drawFx(r.fx);
+    }
     if (frame.hitRay) { // kill line: a thin additive streak through the screen point along its direction
       const hr = frame.hitRay, x = (hr.x * ART) + camF.x, y = (hr.y * ART) + camF.y, L = VW;
       r.fx.style({ blend: 'add', gain: 2, air: false });
