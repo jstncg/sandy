@@ -1580,6 +1580,28 @@ function blit(D, sx, sy, f, rot, lift, pivotY, keepY, keep) {
     for (const i of touched) { const lx = (i % BW) - OX, ly = ((i / BW) | 0) - OY; if (!keepY || keepY(ly)) R = Math.max(R, Math.hypot(lx, ly - pivotY)); }
     R = Math.ceil(R) + 1;
     const c = Math.cos(rot), s = Math.sin(rot), cx = sx, cy = Math.round(sy - lift);
+    if (D.hp && ART === 3 && (D.s || 1) === 3) {
+      // art res: every art px samples the Scale3x'd figure at its exact rotated position (a smooth rotation with clean
+      // diagonals instead of world-px stair steps), so falling bodies and cut halves keep the figure's detail
+      const S = 3, cache = new Map(), o9 = new Array(9);
+      const get = (x, y) => { const bx = x + OX, by = y + OY; if (bx < 0 || by < 0 || bx >= BW || by >= BH) return null; const i = by * BW + bx; return bufC[i] && bufA[i] > 200 ? bufC[i] : null; };
+      for (let dY = -R * S; dY < R * S; dY++) for (let dX = -R * S; dX < R * S; dX++) {
+        const dx = (dX + 0.5) / S, dy = (dY + 0.5) / S;
+        const ux = dx * c + dy * s, uy = -dx * s + dy * c;
+        const fx = ux * f + OX + 0.5, fy = uy + pivotY + OY + 0.5, bx = Math.floor(fx), by = Math.floor(fy);
+        if (bx < 0 || by < 0 || bx >= BW || by >= BH) continue;
+        const i = by * BW + bx;
+        if (!bufC[i] || (keepY && !keepY(by - OY))) continue;
+        let blk = cache.get(i);
+        if (!blk) { blk = bufA[i] > 200 ? scale3x(get, bx - OX, by - OY, o9).slice() : null; cache.set(i, blk); }
+        const q = Math.min(2, Math.floor((fy - by) * S)) * 3 + Math.min(2, Math.floor((fx - bx) * S));
+        const col = blk ? blk[q] : bufC[i];
+        if (!col) continue;
+        const X = cx * S + dX, Y = cy * S + dY;
+        D.hp(X, Y, col, blk ? 255 : bufA[i]);
+        if (bufE[i]) D.haux(X, Y, 0, bufE[i]);
+      }
+    } else
     for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
       const ux = dx * c + dy * s, uy = -dx * s + dy * c;
       const bx = Math.round(ux * f) + OX, by = Math.round(uy + pivotY) + OY;
