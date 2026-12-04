@@ -71,7 +71,7 @@ function legacyEnv(room) {
 }
 
 export function createPxRenderer(canvas) {
-  const r = createRenderer(canvas, { width: VW, height: VH, autoResize: false, quality: qs.get('q') || 'high' });
+  const r = createRenderer(canvas, { width: VW, height: VH, autoResize: false, quality: qs.get('q') || 'high', nopasses: qs.get('nopasses') || undefined });
   if (qs.get('q') === 'auto') r.setAutoQuality(true);
   let room = null, env = null, staticLights = [], actors = null, roomMod = null, baseGrade = null;
   // actor layer: tiles touched last frame, so they are cleared and re-uploaded
@@ -101,6 +101,9 @@ export function createPxRenderer(canvas) {
     dirty = new Set(); prevDirty = new Set();
     r.setLayers([...layers, actors]);
     world = (rm.indoor || rm.rain === 0) ? null : makeWorld(rm);
+    // perf knobs for measuring (?lb=N light budget, ?nolights)
+    if (qs.has('lb')) env.lights = { ...(env.lights || {}), budget: +qs.get('lb') };
+    if (qs.has('nolights')) env.lights = { ...(env.lights || {}), enabled: false };
     baseGrade = { ...(env.grade || {}) };
     r.setEnvironment(env);
     if (env.palette) r.preloadPalette(env.palette);
