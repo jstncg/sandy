@@ -218,13 +218,15 @@ export function hearNoise(e, x, y, radius) {
   e.state = 'notice'; e.timer = ET.NOTICE + 0.1; e.facing = sign(x - e.x) || e.facing;
   return true;
 }
-// A body hits the floor: everyone still standing in the fight (same zone on floors, or within `radius`) is put on
-// alert at once, "!" over each head, staggered a little so the room reads as waking up, and they hunt to the end.
-export function aggroAll(enemies, src, p, events, zoneId, radius = 320) {
+// A body hits the floor: everyone still standing nearby (same zone on floors, and within `radius`) is put on alert at
+// once, "!" over each head, staggered a little so the room reads as waking up, and they hunt to the end.
+// Dec 4: sections are 2-3 screens wide now. Waking the whole zone sent 15 men at Kit from the first kill (cold play:
+// "a wall of enemies"), so only those within about two thirds of a screen hear it; the rest wait their turn.
+export function aggroAll(enemies, src, p, events, zoneId, radius = 360) {
   let i = 0;
   for (const o of enemies) {
     if (o === src || o.dead || o.kind === 'turret') continue;
-    if (zoneId != null ? o.zone !== zoneId : Math.hypot(o.x - src.x, o.y - src.y) > radius) continue;
+    if ((zoneId != null && o.zone !== zoneId) || Math.hypot(o.x - src.x, o.y - src.y) > radius) continue;
     o.hunt = true;
     if (o.state !== 'patrol') continue;
     o.state = 'notice'; o.timer = ET.NOTICE + 0.06 * i++; o.facing = sign(p.x - o.x) || o.facing; o.alertT = 0;

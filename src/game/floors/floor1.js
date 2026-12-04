@@ -20,7 +20,9 @@ export const FLOOR = {
       gate: { tx: 165, ty: 14, tw: 1, th: 3 },
       next: { x0: 1320, y0: 104, x1: 1336, y1: 136 },
       enemies: [
-        T(172, 304, -1), T(364, 304, 1), TP(270, 328, -1, 216, 312),
+        // Dec 4 cold play: three men converged on Kit within 1.2 s of the spawn. Now one at a time to learn the blade:
+        // a lone thug on the street with his back turned, then (out of his sight and shout) one on the block.
+        T(200, 328, 1), T(500, 296, -1),
         T(968, 328, -1), TP(1128, 328, -1, 1048, 1220), TP(1270, 328, 1, 1220, 1310),
         TP(1090, 232, -1, 1040, 1150), T(1200, 232, -1), TP(1280, 232, -1, 1230, 1310),
         T(800, 200, 1), TP(880, 200, -1, 840, 920), T(968, 200, -1),
