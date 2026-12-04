@@ -20,14 +20,14 @@ const gate = await page.evaluate(() => {
   const g = __game, p = g.player, k = (c, d) => window.dispatchEvent(new KeyboardEvent(d ? 'keydown' : 'keyup', { code: c }));
   __resetZone('restart'); const x0 = g.player.x; __step(60);
   const heldMove = Math.round(Math.abs(g.player.x - x0));
-  k('KeyD', false); __step(2); const x1 = g.player.x; k('KeyD', true); __step(20); k('KeyD', false);
+  k('KeyD', false); __step(2); const x1 = g.player.x; k('KeyD', true); __step(12); k('KeyD', false); // 12 frames: 1-1 starts in the noodle shop, its arcs are ~44 px east
   return { heldMove, pressMove: Math.round(g.player.x - x1), readyT: +g.readyT.toFixed(2) };
 });
 check('a key held across the scene start does nothing until it is pressed again', gate.heldMove <= 1 && gate.pressMove >= 15, gate);
 const frz = await page.evaluate(() => {
   const g = __game, p = g.player, k = (c, d) => window.dispatchEvent(new KeyboardEvent(d ? 'keydown' : 'keyup', { code: c }));
-  __resetZone('restart'); const x0 = g.player.x; __step(2); k('KeyD', true); __step(12); const early = Math.round(Math.abs(g.player.x - x0)); __step(40); const later = Math.round(Math.abs(g.player.x - x0)); k('KeyD', false);
-  return { early, later };
+  __resetZone('restart'); const x0 = g.player.x; __step(2); k('KeyD', true); __step(12); const early = Math.round(Math.abs(g.player.x - x0)); let later = 0; for (let i = 0; i < 40; i++) { __step(1); later = Math.max(later, Math.round(Math.abs(g.player.x - x0))); } k('KeyD', false); // max: in 1-1 Kit starts in the noodle shop and walking on hits its arcs (stage 1 roll beat)
+  return { early, later, x0, ready: g.readyT, keys: g.readyKeys ? [...g.readyKeys] : null, state: g.state, caught: p.caught };
 });
 check('Kit stays planted for the ready beat, then moves', frz.early <= 1 && frz.later >= 15, frz);
 // replay: a fake recording, Kit walks right 1 px a frame; frames 30-59 are in the Sandevistan

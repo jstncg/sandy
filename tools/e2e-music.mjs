@@ -22,11 +22,11 @@ for (const [label, q, want] of [['the theme', '?play&test&zone=1-1', 'main'], ['
     for (let i = 0; i < 20; i++) { window.__step(3); await wait(50); }
     const d = A.debug();
     await wait(2500); A.meter(); let sum = 0, k = 0; const t0 = performance.now();
-    while (performance.now() - t0 < 5000) { const m = A.meter(); sum += m * m; k++; await wait(20); }
+    while (performance.now() - t0 < 8000) { const m = A.meter(); sum += m * m; k++; await wait(20); }
     A.music(false); await wait(3000); let amb = 0, ka = 0; const t1 = performance.now();
     while (performance.now() - t1 < 4000) { const m = A.meter(); amb += m * m; ka++; await wait(20); }
     A.music(true); sum = Math.max(1e-12, sum / k - amb / ka); k = 1;
-    return { scene: d.scene, tracks: d.tracks, boss: !!window.__game.boss, ronin: !!window.__game.ronin, db: +(10 * Math.log10(sum / k + 1e-12)).toFixed(1) };
+    return { ts: d.timeScale, lp: Math.round(d.lowpass), slowWet: d.slowWet, scene: d.scene, tracks: d.tracks, boss: !!window.__game.boss, ronin: !!window.__game.ronin, db: +(10 * Math.log10(sum / k + 1e-12)).toFixed(1) };
   }, want);
   const st = r.tracks[want] || 'none';
   level[want] = r.db;
