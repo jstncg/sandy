@@ -29,7 +29,9 @@ The full history is in git (`git log`, and this file's own history: `git log -p 
 - Crush: landing on a catwalk kills Kit standing under his boots (red landing marker during the jump); jumping off saves.
 - Sprite drawn 8% bigger from his feet (`BOSS.SPRITE`), hitbox unchanged (24x58): in the dash his cap now shows above
   the catwalk where the hitbox reaches Kit's boots. Screenshots: `/mnt/project-files/sandy/collector/`.
-- Ronin: every speed x0.9 of Kit's (`SLOWER`), lunges too (330->297, 300->270); stun window `DAZE_T` 0.9 -> 1.1 s.
+- Ronin: speed unchanged (as fast as Kit; a 10% slowdown was tried and reverted); stun window `DAZE_T` stays 0.9 s.
+  Every death restarts his fight at full health; the finale is no longer a checkpoint (it kept him one hit from done).
+  Shift windows per bar 500/450/400/380/370 ms (finale 370), tells scaled the same: 420/383/338/320/317 ms.
 - Tests: new `tools/e2e-collector.mjs` (gap, mix, walk, crush, hug, 1x deflect, sprite top); e2e-ronin ratios updated.
 
 ## Dec 4, 20:10 UTC: platforms SUPER obvious, hazards cut to the blue arcs, deflect lesson (rfynv3)

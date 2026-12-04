@@ -1,7 +1,7 @@
 // ??? (the Ronin), the last fight (floor 6, the sewers). Justin's Dec 4 design. Step-driven (?play&test&deadwait&secret)
 // with real DOM input:
 // - floor 6 is the sewers and he is there; the Collector's floor (5) goes on to it
-// - every movement number is Kit's x 0.9 (read from tuning.js; Justin, Dec 4 evening: 10% slower than Kit)
+// - every movement number is Kit's x 1.0 (read from tuning.js; Justin, Dec 4: as fast as Kit)
 // - he never stands still, climbs to every perch, drops back down; in normal time Kit cannot hurt him; his lunge kills
 // - his Sandevistan: missed window (off, held from before, late) = he is through Kit; a slow reaction still makes it
 // - matched: he walks at Kit at a normal pace while the world crawls; Kit's cut knocks him back dazed; a second cut
@@ -81,21 +81,21 @@ const colourBase = await colourFrac();
 await ev(async () => { const m = await import('/src/game/ronin.js'), t = await import('/src/game/tuning.js'); window.__R = m.RONIN; window.__T = t.T; });
 const RON = await ev(() => ({ ...__R }));
 
-// 0. Justin, Dec 4 evening: "make it so the ronin is 10% slower": every movement stat is Kit's x 0.9 (tuning.js)
+// 0. Justin, Dec 4 (later): "i want to make ??? as fast as me": every movement stat is Kit's x 1.0 (tuning.js)
 const ratio = await ev(() => {
   const R = __R, T = __T, pairs = { RUN: T.RUN, ACC: T.ACCEL, JUMP: T.JUMP, MAX_FALL: T.MAX_FALL, WJ_VX: T.WALL_JUMP_AWAY_VX, WJ_VY: T.WALL_JUMP_VY, ROLL: T.ROLL_SPEED, SLIDE: T.ROLL_SPEED, AIR_DASH: T.ROLL_SPEED, SANDE_RUN: T.RUN };
   const r = {}; for (const [k, v] of Object.entries(pairs)) r[k] = +(R[k] / v).toFixed(6);
   const apex = { kit: +(T.JUMP ** 2 / (2 * T.GRAVITY)).toFixed(2), ronin: +(R.JUMP ** 2 / (2 * R.G)).toFixed(2) };
   return { r, apex, G: +(R.G / T.GRAVITY).toFixed(6) };
 });
-check('every movement stat is Kit\'s x 0.9 (run, accel, jump, fall, wall kick, roll, slide, air dash); same jump height', Object.values(ratio.r).every((v) => Math.abs(v - 0.9) < 1e-6) && Math.abs(ratio.G - 0.81) < 1e-6 && Math.abs(ratio.apex.kit - ratio.apex.ronin) < 0.01, ratio);
+check('every movement stat is Kit\'s x 1.0 (run, accel, jump, fall, wall kick, roll, slide, air dash); same jump height', Object.values(ratio.r).every((v) => Math.abs(v - 1) < 1e-6) && Math.abs(ratio.G - 1) < 1e-6 && Math.abs(ratio.apex.kit - ratio.apex.ronin) < 0.01, ratio);
 const meas = await ev(() => {
   const { p, r } = __setup(60, null, 420, null, { invuln: 99, actT: 99 });
   __key('KeyD', true); __step(30); const k0 = p.x; __step(12); const kit = (p.x - k0) / 0.2; __key('KeyD', false);
   __setup(40, null, 440, null, { invuln: 99, actT: 99 }); __step(30); const r0 = r.x; __step(12); const ron = Math.abs(r.x - r0) / 0.2;
   return { kit: Math.round(kit), ronin: Math.round(ron), ratio: +(ron / kit).toFixed(3) };
 });
-check('in game his top run speed is 90% of Kit\'s', Math.abs(meas.ratio - 0.9) <= 0.02, meas);
+check('in game his top run speed equals Kit\'s (as fast as Kit)', Math.abs(meas.ratio - 1) <= 0.02, meas);
 
 // 1. never still
 const mv = await ev(() => {
@@ -253,15 +253,15 @@ const r5 = await ev(() => {
   const { r, g } = __setup(120, null, 340, null, { sande: 0, actT: 0 }); r.hits = 4;
   __answer(9); for (let i = 0; i < 40 && r.state !== 'sandeWalk'; i++) __step(1);
   const c1 = __chaseCut(); __step(6); const c2 = __chaseCut();
-  // 20 frames, not 60: since he is nearly as fast as Kit (SLOWER 0.9) a Kit standing idle next to him in normal time is lunged
+  // 20 frames, not 60: since he is as fast as Kit (SLOWER 1.0) a Kit standing idle next to him in normal time is lunged
   // within the second (his normal-time lunge kills, check 4), which isn't what this check is about
   __key('ShiftLeft', false); __step(20);
   return { c1, c2, hits: r.hits, frac: +(1 - r.hits / __R.HITS).toFixed(3), state: r.state, alive: !__dead() };
 });
 check('5 rounds: after the 5th hit he is one hit from done (bar at 1/6) and the fight goes on', r5.hits === 5 && Math.abs(r5.frac - 1 / 6) < 0.01 && r5.alive && r5.state !== 'parting', r5);
 
-// 9. the finale window is tighter: his tell is 0.36 s and the window 0.42 s; Shift at 0.5 s misses (Kit dies) and the
-//    retry starts at the finale, not from the first round
+// 9. the finale window is tighter: his tell is 0.317 s and the window 0.37 s; Shift at 0.5 s misses (Kit dies) and the
+//    retry restarts the whole fight at full health (Justin, Dec 4 evening: "it should reset his hp all the time")
 const fw = await ev(() => {
   const { r } = __setup(140, null, 330, null, { sande: 0, actT: 0 });
   let tell = 0; for (let i = 0; i < 120 && r.state !== 'sandeTell'; i++) __step(1);
@@ -271,8 +271,8 @@ const fw = await ev(() => {
   __restart(); const g = __game; out.hitsAfter = g.ronin.hits; out.checkpoint = g.ronin.checkpoint; out.state = g.state;
   return out;
 });
-check('finale: a tighter window (0.36 s tell); Shift at 0.5 s is too late and Kit dies', !fw.matched && fw.tellSecs >= 0.33 && fw.tellSecs <= 0.4 && fw.diedAt >= 0.4 && fw.diedAt <= 0.48, fw);
-check('a death in the finale retries from the finale (he stays one hit from done)', fw.state === 'play' && fw.hitsAfter === 5 && fw.checkpoint, fw);
+check('finale: a tighter window (0.317 s tell, 0.37 s window); Shift at 0.5 s is too late and Kit dies', !fw.matched && fw.tellSecs >= 0.29 && fw.tellSecs <= 0.35 && fw.diedAt >= 0.34 && fw.diedAt <= 0.42, fw);
+check('a death in the finale restarts the whole fight with his health full (no finale checkpoint)', fw.state === 'play' && fw.hitsAfter === 0 && !fw.checkpoint, fw);
 
 // 10. the finale (Dec 4 pm): the round's daze, then Kit's swing freezes time and the screen goes black and white
 //     except him; he walks in front of Kit, holds, walks round behind him, twirls, winds up slowly; then PRESS SHIFT
@@ -305,7 +305,7 @@ check('the freeze: Kit, the world and the meter hold still, and the screen goes 
 check('he walks in front of Kit, then round behind him with his trail, twirls, and winds up slowly (about 6 s to the prompt)', cine.front && cine.behind && cine.flips >= 4 && cine.maxGhosts >= 12 && cine.seen.join() === 'finWalk,finTwirl,finRaise,finQte' && cine.secsToPrompt >= 5.6 && cine.secsToPrompt <= 6.6, cine);
 await shot('ronin-finale-qte');
 
-// 11. PRESS SHIFT lasts 1.5 s; missing it kills Kit and the retry starts at the cinematic (not the round)
+// 11. PRESS SHIFT lasts 1.5 s; missing it kills Kit and the retry is the whole fight again, his health full
 const qt = await ev(() => {
   const g = __game, r = g.ronin; let n = 0; for (let i = 0; i < 400 && r.state === 'finQte'; i++) { __step(1); n++; }
   const out = { qteSecs: +(n / 60).toFixed(2), dead: __dead() };
@@ -314,11 +314,19 @@ const qt = await ev(() => {
   return out;
 });
 check('PRESS SHIFT lasts about 1.5 s; ignoring it gets Kit cut', qt.qteSecs >= 1.4 && qt.qteSecs <= 1.6 && qt.dead, qt);
-check('the retry starts straight at the cinematic (he stays one hit from done)', qt.state === 'finRetry' && qt.hits === 5 && qt.frozen === 'finWalk' && qt.cineAfter <= 1, qt);
+check('the retry is the whole fight again at full health, not the cinematic', qt.state !== 'finRetry' && qt.state !== 'same' && qt.hits === 0 && qt.frozen !== 'finWalk', qt);
 
-// helper: play the (retry) cinematic to the prompt, press Shift, then mash at `rate` clicks a second
+// helper: win rounds to the finale's freeze (a retry now starts the fight over), play the cinematic to the prompt,
+// press Shift, then mash at `rate` clicks a second
 await ev(() => {
+  window.__toFinale = () => {
+    const { r } = __setup(140, null, 330, null, { sande: 0, actT: 0 }); r.hits = 5;
+    __answer(6); for (let i = 0; i < 40 && r.state !== 'sandeWalk'; i++) __step(1);
+    __chaseCut(); __step(3); __chaseCut(); __step(1);
+    return r.state;
+  };
   window.__mash = (every) => {
+    if (!String(__game.ronin.state).startsWith('fin')) __toFinale();
     const g = __game, p = g.player, r = g.ronin;
     for (let i = 0; i < 60 * 9 && r.state !== 'finQte'; i++) __step(1);
     __key('ShiftLeft', false); __step(10); __key('ShiftLeft', true); __step(1);
@@ -336,7 +344,7 @@ await ev(() => {
   };
 });
 const slow = await ev(() => { const out = __mash(12); __restart(); out.retry = __game.ronin.state; out.hits = __game.ronin.hits; return out; }); // 5 clicks/s
-check('the mash is hard: 5 clicks a second loses it (Kit is cut) and the retry starts at the cinematic', slow.locked && slow.dead && slow.mashSecs < 5.5 && slow.retry === 'finRetry' && slow.hits === 5, slow);
+check('the mash is hard: 5 clicks a second loses it (Kit is cut) and the retry is the whole fight at full health', slow.locked && slow.dead && slow.mashSecs < 5.5 && slow.retry !== 'finRetry' && slow.hits === 0, slow);
 const ms = await ev(() => __mash(8)); // 7.5 clicks/s
 check('Shift locks the blades: Kit turns into his cut', ms.locked && ms.faces, ms);
 check('7.5 clicks a second holds him for the full 5.5 s; the bar swings back and forth; the meter holds still', ms.after === 'parting' && !ms.dead && ms.mashSecs >= 5.4 && ms.mashSecs <= 5.6 && ms.dipAfterPeak && ms.hi - ms.lo >= 0.3 && ms.meterHeld, ms);
@@ -361,16 +369,16 @@ check('beating the Collector shows the thanks card with FIGHT ???, which leads i
 const ex = await ev(() => { const g = __game; __goOn(5); __step(60); const end = g.state; __key('Enter', true); __step(1); __key('Enter', false); __step(3); return { end, sel: g.endSel, state: g.state }; });
 check('the first choice on the thanks card, EXIT TO MAIN MENU, goes back to the title', ex.end === 'end' && ex.state === 'title', ex);
 check('no page errors', !errors.length, errors.slice(0, 3));
-// movement ratios (Justin, Dec 4 evening): Kit is faster than every enemy, and the ??? is 10% slower than Kit in every stat
+// movement ratios (Justin, Dec 4): Kit is faster than every enemy, and the ??? is exactly as fast as Kit in every stat
 {
   const { T } = await import(path.join(root, 'src/game/tuning.js'));
   const { RONIN, SLOWER } = await import(path.join(root, 'src/game/ronin.js'));
   const pairs = { RUN: T.RUN, ACC: T.ACCEL, WJ_VX: T.WALL_JUMP_AWAY_VX, ROLL: T.ROLL_SPEED, SLIDE: T.ROLL_SPEED, AIR_DASH: T.ROLL_SPEED, SANDE_RUN: T.RUN }; // travel speeds; the lunge and Sandevistan strike are attacks
-  const off = Object.entries(pairs).filter(([k, v]) => Math.abs(RONIN[k] - 0.9 * v) > 1e-9).map(([k, v]) => ({ k, ronin: RONIN[k], kit: v }));
-  check('??? moves 10% slower than Kit in every speed stat (lunges too), and jumps exactly as high', SLOWER === 0.9 && Math.abs(RONIN.LUNGE - 297) < 1e-9 && Math.abs(RONIN.SANDE_LUNGE - 270) < 1e-9 && off.length === 0 && Math.abs(RONIN.JUMP ** 2 / RONIN.G - T.JUMP ** 2 / T.GRAVITY) < 1e-6, { SLOWER, off, heights: [RONIN.JUMP ** 2 / (2 * RONIN.G), T.JUMP ** 2 / (2 * T.GRAVITY)] });
+  const off = Object.entries(pairs).filter(([k, v]) => Math.abs(RONIN[k] - 1.0 * v) > 1e-9).map(([k, v]) => ({ k, ronin: RONIN[k], kit: v }));
+  check('??? moves exactly as fast as Kit in every speed stat, and jumps exactly as high', SLOWER === 1 && off.length === 0 && Math.abs(RONIN.JUMP ** 2 / RONIN.G - T.JUMP ** 2 / T.GRAVITY) < 1e-6, { SLOWER, off, heights: [RONIN.JUMP ** 2 / (2 * RONIN.G), T.JUMP ** 2 / (2 * T.GRAVITY)] });
   const src = fs.readFileSync(path.join(root, 'src/game/enemies.js'), 'utf8');
   const runs = [...src.matchAll(/(\w+): \{[^}]*\brun: (\d+)/g)].map((m) => ({ kind: m[1], run: +m[2] }));
-  check('Kit outruns the ???, and both outrun every enemy kind', runs.length >= 5 && runs.every((e) => e.run < RONIN.RUN && RONIN.RUN < T.RUN), { kit: T.RUN, ronin: RONIN.RUN, fastest: runs.sort((a, b) => b.run - a.run)[0] });
+  check('Kit and ??? (now his equal) outrun every enemy kind', runs.length >= 5 && runs.every((e) => e.run < RONIN.RUN && RONIN.RUN <= T.RUN), { kit: T.RUN, ronin: RONIN.RUN, fastest: runs.sort((a, b) => b.run - a.run)[0] });
 }
 await browser.close(); server.close();
 if (checks < MIN_CHECKS) { fails++; console.log(`FAIL  vacuous run: only ${checks} of ${MIN_CHECKS} checks ran`); }

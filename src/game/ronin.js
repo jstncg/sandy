@@ -23,12 +23,13 @@ import { drawHealthBar } from './boss.js';
 import { T } from './tuning.js';
 import { RONIN_PAL, RONIN_ANIMS, RONIN_EM, RONIN_EYE } from './ronin-sprites.js';
 
-export const SLOWER = 0.9; // Justin, Dec 4 evening: "make it so the ronin is 10% slower ... right now the ronin is a little too fast" (was 1.0, "as fast as me"; before that 0.9)
+export const SLOWER = 1.0; // Justin, Dec 4 (later): "i want to make ??? as fast as me" (was 0.9, "10% slower"; Dec 4 evening he tried 0.9 again and took it back: "dont make the ronin 10% slower")
 export const RONIN = {
   SLOWER,
   ROUNDS: 5, HITS: 6, // 5 rounds of hits; the bar has a 6th sliver left for the finale, which he walks away from
   W: 8, H: 28, INTRO: 0.6,
-  // movement, derived from Kit's (tuning.js): every speed is Kit's x SLOWER (0.9 since Dec 4 evening, 10% slower than Kit). Gravity is Kit's x SLOWER^2 so a jump always reaches Kit's height. Air dash and slide match Kit's roll.
+  // movement, derived from Kit's (tuning.js): every speed is Kit's x SLOWER (1.0 since Dec 4: "i want to make ??? as fast
+  // as me"). Gravity is Kit's x SLOWER^2 so a jump always reaches Kit's height. Air dash and slide match Kit's roll.
   RUN: T.RUN * SLOWER, ACC: T.ACCEL * SLOWER, WALK: T.RUN * SLOWER * 0.4, // WALK: his walk at Kit in the slow (Dec 4 pm: a brisk walk, not a stroll)
   JUMP: T.JUMP * SLOWER,
   G: T.GRAVITY * SLOWER * SLOWER, MAX_FALL: T.MAX_FALL * SLOWER,
@@ -37,17 +38,19 @@ export const RONIN = {
   SANDE_RUN: T.RUN * SLOWER,
   SPACE: [44, 70, 56, 84], // the gaps he likes to keep while he circles
   // attacks (cuts, not travel): the slash lunge and his Sandevistan strike
-  LUNGE_TELL: 0.2, LUNGE: 330 * SLOWER, LUNGE_T: 0.16, LUNGE_END: 0.14, BLADE_R: 13, CLASH: 0.2, CLASH_PUSH: 180, BLOCK: 0.18,
-  SANDE_FIRST: 1.5, SANDE_K: 0.1, SANDE_WIND: 0.13, SANDE_STRIKE: 0.14, SANDE_LUNGE: 300 * SLOWER, // the lunges too (Dec 4 evening), wind-ups unchanged
+  LUNGE_TELL: 0.2, LUNGE: 330, LUNGE_T: 0.16, LUNGE_END: 0.14, BLADE_R: 13, CLASH: 0.2, CLASH_PUSH: 180, BLOCK: 0.18,
+  SANDE_FIRST: 1.5, SANDE_K: 0.1, SANDE_WIND: 0.13, SANDE_STRIKE: 0.14, SANDE_LUNGE: 300,
   SANDE_MAX: 2.0, // he walks at Kit this long at most, then cuts from wherever he is
   RECOVER: 0.5, // a whiffed strike (Kit rolled through it) leaves him turning: a cut there dazes him
   // Kit's Sandevistan must go on within WINDOWS[round] of the tell starting (holding it from before doesn't count); the
   // tell's rings close over TELLS[round]. Dec 4 pm (Justin: 'the timing feels a little too easy... the last two should
   // both be that fast'): rounds 1-5 then the finale; was tell 0.5 / window 0.8, 0.72, 0.66, 0.6, 0.55, finale 0.36 / 0.42.
-  TELLS: [0.42, 0.4, 0.38, 0.37, 0.36, 0.36], WINDOWS: [0.5, 0.47, 0.45, 0.44, 0.42, 0.42],
+  // Dec 4 evening (Justin: "make it 500, 450, 400, 380, 370 ... i want things to be faster"): windows per bar, each tell
+  // shrunk by the same ratio as its window (was tells 0.42, 0.4, 0.38, 0.37, 0.36, 0.36 / windows 0.5, 0.47, 0.45, 0.44, 0.42, 0.42).
+  TELLS: [0.42, 0.383, 0.338, 0.32, 0.317, 0.317], WINDOWS: [0.5, 0.45, 0.4, 0.38, 0.37, 0.37],
   SANDE_GAPS: [2.8, 2.2, 3.4, 2.5, 3.1, 2.0, 3.6, 2.6], // seconds between his Sandevistans: varied, not a beat to count (was 4-6.5)
   BLINK_T: 0.12, LOST_T: 0.2, // Kit let go of his Sandevistan mid-round: a beat, then he is through Kit
-  DAZE_PUSH: 240, DAZE_HOP: 90, DAZE_T: 1.1, // Kit's first cut: knocked back, dazed (real seconds; 1.1 since Dec 4 evening, was 0.9: "they need to run up and hit him")
+  DAZE_PUSH: 240, DAZE_HOP: 90, DAZE_T: 0.9, // Kit's first cut: knocked back, dazed (real seconds; Justin, Dec 4 evening: keep 900 ms)
   SHOVE: 330, SHOVE_UP: 170, SHOVE_T: 0.2, // the second cut lands; he shoves Kit off at once
   SLIDE_T: 0.26, PARRY_EVERY: 3, PARRY_STAGGER: 0.15, COUNTER_TELL: 0.2,
   REFILL: 2.8, // Kit's meter refill time in this fight (7 elsewhere): his Sandevistans come every 2-3.6 s now
@@ -85,10 +88,10 @@ function arenaOf(room) {
   return { floorY: fy, x0: 24, x1: room.w - 24, cx: room.w / 2, ledges: [], ledgeY: fy - 56, bossStart: { x: room.w - 120, y: fy, face: -1 } };
 }
 
-// prev: the fight being restarted. A death in the finale round restarts at the finale, not from the first round
-// (the QTE is meant to be forgiving); any earlier death restarts the whole fight (Justin, Dec 3).
-export function createRonin(room, prev) {
-  const ar = arenaOf(room), atFinale = !!prev && !prev.gone && prev.hits >= K.ROUNDS, retryCine = atFinale && !!prev.cineFailed;
+// Every death restarts the whole fight at full health, the finale included (Justin, Dec 4 evening: "it should reset his
+// hp all the time"; the finale used to be a checkpoint that kept him one hit from done). prev is ignored.
+export function createRonin(room, prev) { // eslint-disable-line no-unused-vars
+  const ar = arenaOf(room), atFinale = false, retryCine = false; void prev;
   const r = {
     room, ar, x: ar.bossStart.x, y: ar.floorY, w: K.W, h: K.H, vx: 0, vy: 0, facing: -1, grounded: true, hits: atFinale ? K.ROUNDS : 0,
     state: 'intro', t: 0, anim: 0, actT: K.INTRO, n: 0, sandeT: atFinale ? 1.6 : K.SANDE_FIRST, ghosts: [], react: 0,
