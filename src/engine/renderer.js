@@ -654,7 +654,7 @@ export function createRenderer(canvas) {
     r = { ...r };
     for (const k of ['far', 'mid', 'play', 'front']) {
       if (ART === 3 && (r[k].s || 1) === 1 && r[k].w * 3 <= maxT && r[k].h * 3 <= maxT) r[k] = upscaleLayer(r[k], 3);
-      refineLegacy(r[k]);
+      if (!/[?&]norefine/.test(location.search)) refineLegacy(r[k]); // ?norefine: A/B the refine pass
     }
     room = {
       ...r,

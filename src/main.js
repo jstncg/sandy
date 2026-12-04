@@ -112,17 +112,16 @@ const api = {
 function lipOneWays(room) {
   if (room._lipped || !room.play || !room.tiles) return;
   room._lipped = true;
-  const L = room.play, A = L.albedo, X = L.auxBuf, tw = room.tw;
+  const L = room.play, tw = room.tw;
+  // through the layer's accessors, so an art-scale layer gets the same lip over the whole world px row (buffer
+  // indexing by world px hit the wrong art px: lips vanished and stray pixels appeared, Dec 4)
+  const lift = (q) => (q[3] < 40 ? [120, 110, 100, 200] : [Math.min(255, q[0] * 1.35 + 30), Math.min(255, q[1] * 1.35 + 30), Math.min(255, q[2] * 1.35 + 30)]);
   for (let ty = 1; ty < room.th; ty++) for (let tx = 0; tx < tw; tx++) {
     if (room.tiles[ty * tw + tx] !== 2 || room.tiles[(ty - 1) * tw + tx] !== 0) continue;
     const y = ty * 8;
-    for (let x = tx * 8; x < tx * 8 + 8; x++) {
-      if (x >= L.w || y >= L.h) continue;
-      const i = (y * L.w + x) * 4;
-      if (A[i + 3] < 40) { A[i] = 120; A[i + 1] = 110; A[i + 2] = 100; A[i + 3] = 200; }
-      else { A[i] = Math.min(255, A[i] * 1.35 + 30); A[i + 1] = Math.min(255, A[i + 1] * 1.35 + 30); A[i + 2] = Math.min(255, A[i + 2] * 1.35 + 30); }
-      X[i] = Math.max(X[i], 46);
-    }
+    if (y >= L.h) continue;
+    L.remap(tx * 8, y, Math.min(L.w, tx * 8 + 8), y + 1, lift);
+    for (let x = tx * 8; x < Math.min(L.w, tx * 8 + 8); x++) L.auxMax(x, y, 0, 46);
   }
 }
 function loadRoom(room, entry, opts = {}) {
