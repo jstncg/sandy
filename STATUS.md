@@ -35,3 +35,13 @@ been checking nothing under the runner); retired room-mode suites e2e-k/m/s/t le
 Dec 4, 19:25 UTC (Justin, live build): camera keeps up (tools/e2e-camera.mjs: 266 px ahead at a run, was 192),
 armoured turrets break to a slash, audio settings (title + pause), triggered hazards never hurt Kit (tools/e2e-hazards.mjs),
 drop-through on the controls card. All suites green.
+
+Dec 4, 20:25 UTC (Justin: usernames + a global leaderboard every time; 20:01 "just a timer for speed. theres no score"),
+branch `claude/project-thread-ovikqo`: time-only speedrun leaderboard. The Worker now has a script (worker/index.js,
+`/api/*`; assets still serve the rest) on a D1 database "sandy-scores" (free tier; tools/deploy.sh creates it and writes
+its id into wrangler.toml the first time; tables are made on first request). Client: src/game/scores.js (sign-up box on
+first launch, Esc skips; NAME item in the menu; a run opens at each stage start and the clear sends its time; boards:
+FASTEST FULL RUN (best of stages 1-5 summed, most stages first) on the title and end card, the stage's FASTEST on its
+results card; the only number in play is the clock, top left). Names: src/game/names.js (shared word filter). Light
+guards: per-IP rate limits, unique names, one-use runs, server clock >= stage time. Test: tools/e2e-scores.mjs (runs
+`wrangler dev` with a throwaway local D1). Under ?test the sign-up box stays shut unless &signup.
