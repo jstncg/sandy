@@ -86,7 +86,7 @@ async function open(q = 'room=m1') {
     const p = __arena(); __step(20); p.vx = 0; const x0 = p.x; __key('KeyD', true); __click(0, p.x + 80, p.y - 8); let maxVx = 0; for (let i = 0; i < 8; i++) { __step(1); maxVx = Math.max(maxVx, Math.abs(p.vx)); } __key('KeyD', false);
     return { moved: Math.round(Math.abs(p.x - x0)), maxVx: Math.round(maxVx) };
   });
-  check('a ground slash never moves Kit faster than a run (160)', r4.maxVx <= 162, r4);
+  check('a ground slash never moves Kit faster than a run (180)', r4.maxVx <= 182, r4);
   await page.close();
 }
 { // 3. time slow: Shift slows the world, drains the meter, snaps back when empty

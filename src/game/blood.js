@@ -1,7 +1,7 @@
 // Blood (Justin Dec 3: "the blood from Hotline Miami / Katana Zero"). Droplets fly from a kill along the cut, stick
 // where they hit a wall, floor or ceiling, and stay there as stains. Bodies leak a small pool once they come to rest.
-// Stains live per room. A failed zone attempt's stains are dropped on restart, so every retry starts identical; a
-// cleared zone's stains are kept for good.
+// Stains live per room. A death drops every stain made since Kit entered the zone, even after its CLEAR (Justin, Dec 4:
+// the level resets so it looks like nobody has died yet); stains are kept for good only once Kit moves on.
 //
 //   const B = createBlood();
 //   enterRoom(B, roomId)                     on room load (keeps each room's stains)
@@ -18,18 +18,18 @@ const MAX_STAINS = 9000, MAX_DROPS = 700;
 const COLS = [[214, 18, 40], [236, 34, 52], [176, 10, 30], [250, 60, 70], [150, 6, 24]];
 
 export function createBlood() {
-  return { rooms: new Map(), stains: null, drops: [], attempt: [], seed: 1 };
+  return { rooms: new Map(), stains: null, drops: [], attempt: new Map(), seed: 1 }; // attempt: key -> the colour it had before (null = new)
 }
 function rnd(B) { B.seed = (B.seed * 1103515245 + 12345) >>> 0; return (B.seed >>> 8) / 16777216; }
 
 export function enterRoom(B, id) {
   if (!B.rooms.has(id)) B.rooms.set(id, new Map());
-  B.stains = B.rooms.get(id); B.drops = []; B.attempt = [];
+  B.stains = B.rooms.get(id); B.drops = []; B.attempt = new Map();
   if (B.ghost) B.ghost = new Map();
 }
 export function ghost(B, on) { B.ghost = on ? new Map() : null; B.drops = []; }
-export function dropAttempt(B) { if (B.stains) for (const k of B.attempt) B.stains.delete(k); B.attempt = []; B.drops = []; }
-export function keepAttempt(B) { B.attempt = []; }
+export function dropAttempt(B) { if (B.stains) for (const [k, old] of B.attempt) { if (old) B.stains.set(k, old); else B.stains.delete(k); } B.attempt = new Map(); B.drops = []; }
+export function keepAttempt(B) { B.attempt = new Map(); }
 
 function stain(B, x, y, c) {
   if (!B.stains) return;
@@ -39,10 +39,8 @@ function stain(B, x, y, c) {
   const old = B.stains.get(k);
   // overlapping blood darkens
   const col = old ? [Math.max(120, old[0] - 18), old[1], old[2]] : c;
-  if (!old) {
-    if (B.stains.size >= MAX_STAINS) { const first = B.stains.keys().next().value; B.stains.delete(first); }
-    B.attempt.push(k);
-  }
+  if (!B.attempt.has(k)) B.attempt.set(k, old || null); // remember what was there, so a restart puts it back exactly
+  if (!old && B.stains.size >= MAX_STAINS) { const first = B.stains.keys().next().value; B.stains.delete(first); }
   B.stains.set(k, col);
 }
 

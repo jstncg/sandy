@@ -45,7 +45,7 @@ for (const a of order) {
   body += `__m[${JSON.stringify(name)}] = (() => {\n${src}\nreturn { ${names.join(', ')} };\n})();\n`;
 }
 const loader = `\n'use strict';\n{\nconst __m = {};\ntry {\n${body.replace(/<\/script/g, '<\\/script')}\n} catch (e) { document.body.insertAdjacentHTML('beforeend', '<pre style="color:#f88;padding:16px">' + String(e && e.stack || e).replace(/[<&]/g, '') + '</pre>'); throw e; }\n}`;
-const html = `<title>Small Change</title>
+const html = `<title>Sandy</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
   html, body { margin: 0; height: 100%; background: #050409; overflow: hidden; color-scheme: dark; }

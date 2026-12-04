@@ -12,24 +12,30 @@ import { clamp, sign } from '../engine/core.js';
 import { drawText, textWidth } from '../engine/painter.js';
 import { moveX, moveY, onGround } from './world.js';
 import { drawHealthBar } from './boss.js';
+import { T } from './tuning.js';
 import { RONIN_PAL, RONIN_ANIMS, RONIN_EM, RONIN_EYE } from './ronin-sprites.js';
 
+// Kit's dash is his roll (ROLL_SPEED); the Ronin's lunge, slide, air dash and roll are all 10% under it.
+export const SLOWER = 0.9;
 export const RONIN = {
-  // Dec 4 (Justin: 'a tiny bit slower than the character' in every way): each movement number sits under Kit's
-  // (Kit: RUN 160, ACCEL 2000, JUMP 290, WALL_JUMP_VY 280, WALL_JUMP_AWAY_VX 185, ROLL_SPEED 250).
-  HITS: 5, W: 8, H: 28, G: 900, MAX_FALL: 420, RUN: 148, ACC: 1300, JUMP: 280, WJ_VX: 175, WJ_VY: 270, INTRO: 1.1,
+  // Justin, Dec 4: Kit is the fastest thing in the game and the Ronin is always 10% slower than him in every movement
+  // speed, so every number here is derived from Kit's (tuning.js): retune Kit and he follows. e2e-ronin asserts it.
+  // Jump heights match Kit's (same gravity, same take-off speed): at 90% he topped out 8 px short and couldn't follow
+  // Kit onto the high catwalk or the wall shelves. Speed is horizontal; height is reach.
+  HITS: 5, W: 8, H: 28, G: T.GRAVITY, MAX_FALL: 420, RUN: SLOWER * T.RUN, ACC: SLOWER * T.ACCEL, JUMP: T.JUMP,
+  WJ_VX: SLOWER * T.WALL_JUMP_AWAY_VX, WJ_VY: T.WALL_JUMP_VY, INTRO: 1.1,
   SPACE: [44, 70, 56, 84], // the gaps he likes to keep while he circles
-  LUNGE_TELL: 0.2, LUNGE: 330, LUNGE_T: 0.16, LUNGE_END: 0.14, BLADE_R: 13, CLASH: 0.2, CLASH_PUSH: 180,
-  ROLL: 235, ROLL_T: 0.3, BLOCK: 0.18,
-  SANDE_FIRST: 3.2, SANDE_TELL: 0.5, SANDE_K: 0.1, SANDE_RUN: 155, SANDE_WIND: 0.13, SANDE_STRIKE: 0.14,
-  SANDE_LUNGE: 300, OPEN: 0.5, OPEN_MISS: 0.75, // a parry leaves him close (0.5 s); a dodge leaves Kit further away (0.75 s to turn and run back)
+  LUNGE_TELL: 0.2, LUNGE: SLOWER * T.ROLL_SPEED, LUNGE_T: 0.16, LUNGE_END: 0.14, BLADE_R: 13, CLASH: 0.2, CLASH_PUSH: 180,
+  ROLL: SLOWER * T.ROLL_SPEED, ROLL_T: 0.3, BLOCK: 0.18,
+  SANDE_FIRST: 3.2, SANDE_TELL: 0.5, SANDE_K: 0.1, SANDE_RUN: SLOWER * T.RUN, SANDE_WIND: 0.13, SANDE_STRIKE: 0.14,
+  SANDE_LUNGE: SLOWER * T.ROLL_SPEED, OPEN: 0.5, OPEN_MISS: 0.75, // a parry leaves him close (0.5 s); a dodge leaves Kit further away (0.75 s to turn and run back)
   SANDE_MAX: 1.2, HURT: 0.4,
   MATCH_EARLY: 0, MATCH_WINDOWS: [0.8, 0.7, 0.62, 0.56, 0.5], // Kit's Sandevistan must go on within this of the tell starting. Dec 4 (Justin: 'more forgiving, i cant even react'): was 0.45 to 0.30; now never under 0.5 s, the whole 0.5 s tell plus a beat
   SANDE_GAPS: [5.2, 4.1, 6.3, 4.6, 5.7, 4.0, 6.5, 4.9], // seconds between his Sandevistans: a fixed pattern, not a beat to count
   BLINK_T: 0.12, // missed the window: Kit never sees him move; he is simply through Kit
-  SLIDE: 240, SLIDE_T: 0.26, PARRY_EVERY: 3, PARRY_STAGGER: 0.15, COUNTER_TELL: 0.2,
+  SLIDE: SLOWER * T.ROLL_SPEED, SLIDE_T: 0.26, PARRY_EVERY: 3, PARRY_STAGGER: 0.15, COUNTER_TELL: 0.2,
   REFILL: 5.5, // Kit's meter refill time in this fight (7 elsewhere): a duel costs about a third of the bar; other uses leave him short
-  AIR_DASH: 245, AIR_DASH_T: 0.14, AIR_DASHES: 2, // air dashes: up to 2 in a row, chained into a cut
+  AIR_DASH: SLOWER * T.ROLL_SPEED, AIR_DASH_T: 0.14, AIR_DASHES: 2, // air dashes: up to 2 in a row, chained into a cut
   PART_PUSH: 260, LINE_T: 2.8, LEAVE: 900,
   LINE: 'WE CAN CONTINUE THIS ANOTHER TIME..', // Justin's line
 };
