@@ -39,3 +39,24 @@ under its 20-check floor because the stage 1-3 bots are switched off.
 - t6's interiors read darker than t3 Jade Hall; a brightness pass on the basement and storey 1 would help.
 - The 5-1 charge bot now stands Kit near the left wall before baiting the charge. From the new mid-floor landing, the
   run back to a stunned Collector after rolling his charge is long, so players will want to bait near a wall.
+
+## Dec 4, 2026 (later): polish pass, light and the finale's difficulty
+
+**Light** (`tools/light-meter.mjs` + `.py`, 12 camera spots per room, mean luminance 0-255; target mean 20+, no spot
+under 12):
+
+| room | mean before | mean after | darkest spot before | darkest spot after |
+|---|---|---|---|---|
+| 4-1 t5 | 12.4 | 20.8 | 6.2 | 14.5 |
+| 4-2 t6 | 17.0 | 26.8 | 9.5 | 17.8 |
+| 4-3 t7 | 25.0 | 25.0 | 15.9 | 15.9 |
+
+Done with practical lights, not ambient: lit flats on the annex, the neighbour and the tenements across the street; two
+neon boards on the annex face; a hotel neon box on the far roof; a lantern string across the light-well; paper-screen
+windows and sconces in the counting hall; office sconces and an open lit door on storey 1; stair lamps and the street's
+glow through the back door. New `bakeLights` bakes a soft spill around every listed light into the paint (tint plus
+emissive falloff). The renderer only keeps 23 dynamic lights minus the enemies, so in 4-2 (19 men) most lamps lit nothing
+before. Spill-only lights (`baked: true`) stay out of the dynamic list.
+
+**Difficulty** (`tools/difficulty.mjs`): 4-3 rose from 26 to 31.5, now above 4-2's 31. The top board thug is now a parry
+thug, the mid-board thug a shotgunner, and the last block's first thug a brute with his back turned.

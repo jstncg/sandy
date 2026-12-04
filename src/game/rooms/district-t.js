@@ -1776,6 +1776,39 @@ function dish(L, x, base) {
   L.line(x - 1, base - 10, x + 5, base - 12, P.steelD); L.rect(x - 1, base - 6, 2, 6, P.steelD);
 }
 
+// Practical light spill baked into the paint (Dec 4 polish): every light a room lists also warms the wall and floor
+// around its source a little (tint + emissive falloff). The renderer only keeps about 23 dynamic lights minus the
+// enemies on screen, so in a crowded section most lamps would otherwise light nothing. Sky (alpha 0) is left alone.
+function bakeLights(L, lights, k = 1, reach = 0.6) {
+  const { w, h, albedo, auxBuf } = L;
+  for (const l of lights) {
+    const R = Math.round(l.radius * reach), m = Math.max(l.r, l.g, l.b) || 1, cr = l.r / m, cg = l.g / m, cb = l.b / m;
+    const strength = Math.min(0.6, 0.3 * k * m);
+    const x0 = Math.max(0, Math.round(l.x - R)), x1 = Math.min(w - 1, Math.round(l.x + R)), y0 = Math.max(0, Math.round(l.y - R)), y1 = Math.min(h - 1, Math.round(l.y + R));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      let d = Math.hypot(x - l.x, y - l.y) / R; if (d >= 1) continue;
+      if (l.cone && l.dirY > 0 && y < l.y - 4) d = Math.min(1, d * 1.8); // a shaded lamp spills mostly downward
+      const f = (1 - d) * (1 - d), i = (y * w + x) * 4;
+      if (albedo[i + 3] < 128) continue;
+      const t = f * 0.35;
+      albedo[i] += (Math.min(255, albedo[i] * 1.6 + 40) * cr - albedo[i]) * t;
+      albedo[i + 1] += (Math.min(255, albedo[i + 1] * 1.6 + 40) * cg - albedo[i + 1]) * t;
+      albedo[i + 2] += (Math.min(255, albedo[i + 2] * 1.6 + 40) * cb - albedo[i + 2]) * t;
+      const e = Math.round(f * strength * 255); if (auxBuf[i] < e) auxBuf[i] = e;
+    }
+  }
+}
+// Lit windows across a block face (on its own window grid), each with a faint spill of its own.
+function litWindows(L, lights, x0, y0, x1, y1, seed, rate, gx = 40, gy = 36, ox = 16, oy = 12) {
+  for (let wy = y0 + oy; wy < y1 - 20; wy += gy) for (let wx = x0 + ox; wx < x1 - 14; wx += gx) {
+    const v = hash2(wx + seed, wy);
+    if (v > rate) continue;
+    const kind = v < rate * 0.15 ? 'red' : v < rate * 0.3 ? 'jade' : 'warm';
+    towerWindow(L, wx, wy, kind, (wx * 7 + wy) % 997);
+    lights.push({ x: wx + 5, y: wy + 6, radius: 50, ...rgb(kind === 'red' ? LIGHT.red : kind === 'jade' ? LIGHT.jade : LIGHT.warm, 0.35), haze: 0.3, baked: true });
+  }
+}
+
 // t5 Annex Climb: the street, the arcade under the neighbour, the light-well climbed with wall hops, the sign gantry,
 // the flat annex roof with the dead sign mast, and the service door into the Triad Tower (top left).
 function dressT5(room) {
@@ -1797,6 +1830,13 @@ function dressT5(room) {
   bgFacade(play, 1010, 70, street.x1, ST, 63, { lit: 0.05, base: hex('#232027'), step: 28 });
   parapet(play, nb.x1 + 8, 1010, 150, 6); parapet(play, 1010, street.x1, 70, 6);
   roofTank(play, 930, 150, 24, 16); antenna(play, 1100, 10, 70); laundry(play, 1020, 1180, 120, 5);
+  litWindows(play, lights, nb.x1 + 8, 150, 1010, ST - 60, 7, 0.2, 26, 30, 8, 9);
+  litWindows(play, lights, 1010, 70, street.x1, ST - 60, 8, 0.2, 28, 30, 8, 9);
+  // a hotel's neon box up on the far roof (the street screen's sky)
+  { const nx = 1030, ny = 26, n = 5; play.rect(nx - 3, ny - 3, n * 20 + 8, 28, hex('#121014')); for (let j = 0; j < 22; j++) for (let i = 0; i < n * 20 + 2; i++) { play.px(nx + i, ny + j, shade(P.jadeGlow, 0.75 + 0.25 * bayer(i, j))); play.aux(nx + i, ny + j, 0, 70); }
+    for (let k = 0; k < n; k++) hanzi((qx, qy) => { for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { play.px(nx + 4 + k * 20 + qx * 2 + u, ny + 4 + qy * 2 + v, P.jadeTube); play.aux(nx + 4 + k * 20 + qx * 2 + u, ny + 4 + qy * 2 + v, 0, 255); } }, 0, 0, 60 + k);
+    for (const lx of [nx + 10, nx + n * 20 - 10]) play.rect(lx, ny + 25, 2, 70 - ny - 25, P.steelD);
+    lights.push({ x: nx + n * 10, y: ny + 12, radius: 150, ...rgb(LIGHT.jade, 0.7), haze: 0.7 }); }
   fireEscapeT(play, 880, 990, [210, 270, 330], 64);
   const shopL = shopT(play, 868, 52, 412, ST, 71, true), shopR = shopT(play, 1040, 64, 404, ST, 72, false);
   shopT(play, 1120, 56, 404, ST, 73, false);
@@ -1805,6 +1845,9 @@ function dressT5(room) {
   bgFacade(play, roof.x1, R, WELL1, ST, 64, { lit: 0.1, base: hex('#1b191e'), step: 30 }); // behind the setbacks too (solids paint over it)
   for (const y of [190, 262, 330, 404]) play.cable(WELL0, y, WELL1, y + 6, 8, P.cable);
   laundry(play, WELL0 + 4, WELL1 - 4, 300, 9);
+  litWindows(play, lights, roof.x1, R, WELL1, ST, 9, 0.3, 30, 30, 8, 9);
+  play.cable(roof.x1 + 4, 210, WELL1 - 4, 214, 10, P.cable); // a lantern string across the well (the climb's red glow)
+  for (const lx of [roof.x1 + 40, roof.x1 + 110, roof.x1 + 180]) { lantern(play, lx, 222, 212); lights.push({ x: lx, y: 222, radius: 70, ...rgb(LIGHT.red, 0.6), haze: 0.5 }); }
   vPipe(play, WELL0 + 6, R + 8, ST, hex('#34363c'), 3); vPipe(play, WELL1 - 10, R + 8, ST, hex('#2e3036'), 3);
   // the sign gantry's billboard hangs over the well, lamp arms on top (lights the gantry and the neighbour's roof)
   const BB = { x0: gant.x0 + 20, x1: gant.x1 - 20, y0: 52, y1: gant.y0 - 26 };
@@ -1835,6 +1878,12 @@ function dressT5(room) {
   towerFacade(play, t2.x0, t2.y0, t2.x1, t2.y1, 32, (x) => x < tower.x1 + 6);
   towerFacade(play, t1.x0, t1.y0, t1.x1, t1.y1, 33, (x) => x < tower.x1 + 6);
   towerFacade(play, tower.x0, tower.y0, tower.x1, tower.y1, 34, () => true);
+  // polish (Dec 4): the annex is a lived-in block at night, not a black mass: lit flats, two neon boards on its face
+  for (const b of [roof, t2, t1]) litWindows(play, lights, b.x0 + 40, b.y0, b.x1, b.y1, 5 + b.y0, 0.24);
+  bigSign(play, 300, t2.y0 + 12, 4, 23);
+  lights.push({ x: 312, y: t2.y0 + 52, radius: 130, ...rgb(LIGHT.red, 0.8), haze: 0.6 });
+  bigSign(play, 420, t1.y0 + 16, 6, 37, P.jadeTube, P.jadeGlow);
+  lights.push({ x: 432, y: t1.y0 + 76, radius: 140, ...rgb(LIGHT.jade, 0.75), haze: 0.6 });
   for (let y = 0; y < room.h; y++) for (let i = 0; i < 4; i++) if (S.solidPx(tower.x1 - 4 + i, y) && y < roof.y0) play.px(tower.x1 - 4 + i, y, shade(P.band, i === 3 ? 1.4 : 0.8));
   // the neighbour: an older plaster slab block over the arcade, caged windows, AC units, a magenta blade sign
   for (let y = nb.y0; y < nb.y1; y++) for (let x = nb.x0; x < nb.x1; x++) {
@@ -1849,6 +1898,7 @@ function dressT5(room) {
     if (v > 0.6) { for (let i = -1; i < 11; i += 2) play.rect(wx + i, wy - 1, 1, 14, hex('#18161a')); play.rect(wx - 2, wy - 2, 14, 1, hex('#3a3238')); }
     if (v > 0.35 && v < 0.6) acBox(play, wx - 1, wy + 16, (wx + wy) % 99);
   }
+  litWindows(play, lights, nb.x0, nb.y0, nb.x1, nb.y1, 11, 0.3, 30, 32, 14, 10);
   for (let y = nb.y0; y < nb.y1; y += 32) streak(play, nb.x0 + 30 + (y % 60), y + 2, 20, 70, P.rust);
   drainPipe(play, nb.x0 + 4, nb.y0 + 4, nb.y1, hex('#3a3c40'));
   const blade = bladeSign(play, nb.x1 + 8, nb.y0 + 70, 13, 64, 81, hex('#ff86dc'), hex('#5a1448'));
@@ -1907,6 +1957,8 @@ function dressT5(room) {
   front.cable(nb.x1 + 30, 140, 1100, 150, 10, P.cable);
 
   const dead = big.cells[2];
+  bakeLights(play, lights);
+  lights.splice(0, lights.length, ...lights.filter((l) => !l.baked));
   Object.assign(room, {
     far: cityFar(S.fw, S.fh, 91), mid: cityMid(S.mw, S.mh, 93), play, front, farP: S.farP, midP: S.midP,
     ambient: [0.15, 0.13, 0.165], sky: [0.012, 0.01, 0.016], indoor: false, rain: 1, lights: [],
@@ -2028,6 +2080,10 @@ function dressT6(room) {
   play.rect(110, s2.y1 + 2, 50, 3, P.steelD); for (let i = 0; i < 46; i++) { play.px(112 + i, s2.y1 + 5, hex('#d8e8e0')); play.aux(112 + i, s2.y1 + 5, 0, 200); }
   lights.push({ x: 135, y: s2.y1 + 10, radius: 140, ...rgb(LIGHT.cool, 0.7), haze: 0.5, cone: 0.6, dirX: 0, dirY: 1, flicker: 0.03 });
   cageLamp(play, 260, 420, true); lights.push({ x: 260, y: 426, radius: 90, ...rgb(LIGHT.lamp, 0.7), haze: 0.4 });
+  cageLamp(play, 140, 440, true); lights.push({ x: 140, y: 446, radius: 80, ...rgb(LIGHT.lamp, 0.6), haze: 0.4, baked: true }); // stair lamps
+  cageLamp(play, 200, s2.y1 + 30, true); lights.push({ x: 200, y: s2.y1 + 36, radius: 80, ...rgb(LIGHT.lamp, 0.6), haze: 0.4, baked: true });
+  for (let y = ent.y0 - 32; y < ent.y0; y++) for (let x = TILE; x < TILE + 22; x++) play.aux(x, y, 0, 40); // the street's glow through the back door
+  lights.push({ x: TILE + 14, y: ent.y0 - 14, radius: 90, ...rgb(LIGHT.cool, 0.5), haze: 0.4, baked: true });
   for (let y = ent.y0 - 32; y < ent.y0; y++) for (let x = TILE; x < TILE + 22; x++) { play.px(x, y, shade(hex('#20242c'), 0.6 + hash2(x, y) * 0.1)); play.set(x, y, P.glass, 60); }
   play.rect(TILE + 22, ent.y0 - 34, 2, 34, P.steelL); play.rect(TILE, ent.y0 - 34, 24, 2, P.steelD);
   for (let k = 0; k < 4; k++) stairFlight(play, [72, 128, 184][Math.min(k, 2)] + 4, [384, 416, 448][Math.min(k, 2)], [128, 184, 240][Math.min(k, 2)], [416, 448, 480][Math.min(k, 2)]);
@@ -2067,6 +2123,9 @@ function dressT6(room) {
   // -- storey 1: offices --------------------------------------------------------------------------------------
   const F1 = s1.y0;
   for (const dx of [380, 520, 700]) desk(play, dx, F1, dx);
+  // polish (Dec 4): wall sconces down the office floor and light spilling out of an open office door
+  for (let sx = 372; sx < s2.x1 - 20; sx += 110) { play.rect(sx - 2, F1 - 58, 6, 2, P.steelD); play.rect(sx - 1, F1 - 56, 4, 4, hex('#f0e0b0')); play.emit(sx - 1, F1 - 56, 4, 4, 255); lights.push({ x: sx + 1, y: F1 - 54, radius: 80, ...rgb(LIGHT.lamp, 0.6), haze: 0.4, baked: true }); }
+  { const dx = 790; play.rect(dx - 2, F1 - 50, 22, 50, P.woodD); for (let y = F1 - 48; y < F1; y++) for (let x = dx; x < dx + 18; x++) { play.px(x, y, mix(hex('#e8c890'), hex('#a07040'), (y - F1 + 48) / 48)); play.aux(x, y, 0, 120); } lights.push({ x: dx + 9, y: F1 - 20, radius: 90, ...rgb(LIGHT.warm, 0.7), haze: 0.5, baked: true }); }
   filing(play, 470, F1); filing(play, 484, F1); copier(play, 600, F1); waterCooler(play, 760, F1);
   whiteboard(play, 400, F1 - 70, 50, 28, 7); noticeBoard(play, 560, F1 - 64); wallClock(play, 640, F1 - 72);
   for (const lx of [440, 620, 760]) { const lp = pendant(play, lx, s2.y1 + 26, s2.y1); lights.push({ x: lp.x, y: lp.y, radius: 150, ...rgb(LIGHT.lamp, 0.85), haze: 0.5, cone: 0.35, dirX: 0, dirY: 1 }); }
@@ -2084,7 +2143,10 @@ function dressT6(room) {
   for (const [a, b] of [[380, 440], [600, 680]]) { countingTable(play, a, b, FH); seated(play, a - 8, FH, a); seated(play, b + 8, FH, b); }
   for (const tx of [410, 640]) { const lp = pendant(play, tx, s3.y1 + 30, s3.y1); lights.push({ x: lp.x, y: lp.y, radius: 120, ...rgb(LIGHT.lamp, 0.95), haze: 0.6, cone: 0.35, dirX: 0, dirY: 1 }); }
   shrineSmall(play, 30, FH); lights.push({ x: 50, y: FH - 24, radius: 70, ...rgb(LIGHT.red, 0.8), haze: 0.4 });
-  for (const lx of [100, 180, 260, 360]) lantern(play, lx, CEIL + 50, CEIL);
+  for (const lx of [100, 180, 260, 360]) { lantern(play, lx, CEIL + 50, CEIL); lights.push({ x: lx, y: CEIL + 50, radius: 70, ...rgb(LIGHT.red, 0.6), haze: 0.4, baked: true }); }
+  // polish (Dec 4): paper-screen windows lit from the rooms behind the hall, sconces under the mezzanine
+  for (const wx of [40, 380, 700]) { const wy = wx === 700 ? s3.y1 + 14 : CEIL + 110; for (let j = 0; j < 30; j++) for (let i = 0; i < 26; i++) { const fr = i % 9 === 0 || j % 10 === 0; play.px(wx + i, wy + j, fr ? P.woodD : mix(hex('#e0c890'), hex('#b08850'), j / 30)); if (!fr) play.aux(wx + i, wy + j, 0, 110); } lights.push({ x: wx + 13, y: wy + 15, radius: 80, ...rgb(LIGHT.warm, 0.6), haze: 0.4, baked: true }); }
+  for (const sx of [96, 200]) { play.rect(sx, mezz.y1 + 8, 4, 6, P.gold); play.rect(sx + 1, mezz.y1 + 9, 2, 4, P.warm); play.emit(sx + 1, mezz.y1 + 9, 2, 4, 255); lights.push({ x: sx + 2, y: mezz.y1 + 12, radius: 70, ...rgb(LIGHT.warm, 0.7), haze: 0.4, baked: true }); }
   const hallSign = bigSign(play, 240, CEIL + 8, 4, 29, P.jadeTube, P.jadeGlow);
   lights.push({ x: 252, y: CEIL + 50, radius: 160, ...rgb(LIGHT.jade, 0.7), haze: 0.7 });
   for (let k = 0; k < 3; k++) photoFrame(play, 110 + k * 22, mezz.y0 - 40, 14, 16);
@@ -2118,6 +2180,8 @@ function dressT6(room) {
     ambient: [0.17, 0.155, 0.18], sky: [0.01, 0.01, 0.014], indoor: true, lights: [],
   });
   const dead = hallSign.cells[1];
+  bakeLights(play, lights);
+  lights.splice(0, lights.length, ...lights.filter((l) => !l.baked));
   room.hooks = hooksFor(room, {
     lights, hazardStyle: (z) => (z.arc ? 'arc' : 'wire'),
     drawDyn(api, dyn, cam, t) {

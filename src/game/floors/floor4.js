@@ -70,8 +70,9 @@ export const FLOOR = {
     },
     // 4-3 (his drawing 3, room t7), the stage finale: on the den block's roof (a thug, the live arcs to roll under, a
     // gunman, a thug). Into the den from the scaffold (a shotgunner, a brute and a parry thug waiting inside), the
-    // scaffold's boards (a thug up top, a thug mid), the street (a thug), up to the sign tower (a gunman), over the
-    // electric pit to the last block (a thug, a shotgunner), its steps (a gunman, then a brute), out top right.
+    // scaffold's boards (a parry thug up top, a shotgunner mid), the street (a thug), up to the sign tower (a gunman),
+    // over the electric pit to the last block (a brute with his back turned, a shotgunner), its steps (a gunman, then a
+    // brute), out top right. Dec 4 polish: three thugs became harder men so the finale outranks 4-2 (difficulty.mjs).
     {
       id: '4-3', room: 't7',
       box: { x0: 0, y0: 0, x1: 1360, y1: 448 },
@@ -81,9 +82,9 @@ export const FLOOR = {
       enemies: [
         T(120, 160, 1, null, 3), E('gunman', 264, 160, 1, null, 3), T(330, 160, -1, [296, 350]),
         E('shotgunner', 90, 288, 1), E('brute', 180, 288, 1), E('parry', 280, 288, 1),
-        T(600, 192, -1, [560, 660]), T(560, 352, 1, [456, 660]), T(680, 416, -1, [600, 728]),
+        E('parry', 600, 192, -1), E('shotgunner', 560, 352, 1), T(680, 416, -1, [600, 728]),
         E('gunman', 784, 160, -1, null, 3),
-        T(960, 152, 1, [912, 1040]), E('shotgunner', 1080, 152, -1),
+        E('brute', 960, 152, 1), E('shotgunner', 1080, 152, -1),
         E('gunman', 1216, 120, -1, null, 3), E('brute', 1320, 88, -1),
       ],
       items: [],
