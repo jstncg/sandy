@@ -1039,7 +1039,8 @@ function allLights() {
   const cx = game.cam.x, cy = game.cam.y;
   const near = (l, m = 0) => { const r = (l.radius || 60) + m; return l.x > cx - r && l.x < cx + W + r && l.y > cy - r && l.y < cy + H + r; };
   // a faint warm rim light that follows Kit so the player never loses them in shadow (not counted by guards' eyes)
-  if (game.player && game.state !== 'title') out.push({ x: game.player.x, y: game.player.y - 12, radius: 40, r: 1.0, g: 0.92, b: 0.72, haze: 0.3, shadow: false, flash: true }); // Dec 4: brighter, so Kit is the most lit figure near him
+  const finFz = game.ronin && game.floor && roninFrozen(game.ronin); // ??? finale: no haze around Kit (it read as a white blob in black and white)
+  if (game.player && game.state !== 'title') out.push({ x: game.player.x, y: game.player.y - 12, radius: finFz ? 26 : 40, r: 1.0, g: 0.92, b: 0.72, haze: finFz ? 0 : 0.3, shadow: false, flash: true }); // Dec 4: brighter, so Kit is the most lit figure near him
   const own = game.room.lights.filter((l) => near(l));
   if (own.length > 14) { const mx = cx + W / 2, my = cy + H / 2; own.sort((a, b) => Math.hypot(a.x - mx, a.y - my) - Math.hypot(b.x - mx, b.y - my)); own.length = 14; }
   for (const l of own) {
@@ -1098,6 +1099,7 @@ function roninFinaleStep(p, dt) {
   for (const ev of events) {
     if (ev.type === 'spark') sparks(ev.x, ev.y, 5, [255, 200, 120]);
     if (ev.type === 'shake') game.shake = Math.max(game.shake, ev.k || 3);
+    if (ev.type === 'roninTwirl') { if (audio.slash) audio.slash(); }
     if (ev.type === 'roninRaise') { game.flash = Math.max(game.flash, 0.12); game.flashCol = [0.6, 1, 1]; if (audio.roninTell) audio.roninTell(); }
     if (ev.type === 'roninQte') { if (audio.lockOn) audio.lockOn(); }
     if (ev.type === 'roninLock') { game.flash = 0.5; game.flashCol = [1, 1, 0.95]; game.hitFlash = 1; game.shake = Math.max(game.shake, 5); sparks(ev.x, ev.y, 24, [255, 240, 180]); game.rings.push({ x: ev.x, y: ev.y, t: 0.3 }); if (audio.deflect) audio.deflect(); }
@@ -1694,11 +1696,22 @@ function drawFinaleHud(r, x0, y0, w, n, cw) {
     hud.rect(bx, by, split, 6, [255, 205, 70]); hud.rect(bx, by, split, 1, [255, 245, 190]);
     hud.rect(bx + split, by, bw - split, 6, [60, 200, 235]); hud.rect(bx + split, by, bw - split, 1, [190, 250, 255]);
     for (let j = -3; j < 9; j++) hud.px(bx + split, by + j, [255, 255, 255]); // where the blades meet
-    if (r.state === 'finMash') {
-      const urgent = (r.mashRate || 0) < RONIN.MASH_RATE * 0.6, on = urgent ? pulse > 0.3 : true;
-      const s2 = 'MASH', s3 = 'LEFT CLICK', ww = textWidth(s2) * 2 + 8 + textWidth(s3) + 4, mx = Math.floor((W - ww) / 2), my = by + 14;
-      if (on) { bigText(hud, s2, mx, my, 2, urgent ? [255, 255, 255] : [235, 235, 245]); keycap(s3, mx + textWidth(s2) * 2 + 8, my + 1); }
+    if (r.state === 'finMash') { // no word (Justin): a mouse with its left button lit on each click, blinking when Kit falls behind
+      const last = r.mashClicks.length ? r.t - r.mashClicks[r.mashClicks.length - 1] : 9, hit = last < 0.07;
+      const urgent = (r.mashRate || 0) < 6.5, on = hit || (urgent ? pulse > 0.4 : pulse > 0.85);
+      drawMouse(Math.floor(W / 2) - 8, by + 14, on, hit);
     }
+  }
+}
+// A 16x22 pixel mouse for the mash prompt; the left button fills white when lit and pops down a pixel on a click.
+function drawMouse(x, y, lit, hit) {
+  const O = [235, 235, 245], D = [40, 38, 52], B = [16, 14, 22], L = hit ? [255, 255, 255] : [255, 225, 120];
+  hud.rect(x - 2, y - 2, 20, 26, [6, 4, 12], 170);
+  for (let j = 0; j < 22; j++) for (let i = 0; i < 16; i++) {
+    const cx = i - 7.5, cy = j < 11 ? (j - 10.5) * 16 / 22 : (j - 10.5) * 16 / 22 * 0.75, d = Math.hypot(cx / 8, cy / 8);
+    if (d > 1) continue;
+    const edge = d > 0.86, left = i < 8 && j < 9, seam = i === 7 || i === 8 && j < 9 || j === 9;
+    hud.px(x + i, y + j + (left && hit ? 1 : 0), edge ? O : seam ? D : left && lit ? L : B);
   }
 }
 // Crosshair at the mouse: the slash, the lunge and throws all go this way. Justin, Dec 4: smaller and tighter, plain
@@ -1937,10 +1950,12 @@ function render() {
   if (game.miss) drawMiss(cam);
   if (game.state === 'end') drawEnd();
   else if (game.state !== 'replay') drawCrosshair(game.state === 'title' ? null : game.player);
+  const frozen = !!(game.ronin && game.floor && roninFrozen(game.ronin)); // ??? finale: black and white but him
   renderer.render({
     cam, time: game.time, lights: game.lights.length ? game.lights : allLights(), dyn, hud,
     fade: game.state === 'title' ? 1 : game.fade, flash: game.flash, flashCol: game.flashCol || [0.55, 0.6, 0.6],
-    slow: game.slow.vis, // Dec 4: the rewind no longer borrows the green grade (it read as the CRT replay) rainTime: game.wtime, hitFlash: game.hitFlash,
+    slow: frozen ? 0 : game.slow.vis, mono: frozen ? 1 : 0, // Dec 4: the rewind no longer borrows the green grade (it read as the CRT replay)
+    rainTime: game.wtime, hitFlash: game.hitFlash,
     slowAt: game.player ? { x: game.player.x - cam.x, y: game.player.y - 10 - cam.y } : null,
     hitRay: game.hitRay ? { x: game.hitRay.x - cam.x, y: game.hitRay.y - cam.y, dx: game.hitRay.dx, dy: game.hitRay.dy, t: game.hitRay.t / 0.15 } : null, shake: shakeOff,
   });
