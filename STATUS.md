@@ -32,6 +32,10 @@ The full history is in git (`git log`, and this file's own history: `git log -p 
 - Ronin: speed unchanged (as fast as Kit; a 10% slowdown was tried and reverted); stun window `DAZE_T` stays 0.9 s.
   Every death restarts his fight at full health; the finale is no longer a checkpoint (it kept him one hit from done).
   Shift windows per bar 500/450/400/380/370 ms (finale 370), tells scaled the same: 420/383/338/320/317 ms.
+- Perf (merged from rsjyzs, slow-mo mouse lag): cached afterimages, CSS-cursor crosshair (A/B with ?swcursor),
+  dirty-band texture uploads (direct albedo/auxBuf writers must call L.mark), QUALITY HIGH/LOW + one-time auto-LOW
+  (localStorage sandy-quality), fight music prefetched before its fight. Air M4 slow time at 6x CPU throttle: frames
+  over 33 ms 63 -> 0, mouse-to-frame p50/p95 60/134 -> 25/28 ms. Tools: tools/e2e-perf.mjs, tools/fps-run.mjs.
 - Tests: new `tools/e2e-collector.mjs` (gap, mix, walk, crush, hug, 1x deflect, sprite top); e2e-ronin ratios updated.
 
 ## Dec 4, 20:10 UTC: platforms SUPER obvious, hazards cut to the blue arcs, deflect lesson (rfynv3)
