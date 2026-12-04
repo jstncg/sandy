@@ -1,4 +1,4 @@
-// Small Change: boot, game state, camera, particles, HUD.
+// Sandy (was Small Change): boot, game state, camera, particles, HUD.
 import { W, H, startLoop, createInput, clamp, lerp, rng } from './engine/core.js';
 import { createRenderer, MAX_LIGHTS } from './engine/renderer.js';
 import { createLayer, drawText, textWidth, hex } from './engine/painter.js';
@@ -1268,7 +1268,7 @@ function update(dt) {
     if (ev.type === 'slash') { audio.slash ? audio.slash() : audio.slide(); game.used.slash = (game.used.slash || 0) + 1; }
     if (ev.type === 'alert') { if (!ev.quiet) audio.alert(); if (ev.e && !ev.aggro) alertNearby(game.enemies, ev.e, room, events); }
     if (ev.type === 'enemyZapped') { sparks(ev.x, ev.y, 16, [150, 230, 255]); game.rings.push({ x: ev.x, y: ev.y, t: 0.22 }); if (audio.zap) audio.zap(); game.popups.push({ x: ev.x, y: ev.y - 16, s: 'ZAPPED', t: 0.7, c: [150, 230, 255] }); }
-    if (ev.type === 'shoot') { if (audio.gunshot) audio.gunshot(); game.shake = Math.max(game.shake, 1.5); for (const e of game.enemies) hearNoise(e, ev.x, ev.y, 160); }
+    if (ev.type === 'shoot') { if (audio.gunshot) audio.gunshot(ev); game.shake = Math.max(game.shake, 1.5); for (const e of game.enemies) hearNoise(e, ev.x, ev.y, 160); }
     if (ev.type === 'deflect') { game.hitFlash = 1; /* impact frame */ recEvent('deflect', ev.x ?? p.x, ev.y ?? p.y - 10, ev.dx ?? p.facing, ev.dy ?? 0); game.popups.push({ x: ev.x ?? p.x, y: (ev.y ?? p.y - 10) - 12, s: 'RETURNED', t: 0.7, c: [140, 230, 255] }); game.rings.push({ x: ev.x ?? p.x, y: ev.y ?? p.y - 10, t: 0.22 }); if (audio.deflect) audio.deflect(); if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.05); game.shake = Math.max(game.shake, 2); sparks(ev.x, ev.y, 8, [255, 240, 160]); }
     if ((ev.type === 'parry' || ev.type === 'block') && ev.e && !events.some((q) => q.type === 'stagger' && q.e === ev.e)) { // say what happened and what works (floor 4 fun check: three slashes, no idea why)
       game.popups.push({ x: ev.x ?? p.x, y: (ev.y ?? p.y) - 18, s: ev.type === 'parry' ? 'PARRIED' : 'BLOCKED', t: 0.6, c: ev.type === 'parry' ? [255, 220, 120] : [170, 220, 255] });
@@ -1489,7 +1489,7 @@ const WHITE = [235, 230, 225], DIM = [140, 135, 150], YEL = [255, 210, 90], RED 
 function drawHud() {
   const p = game.player;
   if (game.state === 'title') {
-    const t = 'SMALL CHANGE';
+    const t = 'SANDY';
     // big title: 2x scaled text
     const tw = textWidth(t) * 3;
     bigText(hud, t, Math.floor((W - tw) / 2), 14, 3, [255, 150, 225]);

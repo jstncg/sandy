@@ -45,7 +45,7 @@ for (const a of order) {
   body += `__m[${JSON.stringify(name)}] = (() => {\n${src}\nreturn { ${names.join(', ')} };\n})();\n`;
 }
 const loader = `\n'use strict';\n{\nconst __m = {};\ntry {\n${body.replace(/<\/script/g, '<\\/script')}\n} catch (e) { document.body.insertAdjacentHTML('beforeend', '<pre style="color:#f88;padding:16px">' + String(e && e.stack || e).replace(/[<&]/g, '') + '</pre>'); throw e; }\n}`;
-const html = `<title>Small Change</title>
+const html = `<title>Sandy</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
   html, body { margin: 0; height: 100%; background: #050409; overflow: hidden; color-scheme: dark; }
@@ -65,4 +65,14 @@ for (const name of ['main', 'boss', 'ronin']) {
   fs.mkdirSync(path.join(root, 'dist/music'), { recursive: true });
   fs.copyFileSync(src, path.join(root, `dist/music/${name}.mp3`));
   console.log(`dist/music/${name}.mp3`, (fs.statSync(src).size / 1048576).toFixed(1) + ' MB');
+}
+// recorded sound effects (Dec 4): sfx/*.mp3 ship next to the page (fetched at runtime; the synth versions play if one
+// is missing). Sources and licences: sfx/SOURCES.md
+{
+  const dir = path.join(root, 'sfx');
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.mp3')) : [];
+  if (files.length) fs.mkdirSync(path.join(root, 'dist/sfx'), { recursive: true });
+  let bytes = 0;
+  for (const f of files) { fs.copyFileSync(path.join(dir, f), path.join(root, 'dist/sfx', f)); bytes += fs.statSync(path.join(dir, f)).size; }
+  console.log(`dist/sfx/ ${files.length} files,`, (bytes / 1024).toFixed(0) + ' KB');
 }
