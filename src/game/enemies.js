@@ -1993,3 +1993,6 @@ export function drawItem(D, item, sx, sy, time) {
   // faint emissive dot so it never vanishes in the dark
   D.aux(cx, cy - Math.floor(h / 2), 0, 70 + Math.round(40 * Math.sin(time * 3 + (item.x || 0))));
 }
+// A read-only view of the pose rig for the native pixelcore bodies (src/game/pcbody/enemies.js): they draw from the
+// same computePose / RIG / paletteFor as drawEnemy, so the two renderers never disagree. Nothing here writes state.
+export { computePose as enemyPose, RIG as ENEMY_RIG, paletteFor as enemyPalette };

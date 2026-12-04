@@ -819,3 +819,7 @@ function drawSlashArc(D, sl, cx, cy) {
     D.px(cx + x, cy + y, c); D.aux(cx + x, cy + y, 0, Math.round(e));
   }
 }
+
+// Read-only views of Kit's pose code for the native pixelcore body (src/game/pcbody/kit.js, behind ?px=1&pcbody=1):
+// one source for the animation design, no behaviour change here.
+export { poseFor as kitPoseFor, sweep as kitSweep, drawFacing as kitDrawFacing };
