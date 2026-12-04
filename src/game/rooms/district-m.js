@@ -3,8 +3,9 @@
 // paints what each tile already is (street, building mass, fire escape, awning, drain) and adds lights and life.
 // Look: the approved market detail pass. 1 to 3 key lights per screen, everything else falls to near-black, every
 // walkable surface has a lit wet lip, dense small readable things on every wall.
-import { TILE, W, H, rng, hash2 } from '../../engine/core.js';
+import { TILE, W, H, ART, rng, hash2 } from '../../engine/core.js';
 import { createLayer, hex, shade, mix, bayer, drawText } from '../../engine/painter.js';
+import { brickAt, tileAt, plasterAt, concreteAt, asphaltAt } from './hires.js';
 import {
   C, sign, hanziBoard, hangulSyllable, hanzi, scribble, wallBrick, wallPlaster, wallTile, streak, window_, fireEscape,
   laundry, acBox, drainPipe, meterBox, poster, stool, slatCrate, plasticCrate, binBag, bucket, gasCan, plant, styroBox,
@@ -29,21 +30,8 @@ const DOOR_COL = { dash: [255, 90, 200], climb: [90, 230, 210], grapple: [255, 2
 // Shared helpers
 
 // A strip layer for the street painters (which draw against y = 224), blitted onto the room at its own ground line.
-function strip(w) { return createLayer(w, GY0 + 48); }
-function blit(dst, src, dy) {
-  const sw = src.w, A = src.albedo, X = src.auxBuf, DX = dst.auxBuf;
-  for (let y = 0; y < src.h; y++) {
-    const ty = y + dy; if (ty < 0 || ty >= dst.h) continue;
-    for (let x = 0; x < sw && x < dst.w; x++) {
-      const i = (y * sw + x) * 4, a = A[i + 3];
-      if (a) dst.px(x, ty, [A[i], A[i + 1], A[i + 2]], a);
-      const k = (ty * dst.w + x) * 4;
-      if (X[i] > DX[k]) DX[k] = X[i];
-      if (X[i + 1] > DX[k + 1]) { DX[k + 1] = X[i + 1]; DX[k + 2] = X[i + 2]; }
-      if (X[i + 3]) DX[k + 3] = X[i + 3];
-    }
-  }
-}
+function strip(w) { return createLayer(w, GY0 + 48, ART); }
+function blit(dst, src, dy) { dst.blitFrom(src, 0, dy); }
 
 function grime(x, y, s = 23) {
   const gx = x / 16, gy = y / 16, x0 = Math.floor(gx), y0 = Math.floor(gy), fx = gx - x0, fy = gy - y0;
@@ -59,26 +47,20 @@ function parallax(room, farP, midP, opts = {}) {
   const far = cityFar(fw, fh, opts.seed || 91), mid = cityMid(mw, mh, (opts.seed || 91) + 7);
   // far: the lower half of the distant towers sinks into lit haze (emissive, pale lavender)
   const haze = opts.haze || hex('#6a4e78');
-  for (let y = 0; y < fh; y++) {
-    const t = Math.max(0, Math.min(1, (y - fh * (opts.fogAt ?? 0.45)) / (fh * 0.5)));
-    if (t <= 0) continue;
-    for (let x = 0; x < fw; x++) {
-      const i = (y * fw + x) * 4;
-      if (far.albedo[i + 3] !== 255) continue;
-      const f = t * (0.55 + 0.45 * bayer(x, y)) * (0.8 + 0.2 * Math.sin(x * 0.02 + y * 0.05));
-      far.set(x, y, mix(shade([far.albedo[i], far.albedo[i + 1], far.albedo[i + 2]], 2.4), haze, Math.min(0.85, f)), 250);
-    }
-  }
+  far.remap(0, 0, fw, fh, (c, u, v, X, Y) => {
+    const t = Math.max(0, Math.min(1, (v - fh * (opts.fogAt ?? 0.45)) / (fh * 0.5)));
+    if (t <= 0 || c[3] !== 255) return null;
+    const f = t * (0.55 + 0.45 * bayer(X, Y)) * (0.8 + 0.2 * Math.sin(u * 0.02 + v * 0.05));
+    return [...mix(shade(c, 2.4), haze, Math.min(0.85, f)), 250];
+  });
   // mid: a dithered fog band at the foot of the towers (dark, lit only by ambient: depth without brightness)
   const fogY = Math.floor(mh * (opts.midFogAt ?? 0.62));
-  for (let y = fogY; y < mh; y++) {
-    const t = Math.min(1, (y - fogY) / (mh * 0.3));
-    for (let x = 0; x < mw; x++) {
-      const i = (y * mw + x) * 4;
-      if (mid.albedo[i + 3] !== 255) continue;
-      if (t * 0.7 > bayer(x, y)) mid.px(x, y, hex('#3a3448'), 120);
-    }
-  }
+  const fogC = hex('#3a3448');
+  mid.remap(0, fogY, mw, mh, (c, u, v, X, Y) => {
+    if (c[3] !== 255) return null;
+    const t = Math.min(1, (v - fogY) / (mh * 0.3));
+    return t * 0.7 > bayer(X, Y) ? mix(c, fogC, 120 / 255) : null;
+  });
   return { far, mid, farP, midP };
 }
 
@@ -95,7 +77,8 @@ function paintSolids(room, L, matAt) {
     // distance in tiles to open air (for falloff into the mass)
     let depth = 4;
     for (let k = 1; k < 4; k++) if (!T(tx, ty - k) || !T(tx, ty + k) || !T(tx - k, ty) || !T(tx + k, ty)) { depth = k; break; }
-    for (let j = 0; j < TILE; j++) for (let i = 0; i < TILE; i++) {
+    if (L.s > 1 && MAT_HI[m]) L.fill(x0, y0, x0 + TILE, y0 + TILE, (u, v) => MAT_HI[m](u, v, depth));
+    else for (let j = 0; j < TILE; j++) for (let i = 0; i < TILE; i++) {
       const px = x0 + i, py = y0 + j;
       L.px(px, py, MAT[m] ? MAT[m](px, py, depth) : MAT.void(px, py, depth));
     }
@@ -138,6 +121,18 @@ const MAT = {
   },
   vault: (px, py, d) => shade(brickC(px, py, 13), 0.95 - d * 0.14),
   pipe: (px, py, d) => shade(hex('#3c4044'), 0.85 + hash2(px, py) * 0.12 - d * 0.05),
+};
+
+// The same materials per art px (art-scale layers): every brick, tile, pour line and form-tie hole has 1 art px edges.
+const PAL_M = { mortar: D.mortar, brickA: D.brickA, brickB: D.brickB, brickC: hex('#2b2630'), brickD: hex('#40343a'), stain: D.stain,
+  plaster: D.plaster, plasterB: hex('#35343c'), tileA: hex('#4a464c'), tileB: hex('#3c3a42'), grout: hex('#2c2a32') };
+const MAT_HI = {
+  street: (u, v, d) => shade(asphaltAt(u, v, C.asphalt), 1 - d * 0.06),
+  brick: (u, v, d) => shade(brickAt(u, v, 5, PAL_M), 1.12 - d * 0.12),
+  plaster: (u, v, d) => shade(plasterAt(u, v, 9, PAL_M), 1.1 - d * 0.12),
+  tile: (u, v, d) => shade(tileAt(u, v, 3, PAL_M), 1.1 - d * 0.12),
+  concrete: (u, v, d) => shade(concreteAt(u, v, 31, D.concrete), 1.12 - d * 0.14),
+  vault: (u, v, d) => shade(brickAt(u, v, 13, PAL_M), 0.95 - d * 0.14),
 };
 
 // Back facade: buildings with brick/tile/plaster, floor slabs, windows (a few lit), AC boxes, downpipes, rooflines with
@@ -213,7 +208,7 @@ function facades(L, blds, gy, opts = {}) {
 function pop(L, x, y, w, h, v = 4) {
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
     const px = x + i, py = y + j; if (px < 0 || py < 0 || px >= L.w || py >= L.h) continue;
-    const k = (py * L.w + px) * 4; if (L.albedo[k + 3] && L.auxBuf[k + 1] < v) L.auxBuf[k + 1] = v;
+    if (L.get(px, py)[3]) L.auxMax(px, py, 1, v);
   }
 }
 
@@ -221,13 +216,8 @@ function pop(L, x, y, w, h, v = 4) {
 // no light: the reference's many small dim windows without adding light sources.
 function dimWindow(L, x, y, seed) {
   const cool = hash2(seed, 9) < 0.25, col = cool ? hex('#5a7aa8') : hex('#a8703c'), e = 18 + Math.floor(hash2(seed, 11) * 20);
-  for (let j = 0; j < 12; j++) for (let i = 0; i < 10; i++) {
-    if (i === 5) continue;
-    const k = (y + j) * L.w + x + i, a = L.albedo;
-    const c = [a[k * 4], a[k * 4 + 1], a[k * 4 + 2]];
-    L.px(x + i, y + j, mix(c, shade(col, 0.6 + (1 - j / 12) * 0.4), 0.55));
-    L.aux(x + i, y + j, 0, e);
-  }
+  L.remap(x, y, x + 10, y + 12, (c, u, v) => (Math.floor(u) - x === 5 ? null : mix(c, shade(col, 0.6 + (1 - (v - y) / 12) * 0.4), 0.55)));
+  for (let j = 0; j < 12; j++) for (let i = 0; i < 10; i++) if (i !== 5) L.aux(x + i, y + j, 0, e);
 }
 
 // Building mass in the play plane (solid tiles): its face gets windows, slabs, AC units and a parapet with a lit lip.
@@ -328,7 +318,7 @@ function lanternHang(L, g, from) {
 // Background city, far layer: dark sky glow over two depths of towers with many tiny dim windows (emissive, no light),
 // a few distant rooftop signs. Copies no real skyline.
 function cityFar(w, h, seed) {
-  const L = createLayer(w, h), r = rng(seed);
+  const L = createLayer(w, h, ART), r = rng(seed);
   const s0 = hex('#0c0a14'), s1 = hex('#3a2a4c'), s2 = hex('#5a3a5a');
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const t = Math.min(1, y / (h * 0.55)), q = t * 6, lo = Math.floor(q), tt = (lo + (q - lo > bayer(x, y) ? 1 : 0)) / 6;
@@ -366,7 +356,7 @@ function cityFar(w, h, seed) {
 // Background city, mid layer: tower blocks with floor slabs, many small dim windows (a few emissive), AC boxes,
 // scaffolds with a sign board on them, roof tanks and cables between towers. Lit softly by room lights only.
 function cityMid(w, h, seed) {
-  const L = createLayer(w, h), r = rng(seed);
+  const L = createLayer(w, h, ART), r = rng(seed);
   const tops = [];
   for (let x = r.int(-30, -4); x < w;) {
     const bw = r.int(34, 84), top = r.int(6, Math.floor(h * 0.32));
@@ -539,6 +529,12 @@ function commonDyn(room, api, dyn, cam, A) {
     if (sx < 0 || sy < 0 || sx >= W || sy >= H || dyn.getA(sx, sy) > 0) return;
     dyn.set(sx, sy, c, a); if (e >= 0) dyn.aux(sx, sy, 0, e);
   };
+  // one art px at a fractional world position (steam wisps, fan blades, drips, arcs): the fine-grain version of put
+  const S = dyn.s || 1, ap = S === 1 ? put : (x, y, c, a = 255, e = -1) => {
+    const X = Math.floor((x - cx) * S), Y = Math.floor((y - cy) * S);
+    if (X < 0 || Y < 0 || X >= dyn.bw || Y >= dyn.bh || dyn.hgetA(X, Y) > 0) return;
+    dyn.hset(X, Y, c, a); if (e >= 0) dyn.haux(X, Y, 0, e);
+  };
   // live wires: the one look reserved for "this kills you": a white-hot electric blue core that never goes dark,
   // a violet halo, crawling arcs that jump up off the cable and bright sparks. Nothing else in the district uses it.
   for (const z of room.hazards) {
@@ -552,6 +548,22 @@ function commonDyn(room, api, dyn, cam, A) {
           put(ax, z.y + j, hash2(ax, fr + j * 3) > 0.7 ? [255, 255, 255] : [130, 205, 255], 255, 255);
           if (hash2(ax + 3, fr + j) > 0.8) put(ax + 1, z.y + j, [90, 120, 255], 200, 160);
         }
+      }
+      continue;
+    }
+    if (S > 1) { // art res: a 1 art px white-hot core on a sagging, swaying curve, a blue sheath, a violet halo, arcs
+      for (let q = 0; q < z.w * S; q++) {
+        const wx = z.x + q / S, wy = z.y + 1.5 + Math.sin(wx * 0.45 + t * 2) * 0.8, hum = 0.7 + 0.3 * Math.sin(t * 40 + wx * 0.9);
+        ap(wx, wy, [200 + 55 * hum, 235 + 20 * hum, 255], 255, 255);
+        ap(wx, wy + 1 / S, [120, 160, 255], 230, 200); ap(wx, wy - 1 / S, [140, 180, 255], 220, 200);
+        ap(wx, wy + 2 / S, [70, 80, 200], 160, 120); ap(wx, wy - 2 / S, [110, 80, 220], 120, Math.floor(110 * hum));
+      }
+      for (let i = 0; i < z.w; i += 2) {
+        const wx = z.x + i, fr = Math.floor(t * 18), sv = hash2(wx, fr);
+        if (sv < 0.82) continue;
+        const hgt = (2 + hash2(wx, fr + 7) * 7) * S, wy = z.y + 1.5 + Math.sin(wx * 0.45 + t * 2) * 0.8;
+        let ax = wx;
+        for (let j = 1; j <= hgt; j++) { ax += (hash2(wx * 3 + j, Math.floor(t * 30)) - 0.5) * 0.9; ap(ax, wy - j / S, j > hgt - 2 ? [255, 250, 210] : [210, 235, 255], 255, 255); }
       }
       continue;
     }
@@ -581,27 +593,39 @@ function commonDyn(room, api, dyn, cam, A) {
   for (const ac of A.acs || []) {
     if (!vis(ac.fx, ac.fy)) continue;
     const a0 = t * 5 + ac.fx;
-    for (let b = 0; b < 3; b++) { const a = a0 + (b * Math.PI * 2) / 3; for (let rr = 1; rr <= 3; rr++) put(ac.fx + Math.cos(a + rr * 0.25) * rr, ac.fy + Math.sin(a + rr * 0.25) * rr, [92, 94, 102], 255, 0); }
+    if (S > 1) { // three curved blades in 1 art px strokes, a lit leading edge, a hub
+      for (let b = 0; b < 3; b++) { const a = a0 + (b * Math.PI * 2) / 3; for (let rr = 0.6; rr <= 3.4; rr += 0.5 / S) { ap(ac.fx + 0.5 + Math.cos(a + rr * 0.3) * rr, ac.fy + 0.5 + Math.sin(a + rr * 0.3) * rr, [118, 120, 130], 255, 0); ap(ac.fx + 0.5 + Math.cos(a + rr * 0.3 + 0.22) * rr, ac.fy + 0.5 + Math.sin(a + rr * 0.3 + 0.22) * rr, [78, 80, 88], 255, 0); } }
+      ap(ac.fx + 0.5, ac.fy + 0.5, [150, 150, 160], 255, 0);
+    } else for (let b = 0; b < 3; b++) { const a = a0 + (b * Math.PI * 2) / 3; for (let rr = 1; rr <= 3; rr++) put(ac.fx + Math.cos(a + rr * 0.25) * rr, ac.fy + Math.sin(a + rr * 0.25) * rr, [92, 94, 102], 255, 0); }
     const ph = (t * 0.7 + ac.fx * 0.13) % 1;
-    if (ph > 0.55) put(ac.dripX, ac.dripY + (ph - 0.55) * (ph - 0.55) * 300, [150, 160, 180], 110);
+    if (ph > 0.55) { const dy = ac.dripY + (ph - 0.55) * (ph - 0.55) * 300; ap(ac.dripX + 0.5, dy, [170, 180, 200], 150); ap(ac.dripX + 0.5, dy - 1 / S, [130, 140, 160], 90); }
   }
   // pipe outlets dribbling
   for (const d of A.drips || []) {
     if (!vis(d.x, d.y)) continue;
-    for (let k = 0; k < 3; k++) { const ph = (t * 1.6 + k / 3) % 1; put(d.x + 1 + ph * 2, d.y - 1 + ph * ph * 3, [140, 150, 170], 100); }
+    for (let k = 0; k < 3; k++) { const ph = (t * 1.6 + k / 3) % 1; ap(d.x + 1 + ph * 2, d.y - 1 + ph * ph * 3, [160, 170, 190], 140); ap(d.x + 1 + ph * 2, d.y - 1 + ph * ph * 3 - 1 / S, [120, 130, 150], 80); }
   }
   // falling water columns (gushers from pipes, run-off from roof edges)
   for (const g of A.gush || []) {
     if (!vis(g.x, g.y)) continue;
     for (let j = 0; j < g.len; j++) {
       const ph = hash2(g.x + Math.floor((j - t * 140) / 3), 5);
-      if (ph < 0.6) put(g.x + (ph < 0.2 ? 1 : 0), g.y + j, [120, 130, 150], 90 + ph * 60);
+      if (S > 1) { for (let q = 0; q < S; q++) { const hq = hash2(g.x * 7 + q, Math.floor((j * S + q - t * 140 * S) / 4)); if (hq < 0.7) ap(g.x + 0.3 + hq * 1.4, g.y + j + q / S, hq < 0.15 ? [200, 210, 230] : [120, 132, 152], 100 + hq * 90); } }
+      else if (ph < 0.6) put(g.x + (ph < 0.2 ? 1 : 0), g.y + j, [120, 130, 150], 90 + ph * 60);
     }
   }
   // steam
   for (const s of A.steam || []) {
     if (!vis(s.x, s.y)) continue;
-    for (let i = 0; i < (s.n || 22); i++) {
+    if (S > 1) { // art res: many small puffs that grow, spread, curl and thin out as they rise
+      const n = (s.n || 22) * 3, c = s.c || [190, 186, 182];
+      for (let i = 0; i < n; i++) {
+        const ph = (t * 0.22 + i / n) % 1, hs = hash2(i, s.x);
+        const x = s.x + hs * s.w + Math.sin(ph * 6 + i + t * 0.8) * (1 + ph * 5), y = s.y - ph * s.h;
+        const a = (1 - ph) * Math.min(1, ph * 5) * (s.a || 90), r = 0.4 + ph * 1.6;
+        for (let q = 0; q < 5; q++) { const qa = q * 1.2566 + i; ap(x + Math.cos(qa) * r * hash2(i, q), y + Math.sin(qa) * r * 0.6 * hash2(q, i), c, a * (0.55 + 0.45 * hash2(i + q, 3))); }
+      }
+    } else for (let i = 0; i < (s.n || 22); i++) {
       const ph = (t * 0.22 + i / (s.n || 22)) % 1;
       const x = s.x + ((i * 7) % s.w) + Math.sin(ph * 6 + i + t * 0.8) * (1 + ph * 4), y = s.y - ph * s.h;
       const a = (1 - ph) * Math.min(1, ph * 5) * (s.a || 90);
@@ -689,7 +713,7 @@ function buildM1(room) {
   trimPatrol(room, 1044, 880, room.w); // the second guard stays clear of where the canal jump lands
   const { w, h } = room;
   const gy = 41 * TILE; // 328
-  const play = createLayer(w, h), front = createLayer(w, h);
+  const play = createLayer(w, h, ART), front = createLayer(w, h, ART);
   const layers = parallax(room, 0.25, 0.55, { fogAt: 0.4 });
   const A = { acs: [], drips: [], steam: [], gush: [], flags: [], flick: [], beacons: [], fish: [] };
 
@@ -918,7 +942,7 @@ function buildM2(room) {
   trimPatrol(room, 684, 0, 1150); trimPatrol(room, 260, 0, 1150); // the hall guard and the lookout never reach its west lip
   const { w, h } = room;
   const gy = 48 * TILE; // 384
-  const play = createLayer(w, h), front = createLayer(w, h);
+  const play = createLayer(w, h, ART), front = createLayer(w, h, ART);
   const layers = parallax(room, 0.25, 0.55, { fogAt: 0.38 });
   const A = { acs: [], drips: [], steam: [], gush: [], flags: [], flick: [], beacons: [], fish: [] };
 
@@ -1117,23 +1141,20 @@ function buildM3(room) {
   trimPatrol(room, 804, 0, 1040); // the lookout turns before the trench 2 lip
   const { w, h } = room;
   const gy = 37 * TILE; // 296
-  const play = createLayer(w, h), front = createLayer(w, h);
+  const play = createLayer(w, h, ART), front = createLayer(w, h, ART);
   const layers = parallax(room, 0.2, 0.5, { fogAt: 0.5 });
   const A = { acs: [], drips: [], steam: [], gush: [], flags: [], flick: [], beacons: [], fish: [] };
 
   // back wall of the tunnel (y 144-296) and both shafts: wet brick vault with concrete arch ribs every 128 px,
   // a slime line at the high-water mark, outfall grates, conduits, ladders and old stencils
   wallBrick(play, 0, w, 0, h, 301);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = (y * w + x) * 4; const c = [play.albedo[i], play.albedo[i + 1], play.albedo[i + 2]];
-    const v = y < 150 ? 0.85 : 1.0 + (y - 150) / 146 * 0.1;
-    play.px(x, y, shade(mix(c, hex('#2a3034'), 0.2), v));
-  }
+  const vaultTint = hex('#2a3034');
+  play.remap(0, 0, w, h, (c, u, v) => shade(mix(c, vaultTint, 0.2), v < 150 ? 0.85 : 1.0 + (Math.floor(v) - 150) / 146 * 0.1));
   for (let x = 96; x < w - 64; x += 128) {
     for (let y = 144; y < gy; y++) { play.rect(x, y, 10, 1, shade(D.concrete, 0.95 + hash2(x, y) * 0.1)); play.px(x, y, shade(D.concreteHi, 0.9)); play.px(x + 9, y, shade(D.concrete, 0.6)); }
     for (let k = 0; k < 10; k++) { const ax = x - 54 + k * 12, ay = 150 + Math.round(Math.abs(k - 4.5) ** 2 * 0.35); play.rect(ax, ay, 12, 2, shade(D.concrete, 0.8)); } // arch springing
   }
-  for (let x = 0; x < w; x++) { const sy = 252 + Math.round(Math.sin(x * 0.05) * 2 + hash2(x, 1) * 2); for (let y = sy; y < gy; y++) play.px(x, y, mix([play.albedo[(y * w + x) * 4], play.albedo[(y * w + x) * 4 + 1], play.albedo[(y * w + x) * 4 + 2]], D.slime, 0.45 + (y - sy) * 0.01)); play.px(x, sy, D.slimeHi); }
+  for (let x = 0; x < w; x++) { const sy = 252 + Math.round(Math.sin(x * 0.05) * 2 + hash2(x, 1) * 2); play.remap(x, sy, x + 1, gy, (c, u, v) => mix(c, D.slime, 0.45 + (Math.floor(v) - sy) * 0.01)); play.px(x, sy, D.slimeHi); }
   // conduits along the back wall
   for (const [cy, col] of [[170, hex('#3a4248')], [176, hex('#4a3a30')], [214, hex('#2e3a34')]]) { play.rect(0, cy, w, 3, col); play.rect(0, cy, w, 1, shade(col, 1.4)); for (let x = 20; x < w; x += 64) play.rect(x, cy - 1, 3, 5, D.metalDark); }
   // outfall grates (round culverts in the back wall) that dribble water
@@ -1223,13 +1244,8 @@ function buildM3(room) {
     return 'brick';
   });
   // repaint the cut-away ceiling over the material fill (keep its occlusion), then the culvert pipes' detail
-  for (let y = 8; y < 144; y++) for (let x = 64; x < 1856; x++) {
-    const k = (y * w + x) * 4;
-    // dim the mass deeper from the tunnel: falloff to near-black above the vault
-    const fall = Math.max(0.3, Math.min(1, 1 - (136 - y) / 110));
-    const c = [play.albedo[k] * fall, play.albedo[k + 1] * fall, play.albedo[k + 2] * fall];
-    play.albedo[k] = c[0]; play.albedo[k + 1] = c[1]; play.albedo[k + 2] = c[2];
-  }
+  // dim the mass deeper from the tunnel: falloff to near-black above the vault
+  play.remap(64, 8, 1856, 144, (c, u, v) => shade(c, Math.max(0.3, Math.min(1, 1 - (136 - Math.floor(v)) / 110))));
   for (let y = 136; y < 144; y++) for (let x = 64; x < 1856; x++) { if (pipes.some(([a, b]) => x >= a && x < b)) continue; play.px(x, y, shade(brickC(x, y, 41), 0.75)); }
   play.rect(64, 143, 1792, 1, shade(D.concreteHi, 0.7));
   // street light leaking down the manhole chimneys: a dithered sodium beam through the grate holes, dust in it
@@ -1392,6 +1408,7 @@ function catwalk(L, x0, x1, y, opts = {}) {
 // Corrugated steel canopy over a market stall (one solid tile Kit and thugs stand on): ridged edge with a lit wet lip,
 // a striped scalloped valance, steel poles to the street, a bulb on a cord. The stall itself goes on a street strip.
 function stallCanopy(L, x0, x1, y, gy, colA, colB) {
+  if (L.s > 1) { stallCanopyHi(L, x0, x1, y, gy, colA, colB); return; }
   for (let x = x0; x < x1; x++) {
     const ridge = (x - x0) % 4, k = ridge === 0 ? 0.78 : ridge === 2 ? 1.12 : 1;
     for (let j = 0; j < 8; j++) L.px(x, y + j, shade(hex('#4c5058'), (j === 0 ? 1.65 : j === 1 ? 1.2 : 0.95 - j * 0.05) * k * (0.92 + hash2(x >> 2, j) * 0.12)));
@@ -1406,11 +1423,59 @@ function stallCanopy(L, x0, x1, y, gy, colA, colB) {
   pop(L, x0 - 1, y, x1 - x0 + 2, 14);
 }
 
+// Art-res canopy: a corrugated steel roof (round ridges lit on one flank, rust blooms that run down the troughs, a wet
+// lit lip), then a fabric valance in 6 px stripes with soft fold shading, a stitched hem, scalloped tails and drips.
+function stallCanopyHi(L, x0, x1, y, gy, colA, colB) {
+  const P = 1 / ART;
+  L.fill(x0, y, x1, y + 8, (u, v) => {
+    const j = v - y, r4 = ((u - x0) % 4) / 4, prof = Math.sin(r4 * Math.PI * 2); // ridge profile
+    let k = (j < P ? 1.9 : j < 2 * P ? 1.45 : j < 1 ? 1.2 : 0.98 - j * 0.045) * (1 + prof * 0.18);
+    if (r4 > 0.7 && r4 < 0.78) k *= 0.6; // trough line
+    k *= 0.92 + hash2(Math.floor((u - x0) / 4), Math.floor(j * 2)) * 0.1;
+    let c = shade(hex('#4c5058'), k);
+    const rust = grime(u * 3, y, x0 + 5);
+    if (rust > 0.62 && j > 1.5) c = mix(c, shade(C.rust, k), Math.min(1, (rust - 0.62) * 4) * (0.5 + (j / 8) * 0.5));
+    return c;
+  });
+  L.wet(x0, y, x1 - x0, 2, 150);
+  L.fill(x0 - 1, y + 8, x1 + 1, y + 15, (u, v) => {
+    const t = (u - x0 + 6) / 6, c = Math.floor(t) % 2 ? colA : colB, f = t - Math.floor(t), j = v - y - 8;
+    const tail = 5 + 1.2 * Math.max(0, Math.sin(f * Math.PI)); // a scallop per stripe
+    if (j > tail) return null;
+    let k = (1 - j * 0.06) * (0.84 + Math.sin(f * Math.PI) * 0.22); // fold: round in the middle, dark at the seams
+    if (f < 0.06 || f > 0.94) k *= 0.72;
+    if (j < P) k *= 0.55; else if (j < 2 * P) k *= 1.2; // the roof's shadow line, then the lit top of the cloth
+    if (Math.abs(j - 3.6) < P * 0.5 && Math.floor(u * ART) % 3 < 2) k *= 0.7; // stitched hem
+    if (j > tail - P) k *= 0.6;
+    return shade(c, k * (0.95 + hash2(Math.floor(u * ART) >> 1, Math.floor(v * ART) >> 1) * 0.08));
+  });
+  for (let x = x0; x < x1; x += 6) if (hash2(x, y) < 0.35) L.frect(x + 3, y + 15.4, 1 / ART, (2 + hash2(x, 9) * 4) / ART, hex('#8a9ab0'), 150); // drips
+  for (const px of [x0 + 2, x1 - 4]) {
+    L.fill(px, y + 13, px + 2, gy, (u) => shade(C.pole, (u - px) < 1 / ART ? 1.8 : (u - px) > 2 - 1 / ART ? 0.8 : 1.35));
+    L.px(px, y + 13, shade(D.metal, 1.3)); L.rect(px - 1, gy - 2, 4, 2, D.metalDark); L.frect(px - 1, gy - 2, 4, 1 / ART, shade(D.metal, 1.2));
+  }
+  pop(L, x0 - 1, y, x1 - x0 + 2, 14);
+}
+
 // A parked box truck, side on, facing right (solid tiles x0..x1, y0..gy): cargo box with ribs and a faded board, a cab
 // with a dark windscreen, wheels, tail and marker lights, a lit wet roof edge (Kit can stand on it).
 function boxTruck(L, x0, x1, y0, gy, seed, col = hex('#5a5a62')) {
-  const cab = 22, bx1 = x1 - cab, by1 = gy - 8;
-  for (let y = y0; y < by1; y++) for (let x = x0; x < bx1; x++) {
+  const cab = 22, bx1 = x1 - cab, by1 = gy - 8, P = 1 / ART, hi = L.s > 1;
+  if (hi) L.fill(x0, y0, bx1, by1, (u, v) => {
+    // aluminium box: smooth panels between vertical posts (a lit left face, a dark right face), rivet lines along the
+    // top and bottom rails, faint horizontal panel joints, a few dents, grime
+    const pu = (u - x0) % 9;
+    let k = (0.8 + grime(u, v, seed) * 0.28) * (0.96 + hash2(Math.floor(u * ART) >> 1, Math.floor(v * ART) >> 1) * 0.07);
+    if (pu < P) k *= 1.5; else if (pu < 2 * P) k *= 1.22; else if (pu < 3 * P) k *= 0.62; else if (pu < 4 * P) k *= 0.85;
+    const rv = (v - y0 - 3), rb = (by1 - 2 - v);
+    if ((Math.abs(rv) < P * 0.6 || Math.abs(rb) < P * 0.6) && ((u - x0) * ART) % 4 < 1) k *= 1.45; // rivet heads
+    else if ((Math.abs(rv - P) < P * 0.6 || Math.abs(rb + P) < P * 0.6) && ((u - x0) * ART) % 4 < 1) k *= 0.6;
+    if (Math.abs(((v - y0) % 11) - 10.5) < P * 0.6) k *= 0.8; // panel joint
+    const dn = hash2(Math.floor(u / 7), seed * 3 + Math.floor(v / 6));
+    if (dn > 0.93) k *= 0.9 + ((u % 7) / 7) * 0.12; // a shallow dent catching light across it
+    return shade(col, k);
+  });
+  else for (let y = y0; y < by1; y++) for (let x = x0; x < bx1; x++) {
     let k = 0.82 + grime(x, y, seed) * 0.25; if ((x - x0) % 9 === 0) k *= 1.25; else if ((x - x0) % 9 === 1) k *= 0.7;
     L.px(x, y, shade(col, k));
   }
@@ -1420,19 +1485,61 @@ function boxTruck(L, x0, x1, y0, gy, seed, col = hex('#5a5a62')) {
   L.rect(x0, y0 + 4, 2, 4, hex('#ff3a30')); L.emit(x0, y0 + 4, 2, 4, 200); // tail light
   L.rect(x0, by1, x1 - x0, 2, shade(D.metalDark, 0.9)); // chassis rail
   // cab
-  for (let y = y0 + 6; y < by1; y++) for (let x = bx1; x < x1; x++) {
+  const cabC = hex('#6a2a2e');
+  if (hi) L.fill(bx1, y0 + 6, x1, by1, (u, v) => {
+    // cab: a rounded nose (the old 2:1 slope as a curve), a lit crown, a dark seam where the cab meets the box,
+    // a bumper line, wet sheen on the upper body
+    const nu = u - (x1 - 6), nv = v - (y0 + 6);
+    if (nu > 0 && nv < 12 && (nu / 6) ** 2 + ((12 - nv) / 12) ** 2 > 1 && nv < nu * 2.2) return null;
+    let k = 0.8 + grime(u, v, seed + 1) * 0.3;
+    if (nv < P) k *= 1.6; else if (nv < 2 * P) k *= 1.25;
+    if (u - bx1 < P) k *= 0.45; else if (u - bx1 < 2 * P) k *= 1.2;
+    if (nu > 0 && nv < 12 && (nu / 6) ** 2 + ((12 - nv) / 12) ** 2 > 0.82) k *= 1.3; // lit curve of the nose
+    if (Math.abs(v - (by1 - 3)) < P) k *= 0.55; else if (Math.abs(v - (by1 - 3) - P * 1.5) < P * 0.6) k *= 1.2;
+    return shade(cabC, k * (0.96 + hash2(Math.floor(u * ART) >> 1, Math.floor(v * ART) >> 1) * 0.07));
+  });
+  else for (let y = y0 + 6; y < by1; y++) for (let x = bx1; x < x1; x++) {
     const slope = x > x1 - 6 && y < y0 + 6 + (x - (x1 - 6)) * 2;
     if (slope) continue;
-    L.px(x, y, shade(hex('#6a2a2e'), 0.8 + grime(x, y, seed + 1) * 0.3));
+    L.px(x, y, shade(cabC, 0.8 + grime(x, y, seed + 1) * 0.3));
   }
-  L.rect(bx1 + 3, y0 + 9, 12, 7, hex('#121820')); L.rect(bx1 + 4, y0 + 10, 4, 1, hex('#5a6a80')); // windscreen + glint
+  if (hi) L.fill(bx1 + 3, y0 + 9, bx1 + 15, y0 + 16, (u, v) => {
+    // side window: a rubber surround, dark glass with the street's reflection in two diagonal bands, a mirror arm
+    const wu = u - bx1 - 3, wv = v - y0 - 9;
+    if (wu < P || wv < P || wu > 12 - P || wv > 7 - P) return hex('#0a0a0e');
+    const d = wu - wv * 0.8;
+    let c = mix(hex('#121820'), hex('#1e2838'), wv / 7);
+    if ((d > 2 && d < 3.2) || (d > 4 && d < 4.6)) c = mix(c, hex('#6a7a94'), 0.55);
+    if (wv < 2 * P && wu < 6) c = mix(c, hex('#8a9ab0'), 0.5);
+    return c;
+  });
+  else { L.rect(bx1 + 3, y0 + 9, 12, 7, hex('#121820')); L.rect(bx1 + 4, y0 + 10, 4, 1, hex('#5a6a80')); } // windscreen + glint
   L.rect(bx1, y0 + 6, x1 - bx1 - 5, 1, shade(hex('#6a2a2e'), 1.6)); L.wet(bx1, y0 + 6, x1 - bx1 - 5, 1, 120);
   L.rect(x1 - 2, by1 - 7, 2, 3, hex('#ffd08a')); L.emit(x1 - 2, by1 - 7, 2, 3, 220); // headlight
   L.rect(bx1 + 1, y0 + 18, 10, 1, shade(D.metal, 1.1)); L.px(bx1 + 13, y0 + 19, shade(D.metal, 1.4)); // door line + handle
   // under the chassis: dark, then wheels
   for (let y = by1 + 2; y < gy; y++) for (let x = x0; x < x1; x++) L.px(x, y, hex('#08080b'));
   for (const wx of [x0 + 12, bx1 - 10, x1 - 9]) {
-    for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) { const d = Math.hypot(i, j); if (d <= 5 && gy - 5 + j < gy) L.px(wx + i, gy - 5 + j, d > 3.6 ? hex('#16161a') : d > 1.6 ? hex('#3a3a40') : hex('#6a6a70')); }
+    if (hi) {
+      // art-res wheel: a tyre with tread blocks and a wet lit crown, a steel rim with five lug nuts, a bright hub
+      const cx = wx + 0.5, cy = gy - 4.5;
+      L.fill(wx - 6, gy - 11, wx + 7, gy, (u, v) => {
+        const dx = u - cx, dy = v - cy, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+        if (d > 5.5) return null;
+        const lit = 0.5 - (dx + dy) / (2 * d + 1e-3) * 0.5; // 1 toward the upper left
+        if (d > 3.9) {
+          let k = 0.85 + lit * 0.5; if (((a + 3.2) * 18 / Math.PI) % 2 < 0.5) k *= 1.5; if (d > 5.5 - P) k *= 0.6;
+          if (d > 5.5 - 2 * P && dy < -3.5) k *= 2.2; // wet crown
+          return shade(hex('#16161a'), k);
+        }
+        if (d > 3.9 - P) return hex('#060608');
+        if (d > 1.7) {
+          for (let n = 0; n < 5; n++) { const la = n * 1.2566 - 1.5708; if (Math.hypot(dx - Math.cos(la) * 2.75, dy - Math.sin(la) * 2.75) < 0.42) return shade(hex('#8a8a90'), 1.1 + lit * 0.5); }
+          return shade(hex('#3a3a40'), 0.8 + lit * 0.7 + (d > 3.9 - 2 * P ? 0.35 : 0));
+        }
+        return d < 0.6 ? hex('#202024') : shade(hex('#6a6a70'), 0.9 + lit * 0.7);
+      });
+    } else for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) { const d = Math.hypot(i, j); if (d <= 5 && gy - 5 + j < gy) L.px(wx + i, gy - 5 + j, d > 3.6 ? hex('#16161a') : d > 1.6 ? hex('#3a3a40') : hex('#6a6a70')); }
   }
   pop(L, x0, y0, x1 - x0, gy - y0);
 }
@@ -1538,7 +1645,7 @@ function puddles(room, L, gy, spans) {
 // pallets, a scaffold, the car park (two decks), the gate tower walkway, a billboard catwalk, the stair hut door.
 function buildM4(room) {
   const { w, h } = room, gy = 41 * TILE; // 328
-  const play = createLayer(w, h), front = createLayer(w, h);
+  const play = createLayer(w, h, ART), front = createLayer(w, h, ART);
   const layers = parallax(room, 0.22, 0.5, { fogAt: 0.42, seed: 404 });
   const A = { acs: [], drips: [], steam: [], gush: [], flags: [], flick: [], beacons: [], fish: [] };
 
@@ -1772,7 +1879,7 @@ function roofTop(L, x0, x1, ry, seed, opts = {}) {
 // right block's fire escape landing and roof, out east over the roof.
 function buildM5(room) {
   const { w, h } = room, gy = 34 * TILE; // 272
-  const play = createLayer(w, h), front = createLayer(w, h);
+  const play = createLayer(w, h, ART), front = createLayer(w, h, ART);
   const layers = parallax(room, 0.25, 0.55, { fogAt: 0.4, seed: 505 });
   const A = { acs: [], drips: [], steam: [], gush: [], flags: [], flick: [], beacons: [], fish: [] };
 
@@ -1883,7 +1990,7 @@ function buildM5(room) {
 // building hanging over the canal with a culvert under it, the light well (wall-hop shaft) out to the sky.
 function buildM6(room) {
   const { w, h } = room, gy = 44 * TILE; // 352
-  const play = createLayer(w, h), front = createLayer(w, h);
+  const play = createLayer(w, h, ART), front = createLayer(w, h, ART);
   const layers = parallax(room, 0.2, 0.5, { fogAt: 0.35, seed: 606 });
   const A = { acs: [], drips: [], steam: [], gush: [], flags: [], flick: [], beacons: [], fish: [] };
   const wy = 200; // top of the canal's back retaining wall (the street above it)
@@ -1974,7 +2081,7 @@ function buildM6(room) {
   hanziBoard(play, 902, 262, 40, 10, 66, D.boardRed, D.ink);
   // the light well: wet brick back wall, kick walls on both faces, teal tubes, pipes, AC boxes; the sky at the top
   wallBrick(play, 976, 1024, 0, gy, 77);
-  for (let y = 0; y < gy; y++) for (let x = 976; x < 1024; x++) { const i = (y * w + x) * 4; play.px(x, y, shade([play.albedo[i], play.albedo[i + 1], play.albedo[i + 2]], 0.7)); }
+  play.remap(976, 0, 1024, gy, (c) => shade(c, 0.7));
   drainPipe(play, 1004, 0, gy, hex('#3e4446')); drainPipe(play, 986, 40, gy, hex('#3e4446'));
   wallTube(play, 996, 60, 110, hex('#9ff8ee')); wallTube(play, 1014, 230, 280, hex('#9ff8ee'));
   for (let y = 30; y < gy - 20; y += 70) { A.acs.push(acBox(play, 990 + (y % 140 ? 12 : 0), y + 10, y, true)); }

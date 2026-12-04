@@ -1,5 +1,5 @@
 // Sandy (was Small Change): boot, game state, camera, particles, HUD.
-import { W, H, startLoop, createInput, clamp, lerp, rng } from './engine/core.js';
+import { W, H, ART, startLoop, createInput, clamp, lerp, rng } from './engine/core.js';
 import { createRenderer, MAX_LIGHTS } from './engine/renderer.js';
 import { createLayer, drawText, textWidth, hex } from './engine/painter.js';
 import { ROOMS } from './game/rooms/index.js';
@@ -13,7 +13,7 @@ import { T } from './game/tuning.js';
 import { updateDoors } from './game/blockout.js';
 import { getFloor, zoneIndex, FLOORS, TEAL, counted, aliveCount, closeGate, openGate, gateRect, gateCells, inRect, clampCam, fmtTime, slashBlockedBy } from './game/zones.js';
 import { updateCorridors } from './game/corridors.js';
-import { createProps, resetProps, updateProps, slashProps, losBlocked, drawProps, drawCorridors, propLights, setPropsUsed } from './game/props.js';
+import { createProps, resetProps, updateProps, slashProps, shotProps, alarmProps, failsafeProps, losBlocked, drawProps, drawCorridors, propLights, setPropsUsed } from './game/props.js';
 import { createBoss, resetBossPhase, updateBoss, slashBoss, drawBoss, bossLights, drawBossBar } from './game/boss.js';
 import { createRonin, updateRonin, slashRonin, drawRonin, roninLights, drawRoninBar, drawRoninLine, roninSandeOn, roninRealTime, roninFrozen, RONIN } from './game/ronin.js';
 
@@ -28,9 +28,9 @@ const params = new URLSearchParams(location.search);
 const renderer = createRenderer(canvas);
 const input = createInput(canvas);
 const audio = createAudio();
-const dyn = createLayer(W, H), hud = createLayer(W, H);
+const dyn = createLayer(W, H, ART), hud = createLayer(W, H);
 // dyn, but every pixel also marks keep-hue (aux G) so the time-slow green grade leaves it in its own colours
-const dynKeep = Object.create(dyn);
+const dynKeep = Object.create(dyn); dynKeep.keepHue = true;
 dynKeep.px = (x, y, c, a = 255) => { dyn.px(x, y, c, a); if (a > 120) dyn.aux(x, y, 1, 150); };
 dynKeep.rect = (x, y, rw, rh, c, a = 255) => { for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) dynKeep.px(x + i, y + j, c, a); };
 const R = rng(99);
@@ -68,6 +68,13 @@ const START_ABILITIES = { dash: true, walljump: true };
 // Time slow tuning (real seconds)
 // KILL: +0.2 meter per kill (1 s of 5); COST: 0.05 per activation so tapping isn't free (study rec 10)
 const SLOW = { K: 0.2, DRAIN: 3.5, REFILL: 7, DELAY: 0.6, MIN: 0.12, KILL: 0.2, COST: 0.05 };
+// Pockets (Dec 4 slow-time pass): a man whose def names a `pocket` of the zone only routes inside that box or the
+// pockets it links to; a pocket marked brawl (or no pocket) leaves him free. enemies.js steerEnemies reads e.leash.
+function leashOf(z, d) {
+  const P = z.pockets, b = P && d.pocket && P[d.pocket];
+  if (!b || b.brawl) return null;
+  return [b, ...(b.link || []).map((k) => P[k]).filter(Boolean)];
+}
 const FLOOR_MODE = !params.has('room'); // ?room=<id> keeps the old free roam (no zones)
 const REWIND = 0.25; // shortest death -> control (rec 27); a longer try rewinds its tape for up to REWIND_MAX
 const REWIND_MAX = 0.7, DEAD_MIN = 0.35; // a click this soon after dying is the fight's click, not a restart
@@ -112,17 +119,16 @@ const api = {
 function lipOneWays(room) {
   if (room._lipped || !room.play || !room.tiles) return;
   room._lipped = true;
-  const L = room.play, A = L.albedo, X = L.auxBuf, tw = room.tw;
+  const L = room.play, tw = room.tw;
+  // through the layer's accessors, so an art-scale layer gets the same lip over the whole world px row (buffer
+  // indexing by world px hit the wrong art px: lips vanished and stray pixels appeared, Dec 4)
+  const lift = (q) => (q[3] < 40 ? [120, 110, 100, 200] : [Math.min(255, q[0] * 1.35 + 30), Math.min(255, q[1] * 1.35 + 30), Math.min(255, q[2] * 1.35 + 30)]);
   for (let ty = 1; ty < room.th; ty++) for (let tx = 0; tx < tw; tx++) {
     if (room.tiles[ty * tw + tx] !== 2 || room.tiles[(ty - 1) * tw + tx] !== 0) continue;
     const y = ty * 8;
-    for (let x = tx * 8; x < tx * 8 + 8; x++) {
-      if (x >= L.w || y >= L.h) continue;
-      const i = (y * L.w + x) * 4;
-      if (A[i + 3] < 40) { A[i] = 120; A[i + 1] = 110; A[i + 2] = 100; A[i + 3] = 200; }
-      else { A[i] = Math.min(255, A[i] * 1.35 + 30); A[i + 1] = Math.min(255, A[i + 1] * 1.35 + 30); A[i + 2] = Math.min(255, A[i + 2] * 1.35 + 30); }
-      X[i] = Math.max(X[i], 46);
-    }
+    if (y >= L.h) continue;
+    L.remap(tx * 8, y, Math.min(L.w, tx * 8 + 8), y + 1, lift);
+    for (let x = tx * 8; x < Math.min(L.w, tx * 8 + 8); x++) L.auxMax(x, y, 0, 46);
   }
 }
 function loadRoom(room, entry, opts = {}) {
@@ -192,9 +198,11 @@ function startFloor(n, zoneId) {
   game.titleCard = { s: f.name, sub: f.sub || '', t: 3.2, fast: true };
   if (game.state !== 'title' && (!params.has('test') || params.has('saves'))) try { localStorage.setItem('small-change-floor', String(n)); } catch (e) { /* storage off */ }
 }
-// The end (Justin, Dec 3): THANKS FOR PLAYING, then back to the menu. The Ronin is the real last fight now (floor 6,
-// the sewers, after the Collector), so the old "secret boss" button is gone.
-const END_BTNS = [{ id: 'menu', s: 'RETURN TO MENU' }];
+// The end (Justin, Dec 3): THANKS FOR PLAYING, then back to the menu. Dec 4 (Justin: "after the collector, it should say
+// thanks for playing, say exit to main menu, or fight ???"): beating the Collector ends the game on that card with a
+// second button into the ??? fight (floor 6, the sewers); after the ??? only the menu button is left.
+const END_MENU = { id: 'menu', s: 'EXIT TO MAIN MENU' }, END_RONIN = { id: 'ronin', s: 'FIGHT ???' };
+let END_BTNS = [END_MENU];
 const RONIN_FLOOR = 6;
 function startSecret() { startFloor(RONIN_FLOOR); game.state = 'play'; game.missQuietT = 0.4; game.roninEndT = 0; game.bossEndT = 0; }
 function endBtnRects() { return END_BTNS.map((b, i) => { const w = textWidth(b.s) + 16; return { ...b, x: Math.floor((W - w) / 2), y: 150 + i * 22, w, h: 15 }; }); }
@@ -206,7 +214,9 @@ function updateEnd(dt) {
   if (input.pressed.has('KeyS') || input.pressed.has('ArrowDown')) game.endSel = END_BTNS.length - 1;
   if (game.endHover >= 0) game.endSel = game.endHover;
   const go = game.endT > 0.8 && ((input.mouse.clicked && game.endHover >= 0) || input.jumpPressed() || input.pressed.has('Enter'));
-  if (go && END_BTNS[game.endSel || 0].id === 'menu') { game.state = 'title'; startFloor(1); game.endT = 0; game.menu = null; }
+  const pick = go ? END_BTNS[game.endSel || 0].id : null;
+  if (pick === 'menu') { game.state = 'title'; startFloor(1); game.endT = 0; game.menu = null; }
+  if (pick === 'ronin') { game.endT = 0; game.menu = null; playFrom(() => startSecret()); }
   if (game.endNope > 0) game.endNope -= dt;
 }
 function drawEnd() {
@@ -344,7 +354,8 @@ function drawMenu() {
     drawText(hud, r.s, r.x + 8, r.y + 4, r.off ? [70, 66, 80] : sel ? WHITE : [200, 195, 210]);
   });
 }
-function endGame() {
+function endGame(offerRonin = false) {
+  END_BTNS = offerRonin ? [END_MENU, END_RONIN] : [END_MENU];
   progress.endSeen = true; if (game.floor && game.floor.n === RONIN_FLOOR) progress.ronin = true; saveRun();
   game.state = 'end'; game.endT = 0; game.endSel = 0; game.results = null; game.msgT = 0;
   if (!params.has('test')) try { localStorage.removeItem('small-change-floor'); } catch (e) { /* storage off */ }
@@ -376,7 +387,7 @@ function resetZone(mode) {
   game.enemies = game.enemies.filter((e) => e.zone !== z.id);
   // wave > 1 enemies wait until the earlier wave is down (the alarm set piece); they burst in then
   zs.pending = (z.enemies || []).filter((d) => (d.wave || 1) > 1);
-  for (const d of z.enemies || []) { if ((d.wave || 1) > 1) continue; const e = createEnemy({ ...d }); e.zone = z.id; game.enemies.push(e); }
+  for (const d of z.enemies || []) { if ((d.wave || 1) > 1) continue; const e = createEnemy({ ...d }); e.zone = z.id; e.leash = leashOf(z, d); game.enemies.push(e); }
   game.items = (z.items || []).map((it) => ({ ...it }));
   game.bullets = [];
   // Justin, Dec 4: a death resets the section so it looks like nobody has died yet. Every stain, droplet, body, Kit's
@@ -436,7 +447,7 @@ function nextZone() {
 }
 // Stage cleared: the stage's clearing runs play back to back, then the next stage (or the ending).
 const STAGE_REPLAYS = !params.has('test') || params.has('replays');
-function goOnFrom(n) { markBeaten(n); if (n >= FLOORS.length) endGame(); else { startFloor(n + 1); game.state = 'play'; } }
+function goOnFrom(n) { markBeaten(n); if (n >= RONIN_FLOOR - 1) endGame(n === RONIN_FLOOR - 1); else { startFloor(n + 1); game.state = 'play'; } } // the Collector (floor 5) ends the game; the ??? is a choice on the card
 function advanceZone(i) {
   const f = game.floor.def;
   if (i >= f.zones.length) {
@@ -805,7 +816,9 @@ function scoreKill(ev, p) {
   c.n = c.t > 0 ? c.n + 1 : 1; c.t = COMBO_T; c.pop = 1;
   let pts = 100 * c.n, tag = '';
   if (ev.e && ev.e.styleTag === 'ENVIRONMENT') { pts += 150; tag = 'ENVIRONMENT +150'; }
-  else if (ev.e && ev.e.styleTag === 'BACKSTAB') { pts += 100; tag = 'BACKSTAB +100'; } // the brute / parry lesson landing, said out loud
+  else if (ev.e && ev.e.styleTag === 'BACKSTAB') { pts += 100; tag = 'BACKSTAB +100'; }
+  else if (ev.e && ev.e.styleTag === 'UNSEEN') { pts += 100; tag = 'UNSEEN +100'; } // Dec 4 slow-time pass: he never saw Kit
+ // the brute / parry lesson landing, said out loud
   else if (!p.grounded) { pts += 50; tag = 'AIR +50'; }
   c.tag = tag; fl.score += pts; fl.bestCombo = Math.max(fl.bestCombo, c.n);
 }
@@ -1325,8 +1338,13 @@ function update(dt) {
     e.offscreen = e.x < game.cam.x + 24 || e.x > game.cam.x + W - 24 || e.y - e.h < game.cam.y + 8 || e.y > game.cam.y + H - 8; // shooters fire only once clearly in frame
     updateEnemy(e, p, room, wdt, events, game.wtime, game.bullets);
   }
+  const shots = game.props ? game.bullets.filter((b) => b.owner === 'player').map((b) => [b, b.x, b.y]) : null;
   updateBullets(game.bullets, game.enemies, room, p, wdt, events);
+  if (shots) for (const [b, x0, y0] of shots) { // a shot Kit sent back (or threw) throws levers, cuts cables, drops signs (Dec 4 slow-time pass)
+    if (shotProps(game.props, x0, y0, b.x, b.y, events)) { const i = game.bullets.indexOf(b); if (i >= 0) game.bullets.splice(i, 1); }
+  }
   if (game.props) updateProps(game.props, { room, player: p, enemies: game.enemies, bullets: game.bullets, wtime: game.wtime }, wdt, events);
+  if (game.props && game.zone && aliveCount(game.enemies, game.zone.id) === 0) failsafeProps(game.props); // every man down: a failsafe lever throws itself
   if (game.boss && game.floor) updateBoss(game.boss, { room, player: p, bullets: game.bullets, enemies: game.enemies, wtime: game.wtime, meter: game.slow.meter, items: game.items }, wdt, events);
   if (game.ronin && game.floor) updateRonin(game.ronin, { room, player: p, slow: game.slow, time: game.time }, roninRealTime(game.ronin) ? dt : wdt, events); // his own time runs at real speed
   if (audio.musicScene) audio.musicScene(game.state === 'play' && game.boss && !game.boss.dead ? 'boss' : game.state === 'play' && game.ronin && !game.ronin.gone ? 'ronin' : 'main'); // Justin, Dec 4: Death Racer for the boss, Into the Void for the Ronin
@@ -1358,6 +1376,7 @@ function update(dt) {
     if (ev.type === 'slash') { audio.slash ? audio.slash() : audio.slide(); game.used.slash = (game.used.slash || 0) + 1; (game.whiffs || (game.whiffs = [])).push({ a: Math.atan2(ev.dy || 0, ev.dx || 1), t: SWING_T }); } // Dec 4 cold play: a miss showed nothing
     if (ev.type === 'alert') {
       if (!ev.quiet) audio.alert();
+      if (ev.e && ev.e.alarm && game.props) alarmProps(game.props, ev.e.alarm, events); // a lookout: his alarm shutters roll down
       if (ev.e && !ev.aggro) alertNearby(game.enemies, ev.e, room, events);
       if (ev.e && ev.e.group != null) for (const o of game.enemies) { // a group notices together (stage defs: group: '<name>')
         if (o === ev.e || o.dead || o.group !== ev.e.group || o.state !== 'patrol' || (game.floor && o.zone !== ev.e.zone)) continue;
@@ -1887,6 +1906,22 @@ function drawSwings(cam) {
   const cx = p.x - cam.x, cy = p.y - 7 - cam.y;
   for (const w of game.whiffs) {
     const k = w.t / SWING_T, sweep = 1 - k; // the edge runs from the back of the arc to the front
+    if (dyn.s > 1) {
+      // art res: a crescent, thick and white-hot at the leading edge, tapering to a 1 art px blue hairline behind it
+      const S = dyn.s, R0 = T.SLASH_RANGE - 1.5, n = Math.ceil(2.3 * R0 * S * 1.3);
+      for (let i = 0; i <= n; i++) {
+        const u = i / n; if (u > sweep + 0.12) continue;
+        const ang = w.a - 1.15 + 2.3 * u, lead = Math.max(0, 1 - Math.abs(u - sweep) * 3.2), ca = Math.cos(ang), sa = Math.sin(ang);
+        const th = (1 / S + 4.6 * lead * lead + 0.5 * (u / Math.max(sweep, 0.05))) * Math.max(0.35, k);
+        for (let r = 0; r < th; r += 1 / S) {
+          const t = r / Math.max(th, 1e-3), rr = R0 - r, X = Math.floor((cx + ca * rr) * S), Y = Math.floor((cy + sa * rr * 0.8) * S);
+          const col = t < 0.3 && lead > 0.4 ? [255, 255, 255] : [Math.round(255 - 95 * t), Math.round(255 - 60 * t), 255];
+          dyn.hp(X, Y, col, Math.round(255 * (1 - t * 0.55) * Math.max(0.6, k) * (0.55 + 0.45 * lead)));
+          if (lead > 0.25) dyn.haux(X, Y, 0, Math.round(220 * lead * k));
+        }
+      }
+      continue;
+    }
     for (let i = 0; i <= 28; i++) {
       const u = i / 28; if (u > sweep + 0.25) continue;
       const ang = w.a - 1.15 + 2.3 * u, lead = Math.max(0, 1 - Math.abs(u - sweep) * 3);
@@ -1938,19 +1973,21 @@ function drawKitDeath(cam) {
 }
 function drawKit(cam) {
   if (game.kitDeath) { drawKitDeath(cam); return; }
-  const p = game.player, sx = p.x - cam.x, sy = p.y - cam.y, rx = Math.round(sx), ry = Math.round(sy);
+  const p = game.player, sx = p.x - cam.x, sy = p.y - cam.y, rx = Math.round(sx) * ART, ry = Math.round(sy) * ART;
+  // Kit's mask in ART px, for a 1 art px ink outline (Dec 4 cold play: "hard to tell which one is Kit")
   kitMask.clear();
-  const rec = { px: (x, y, c, a = 255) => { x |= 0; y |= 0; if (a >= 160 && Math.abs(x - rx) <= 14 && y >= ry - 32 && y <= ry + 3) kitMask.add(y * 4096 + x); },
-    aux() {}, set() {}, getA: (x, y) => (kitMask.has((y | 0) * 4096 + (x | 0)) ? 255 : 0), rect() {}, line() {}, noGhosts: true };
+  const inBox = (X, Y) => Math.abs(X - rx) <= 14 * ART && Y >= ry - 32 * ART && Y <= ry + 3 * ART;
+  const rec = { s: ART, hp: (X, Y, c, a = 255) => { X = Math.floor(X); Y = Math.floor(Y); if (a >= 160 && inBox(X, Y)) kitMask.add((Y + 1024) * 8192 + X + 1024); },
+    haux() {}, px() {}, aux() {}, set() {}, hgetA: (X, Y) => (kitMask.has((Math.floor(Y) + 1024) * 8192 + Math.floor(X) + 1024) ? 255 : 0), getA: () => 0, rect() {}, line() {}, noGhosts: true };
   drawPlayer(rec, p, sx, sy, game.time);
-  const ink = [8, 6, 14], slowInk = game.slow.vis > 0.3; // in the green of slow time he gets a full outline (fun check: 'nearly invisible')
+  const ink = [8, 6, 14];
   for (const k of kitMask) {
-    const x = k % 4096, y = (k - x) / 4096;
+    const X = k % 8192 - 1024, Y = Math.floor(k / 8192) - 1024;
     for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const nx = x + ox, ny = y + oy;
-      if (!kitMask.has(ny * 4096 + nx)) { dyn.set(nx, ny, ink, 255); for (let ch = 0; ch < 4; ch++) dyn.aux(nx, ny, ch, 0); } // Dec 4 cold play ("hard to tell which one is Kit"): always a full ink outline
+      const nx = X + ox, ny = Y + oy;
+      if (!kitMask.has((ny + 1024) * 8192 + nx + 1024)) { dyn.hset(nx, ny, ink, 255); for (let ch = 0; ch < 4; ch++) dyn.haux(nx, ny, ch, 0); }
     }
-    for (let ch = 0; ch < 4; ch++) dyn.aux(x, y, ch, 0); // an enemy's glow or keep-hue under Kit must not tint him
+    for (let ch = 0; ch < 4; ch++) dyn.haux(X, Y, ch, 0); // an enemy's glow or keep-hue under Kit must not tint him
   }
   drawPlayer(dyn, p, sx, sy, game.time);
 }
@@ -1972,7 +2009,12 @@ function render() {
   if (game.floor && game.state !== 'replay') drawGate(cam);
   if (game.state !== 'title') { drawGuides(cam); drawLanterns(cam); }
   drawBlood(blood, dyn, cam);
-  for (const q of game.particles) { dyn.px(q.x - cam.x, q.y - cam.y, q.c, 200); if (q.glow) dyn.aux(Math.round(q.x - cam.x), Math.round(q.y - cam.y), 0, 200); }
+  if (dyn.s > 1) for (const q of game.particles) { // art res: a 2 art px bead with a 1 art px trail along its motion
+    const S = dyn.s, X = Math.floor((q.x - cam.x) * S), Y = Math.floor((q.y - cam.y) * S);
+    const sp = Math.hypot(q.vx || 0, q.vy || 0), tx = sp > 1 ? -(q.vx / sp) : 0, ty = sp > 1 ? -(q.vy / sp) : 0;
+    for (const [ox, oy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { dyn.hp(X + ox, Y + oy, q.c, 220); if (q.glow) dyn.haux(X + ox, Y + oy, 0, 200); }
+    if (sp > 40) for (let j = 2; j < 2 + Math.min(4, sp / 60); j++) dyn.hp(Math.round(X + tx * j), Math.round(Y + ty * j), q.c, 140 - j * 20);
+  } else for (const q of game.particles) { dyn.px(q.x - cam.x, q.y - cam.y, q.c, 200); if (q.glow) dyn.aux(Math.round(q.x - cam.x), Math.round(q.y - cam.y), 0, 200); }
   if (game.state !== 'title') { drawSwings(cam); drawKit(cam); }
   drawBullets(dyn, game.bullets, cam);
   for (const r of game.rings) { // impact ring: expands fast, thins, white-blue

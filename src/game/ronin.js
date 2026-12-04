@@ -16,21 +16,20 @@
 // One cut from him kills Kit; a death before the finale restarts the whole fight (main.js). Takes WORLD dt except while
 // his own time runs (main.js passes real dt then: roninRealTime); the frozen finale runs on real dt from main.js.
 // Tile physics (world.js). No Math.random.
-import { clamp, sign } from '../engine/core.js';
-import { drawText, textWidth } from '../engine/painter.js';
+import { clamp, sign, ART } from '../engine/core.js';
+import { drawText, textWidth, scale3x, shade } from '../engine/painter.js';
 import { moveX, moveY, onGround } from './world.js';
 import { drawHealthBar } from './boss.js';
 import { T } from './tuning.js';
 import { RONIN_PAL, RONIN_ANIMS, RONIN_EM, RONIN_EYE } from './ronin-sprites.js';
 
-export const SLOWER = 0.9; // Justin, Dec 4: "the ronin will always be just like 10% slower"
+export const SLOWER = 1.0; // Justin, Dec 4 (later): "i want to make ??? as fast as me" (was 0.9, "10% slower")
 export const RONIN = {
   SLOWER,
   ROUNDS: 5, HITS: 6, // 5 rounds of hits; the bar has a 6th sliver left for the finale, which he walks away from
   W: 8, H: 28, INTRO: 0.6,
-  // movement, derived from Kit's (tuning.js): every speed is Kit's x 0.9. Gravity is Kit's x 0.81 so a jump at 0.9x
-  // speed still reaches Kit's height (he is simply 10% slower through the whole arc). Air dash and slide match Kit's
-  // fastest move, his roll.
+  // movement, derived from Kit's (tuning.js): every speed is Kit's x SLOWER (1.0 since Dec 4: "i want to make ??? as fast
+  // as me"). Gravity is Kit's x SLOWER^2 so a jump always reaches Kit's height. Air dash and slide match Kit's roll.
   RUN: T.RUN * SLOWER, ACC: T.ACCEL * SLOWER, WALK: T.RUN * SLOWER * 0.4, // WALK: his walk at Kit in the slow (Dec 4 pm: a brisk walk, not a stroll)
   JUMP: T.JUMP * SLOWER,
   G: T.GRAVITY * SLOWER * SLOWER, MAX_FALL: T.MAX_FALL * SLOWER,
@@ -566,6 +565,7 @@ function frameOf(r) {
 }
 function blitFrame(D, fr, sx, sy, f, tint, alpha = 255, em = 0) {
   const F = RONIN_ANIMS[fr.a][fr.i], ax = Math.floor(F.ax);
+  if (ART === 3 && D.hp && (D.s || 1) === 3 && alpha >= 255) { blitFrameArt(D, F, ax, sx, sy, f, tint, em); return; }
   for (let y = 0; y < F.h; y++) {
     const row = F.rows[y], Y = sy + (y - F.ay);
     for (let x = 0; x < F.w; x++) {
@@ -574,6 +574,34 @@ function blitFrame(D, fr, sx, sy, f, tint, alpha = 255, em = 0) {
       const X = f > 0 ? sx + (x - ax) : sx - (x - ax) - 1;
       D.px(X, Y, c, alpha); if (em) D.aux(X, Y, 0, em); else if (!tint && RONIN_EM.includes(ci)) D.aux(X, Y, 0, 230);
     }
+  }
+}
+
+// Art res: Justin's frames are kept as drawn, Scale3x'd (smooth diagonals, no new colours), a catch light on top
+// edges, a darker underside and a 2 art px ink line round the figure so he holds against the arena.
+function blitFrameArt(D, F, ax, sx, sy, f, tint, em) {
+  const col = (x, y) => { if (x < 0 || y < 0 || x >= F.w || y >= F.h) return null; const ch = F.rows[y].charCodeAt(x); if (ch === 46) return null; return RONIN_PAL[ch >= 97 ? ch - 97 : ch - 39]; };
+  const pix = new Map(), o9 = new Array(9), S = 3;
+  for (let y = 0; y < F.h; y++) for (let x = 0; x < F.w; x++) {
+    if (!col(x, y)) continue;
+    scale3x(col, x, y, o9);
+    for (let q = 0; q < 9; q++) if (o9[q]) pix.set((y * S + ((q / 3) | 0) + 2) * 1024 + x * S + (q % 3) + 2, o9[q]);
+  }
+  const has = (X, Y) => pix.has(Y * 1024 + X);
+  const out = new Map();
+  for (const [k, c] of pix) {
+    const X = k % 1024, Y = (k / 1024) | 0;
+    out.set(k, tint || (!has(X, Y - 1) ? shade(c, 1.3) : !has(X, Y + 1) ? shade(c, 0.72) : c));
+  }
+  for (let ring = 0; ring < 2; ring++) {
+    const add = [];
+    for (const k of out.keys()) { const X = k % 1024, Y = (k / 1024) | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nk = (Y + dy) * 1024 + X + dx; if (X + dx >= 0 && Y + dy >= 0 && !out.has(nk)) add.push(nk); } }
+    for (const nk of add) out.set(nk, tint ? shade(tint, 0.5) : [8, 7, 12]);
+  }
+  const X0 = sx * S, Y0 = (sy - F.ay) * S - 2, A = ax * S + 2;
+  for (const [k, c] of out) {
+    const X = k % 1024, Y = (k / 1024) | 0, DX = f > 0 ? X0 + (X - A) : X0 - (X - A) - 1;
+    D.hp(DX, Y0 + Y, c, 255); if (em) D.haux(DX, Y0 + Y, 0, em);
   }
 }
 

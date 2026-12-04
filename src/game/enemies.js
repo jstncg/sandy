@@ -6,9 +6,9 @@
 // is 20% shorter: thug wind-up 0.16 s (was 0.2), parry 0.24 (0.3), brute 0.48 (0.6), gunman aim 0.18 (0.22), shotgunner
 // pump 0.24 (0.3), turret laser 0.32 (0.4). A slash kill cuts the body in two (upper half flies, both bleed); other kills knock out whole.
 // All updates take WORLD dt, so time slow slows them down. Deterministic: nothing here uses Math.random.
-import { approach, clamp, sign, rng, hash2, TILE } from '../engine/core.js';
+import { approach, clamp, sign, rng, hash2, TILE, ART, W, H } from '../engine/core.js';
 import { moveX, moveY, onGround, lineOfSight, overlapsSolid, solidAtPx, tileAt, SOLID, ONEWAY, EMPTY } from './world.js';
-import { hex, mix, shade } from '../engine/painter.js';
+import { scale3x, hex, mix, shade } from '../engine/painter.js';
 import { NAV, plan, runAt, runBelow } from './nav.js';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -25,7 +25,9 @@ export const ENEMY_KINDS = {
   turret: { w: 10, h: 8, walk: 0, run: 0, aim: 0.32, lock: 0.1, cool: 1.3, range: 250, bullet: 380, hop: 0 },
 };
 export const ENEMY_TUNE = {
-  SEE_FRONT: 320, SEE_BACK: 190, SEE_DY: 130, NOTICE: 0.07, // sharper eyes (Justin, Dec 3: 'completely clueless' up close) LOSE_DIST: 320, LOSE_TIME: 3,
+  SEE_FRONT: 320, SEE_BACK: 40, SEE_BACK_SNEAK: 24, SEE_DY: 130, // Dec 4 slow-time pass: blind backs (was 190), so a man on his own can be walked up on; Ctrl-walk gets closer
+  NOTICE: 0.07, // sharper eyes (Justin, Dec 3: 'completely clueless' up close)
+  LOSE_DIST: 320, LOSE_TIME: 3, // Dec 4 fix: these sat inside the comment above, so ET.LOSE_DIST was undefined and no man ever gave up a chase
   GRAVITY: 830, MAX_FALL: 330, ACCEL: 700,
   KO_SPEED: 260, KO_UP: 120, KO_GRAVITY: 700, BULLET_LIFE: 3, THROW_LIFE: 4, THROW_GRAVITY: 300, THROW_STRAIGHT: 0.5, DEFLECT_MULT: 1.6,
   PARRY_PUSH: 30, PARRY_STAGGER: 0.35, // Kit after a parried / blocked slash
@@ -91,7 +93,7 @@ export function sees(e, p, room) {
   const o = eye(e), dx = p.x - o.x, dy = (p.y - 7) - o.y;
   if (Math.abs(dy) > ET.SEE_DY) return false;
   const front = dx * e.facing >= 0, d = Math.hypot(dx, dy);
-  if (d > (front ? ET.SEE_FRONT : (ENEMY_KINDS[e.kind] && ENEMY_KINDS[e.kind].seeBack) || ET.SEE_BACK)) return false;
+  if (d > (front ? ET.SEE_FRONT : (ENEMY_KINDS[e.kind] && ENEMY_KINDS[e.kind].seeBack) || (p.sneaking ? ET.SEE_BACK_SNEAK : ET.SEE_BACK))) return false;
   return clearLine(room, o.x, o.y, p.x, p.y - 9);
 }
 
@@ -350,13 +352,17 @@ export function steerEnemies(nav, enemies, p, room, dt, zoneId) {
     const er = runAt(nav, e.x, e.y);
     if (!er || !kr) { e.goTo = null; e.navLink = null; continue; }
     const K = ENEMY_KINDS[e.kind];
+    // pockets (Dec 4 slow-time pass): a man with a leash only takes routes that end inside his pocket or a linked one,
+    // so an alarm stays local instead of emptying the floor onto Kit. The goal filter, not a second mover.
+    const inLeash = (x, y) => leashOK(e, x, y);
     let route = null;
     if (GUN[e.kind]) {
       if (shotFrom(room, e.x, e.y, p, K)) { e.goTo = null; e.navLink = null; continue; } // he can shoot from here
-      route = plan(nav, er, e.x, (r, rx) => fireSpot(room, r, rx, p, K), 3000, e.badLinks);
+      route = plan(nav, er, e.x, (r, rx) => { const f = fireSpot(room, r, rx, p, K); return f && inLeash(f.x, r.y) ? f : null; }, 3000, e.badLinks);
     } else if (er === kr) { e.goTo = null; e.navLink = null; continue; } // same floor: fight as usual
     if (!route) route = plan(nav, er, e.x, (r, rx) => { // melee (or a gunman with no spot): the reachable point nearest Kit
       const x = clamp(p.x, r.x0 + 6, r.x1 - 6);
+      if (!inLeash(x, r.y)) return null;
       return { x, cost: Math.abs(x - rx) + (r === kr ? 0 : 200 + 3 * Math.hypot(x - p.x, r.y - p.y)) };
     }, 3000, e.badLinks);
     if (!route) { e.goTo = null; e.navLink = null; continue; }
@@ -367,10 +373,11 @@ export function steerEnemies(nav, enemies, p, room, dt, zoneId) {
 }
 const shoulderY = (y) => y - 22;
 // For tests (e2e-ai): does any spot with a clear shot at Kit exist on a run this man can reach?
-export function shotReachable(nav, e, p, room) {
+const leashOK = (e, x, y) => !e.leash || e.leash.some((b) => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1);
+export function shotReachable(nav, e, p, room) { // a spot with a clear shot he can walk to, inside his leash
   const er = runAt(nav, e.x, e.y), K = ENEMY_KINDS[e.kind];
   if (!er) return null;
-  return !!plan(nav, er, e.x, (r, rx) => fireSpot(room, r, rx, p, K));
+  return !!plan(nav, er, e.x, (r, rx) => { const f = fireSpot(room, r, rx, p, K); return f && leashOK(e, f.x, r.y) ? f : null; });
 }
 function shotFrom(room, x, y, p, K) {
   const d = Math.hypot(p.x - x, p.y - y);
@@ -503,8 +510,8 @@ function fire(e, K, bullets, events) {
 function fightGunman(e, p, room, dt, events, bullets, K, dx, dy, dist) {
   let tv = 0;
   const s = shoulder(e), tx = p.x, ty = p.y - 8;
-  const los = clearLine(room, s.x, s.y, tx, ty);
   const laser = e.kind === 'gunman';
+  const los = clearLine(room, s.x, s.y, tx, ty);
   e.cool -= dt;
   if (e.act === 'aim') {
     e.actT -= dt;
@@ -572,7 +579,7 @@ function updateTurret(e, p, room, dt, events, bullets) {
   }
   e.aim = null;
   if (!e.aimDir) e.aimDir = e.mount === 'ceiling' ? { x: e.facing * 0.5, y: 0.87 } : { x: e.facing, y: 0 };
-  if (e.cool <= 0 && canSee) { e.act = 'aim'; e.actT = K.aim; e.aimDir = { x: ax / d, y: ay / d }; events.push({ type: 'aim', e }); }
+  if (e.cool <= 0 && canSee) { e.act = 'aim'; e.actT = K.aim + (e.lag || 0); e.aimDir = { x: ax / d, y: ay / d }; events.push({ type: 'aim', e }); } // lag: a second gun a beat behind the first (slow-time puzzles)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -613,7 +620,12 @@ export function slashEnemies(enemies, p, hitFn, room, events) {
       knockBack(p, e, room);
       return; // the slash is spent
     }
+    if (e.kind === 'turret' && e.armored) { // an armoured wall gun: the blade sparks off; only its own shot sent back breaks it
+      events.push({ type: 'block', e, x: e.x, y: e.y - e.h / 2 }, { type: 'spark', x: e.x, y: e.y - e.h / 2 });
+      return;
+    }
     if ((e.kind === 'brute' || (e.kind === 'parry' && !(e.staggerT > 0) && e.act !== 'recover')) && !inFront(e, p)) e.styleTag = 'BACKSTAB'; // read by main's score
+    else if (e.kind !== 'turret' && e.state === 'patrol' && !e.hunt) e.styleTag = 'UNSEEN'; // he never knew Kit was there
     killEnemy(e, p.slash.dx, p.slash.dy, events, { cut: e.kind !== 'turret' });
   }
 }
@@ -985,13 +997,31 @@ export function enemyLights(e, time) {
 const BW = 80, BH = 80, OX = 40, OY = 64;
 const bufC = new Array(BW * BH).fill(null), bufE = new Uint8Array(BW * BH), bufA = new Uint8Array(BW * BH);
 let touched = [];
+// Art res (ART > 1): a second buffer AS times finer. Limbs and torsos are rasterised straight into it (capsules and
+// rows per art px, shaded round like cylinders); everything stamped per world px (heads, shoes, weapons, marks) lands
+// as a tagged block that compose() replaces with its Scale3x'd version. The world buffer is still kept (fallback for
+// world-res layers and the art=1 tests).
+const AS = ART, ABW = BW * AS, ABH = BH * AS, AOX = OX * AS, AOY = OY * AS;
+const aC = AS > 1 ? new Array(ABW * ABH).fill(null) : null, aE = AS > 1 ? new Uint8Array(ABW * ABH) : null;
+const aA = AS > 1 ? new Uint8Array(ABW * ABH) : null, aT = AS > 1 ? new Int32Array(ABW * ABH).fill(-1) : null;
+let aTouched = [], PM = 0, PIN = -1, PINK = 1; // put mode: 0 world + art block, 1 world only, 2 one pinned art px
+function aput(I, J, c, em = 0, a = 255, tag = -1) { // art px relative to the feet
+  const X = I + AOX, Y = J + AOY;
+  if (X < 0 || Y < 0 || X >= ABW || Y >= ABH) return;
+  const i = Y * ABW + X;
+  if (!aC[i]) aTouched.push(i);
+  aC[i] = c; aE[i] = em; aA[i] = a; aT[i] = tag;
+}
+const aHas = (I, J) => { const X = I + AOX, Y = J + AOY; if (X < 0 || Y < 0 || X >= ABW || Y >= ABH) return false; const i = Y * ABW + X; return !!aC[i] && aA[i] > 200; };
 function put(x, y, c, em = 0, a = 255) {
+  if (PM === 2) { if (PIN >= 0) { const I = (PIN % ABW) - AOX, J = ((PIN / ABW) | 0) - AOY; aput(I, J, PINK === 1 ? c : shade(c, PINK), em, a); } return; }
   x = Math.round(x); y = Math.round(y);
   const bx = x + OX, by = y + OY;
   if (bx < 0 || by < 0 || bx >= BW || by >= BH) return;
   const i = by * BW + bx;
   if (!bufC[i]) touched.push(i);
   bufC[i] = c; bufE[i] = em; bufA[i] = a;
+  if (AS > 1 && PM === 0) for (let b = 0; b < AS; b++) for (let q = 0; q < AS; q++) aput(x * AS + q, y * AS + b, c, em, a, i);
 }
 const has = (x, y) => { const bx = x + OX, by = y + OY; return bx >= 0 && by >= 0 && bx < BW && by < BH && bufC[by * BW + bx] && bufA[by * BW + bx] > 200; };
 
@@ -1021,6 +1051,7 @@ const PAL = {
   tur: hex('#50545e'), turS: hex('#2c2f36'), turL: hex('#9097a6'), turEye: [255, 40, 50], turOff: hex('#3a1a1e'),
 };
 
+const RIM_0 = shade(PAL.rim, 1.15), RIM_1 = shade(PAL.rim, 0.7), RIM_T0 = shade(PAL.rimTop, 1.15), RIM_T1 = shade(PAL.rimTop, 0.7);
 // Stamp an ASCII sprite. ox, oy: local position of the stamp's top-left.
 function stamp(rows, ox, oy, map) {
   for (let j = 0; j < rows.length; j++) for (let i = 0; i < rows[j].length; i++) {
@@ -1034,11 +1065,31 @@ function stamp(rows, ox, oy, map) {
 
 // Thick segment.
 function seg(x0, y0, x1, y1, w, c, em = 0) {
+  if (AS > 1 && PM === 0) { PM = 1; seg(x0, y0, x1, y1, w, c, em); PM = 0; segArt(x0, y0, x1, y1, w, c, em); return; }
   const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 2));
   const o = Math.floor((w - 1) / 2);
   for (let k = 0; k <= n; k++) {
     const t = k / n, x = Math.round(x0 + (x1 - x0) * t) - o, y = Math.round(y0 + (y1 - y0) * t) - o;
     for (let i = 0; i < w; i++) for (let j = 0; j < w; j++) put(x + i, y + j, c, em);
+  }
+}
+// The same segment as a capsule per art px: round ends, a lit edge toward the upper front, a shaded far edge, so limbs
+// read as round. Thin lines (w 1) are 2 art px, not 3.
+const LX = 0.45, LY = -0.89;
+function segArt(x0, y0, x1, y1, w, c, em) {
+  const off = 0.5 + (w % 2 === 0 ? 0.5 : 0), ax = x0 + off, ay = y0 + off, bx = x1 + off, by = y1 + off;
+  const r = w === 1 ? 0.36 : w / 2, dx = bx - ax, dy = by - ay, dd = dx * dx + dy * dy || 1e-9;
+  const I0 = Math.floor((Math.min(ax, bx) - r) * AS), I1 = Math.ceil((Math.max(ax, bx) + r) * AS);
+  const J0 = Math.floor((Math.min(ay, by) - r) * AS), J1 = Math.ceil((Math.max(ay, by) + r) * AS);
+  const lit = shade(c, 1.2), dark = shade(c, 0.76), r2 = r * r;
+  for (let J = J0; J <= J1; J++) for (let I = I0; I <= I1; I++) {
+    const cx = (I + 0.5) / AS, cy = (J + 0.5) / AS;
+    const t = Math.max(0, Math.min(1, ((cx - ax) * dx + (cy - ay) * dy) / dd));
+    const ex = cx - (ax + dx * t), ey = cy - (ay + dy * t), d2 = ex * ex + ey * ey;
+    if (d2 > r2) continue;
+    let col = c;
+    if (w >= 2) { const sd = (ex * LX + ey * LY) / r; col = sd > 0.5 ? lit : sd < -0.45 ? dark : c; }
+    aput(I, J, col, em);
   }
 }
 // Two-bone IK: joint between a and b with bone lengths l1, l2; pick the solution whose x*prefer is larger.
@@ -1348,6 +1399,24 @@ function headMap(e, pal) {
 }
 
 function torsoRows(R, hipX, hipY, shX, shY, fn) {
+  if (AS > 1 && PM === 0) { // world buffer as before, then every art px of the torso through the same colour fn
+    PM = 1; torsoRows(R, hipX, hipY, shX, shY, fn); PM = 2;
+    for (let J = Math.floor(shY * AS); J < (hipY + 1) * AS; J++) {
+      const v = (J + 0.5) / AS - 0.5, t = Math.max(0, Math.min(1, (v - shY) / Math.max(1, hipY - shY)));
+      const cx = shX + (hipX - shX) * t;
+      const hw = R.top + (R.bot - R.top) * t + R.belly * Math.sin(Math.PI * Math.min(1, t * 1.15)) + 0.5;
+      for (let I = Math.floor((cx - hw) * AS); I <= Math.ceil((cx + hw + 1) * AS); I++) {
+        const u = ((I + 0.5) / AS - 0.5 - cx) / hw;
+        if (u < -1 || u > 1) continue;
+        // round body: a soft light band on the front, the back falls off, a lit shoulder line on top
+        PINK = (u > 0.5 && u < 0.85 ? 1.1 : u < -0.7 ? 0.84 : 1) * (J < shY * AS + 1 ? 1.22 : 1) * (1 - Math.max(0, t - 0.8) * 0.4);
+        PIN = (J + AOY) * ABW + I + AOX;
+        fn(Math.round((I + 0.5) / AS - 0.5), Math.floor((J + 0.5) / AS), u, t, cx);
+      }
+    }
+    PM = 0; PIN = -1; PINK = 1;
+    return;
+  }
   for (let y = shY; y <= hipY; y++) {
     const t = (y - shY) / Math.max(1, hipY - shY);
     const cx = shX + (hipX - shX) * t;
@@ -1486,6 +1555,7 @@ function paintBody(e, pose) {
   const hx0 = Math.round(shX) - (kind === 'brute' ? 5 : 4), hy0 = shY - rows.length + (kind === 'brute' ? 1 : 1);
   stamp(rows, hx0, hy0, headMap(e, pal));
   const headY = hy0 + rows.length / 2;
+  HEADC = [hx0 + rows[0].length / 2, headY, Math.max(rows.length, rows[0].length) / 2 + 0.5];
   // weapon (not while knocked out)
   let tip = null;
   const handF = pose.handF || [1, shY + armL - 2];
@@ -1515,6 +1585,7 @@ function outline(e, pose) {
   const add = [];
   const tele = (pose.glow > 0 && e.act === 'windup') || (e.kind === 'shotgunner' && e.act === 'aim' && e.pump > 0.5);
   if (tele && e.kind === 'shotgunner') pose.glow = e.pump > 0.8 ? 1 : 0.8;
+  if (AS > 1) { composeArt(); outlineArt(pose, tele); return; }
   for (const i of list) {
     if (bufA[i] < 200) continue;
     const x = (i % BW) - OX, y = ((i / BW) | 0) - OY;
@@ -1529,12 +1600,106 @@ function outline(e, pose) {
   for (const [x, y, c, em] of add) if (!has(x, y)) put(x, y, c, em);
 }
 
+// Art res finish: stamped blocks become their Scale3x'd shapes (sampled from the world figure, so a head rounds off
+// against the hood or collar around it), then a 1 art px catch light on every top edge and a darker underside.
+let HEADC = null;
+function composeArt() {
+  const get = (x, y) => { const bx = x + OX, by = y + OY; if (bx < 0 || by < 0 || bx >= BW || by >= BH) return null; const i = by * BW + bx; return bufC[i] && bufA[i] > 200 ? bufC[i] : null; };
+  const cache = new Map(), o9 = new Array(9);
+  for (const i of aTouched) {
+    const tag = aT[i]; if (tag < 0 || !aC[i] || aA[i] <= 200) continue;
+    let blk = cache.get(tag);
+    if (!blk) { blk = scale3x(get, (tag % BW) - OX, ((tag / BW) | 0) - OY, o9).slice(); cache.set(tag, blk); }
+    const X = i % ABW, Y = (i / ABW) | 0, q = (Y % AS) * 3 + (X % AS);
+    if (AS === 3 && blk[q]) aC[i] = blk[q];
+    if (HEADC) { // the head as a ball: lit upper front, falling off to the back and the jaw
+      const u = ((X - AOX + 0.5) / AS - HEADC[0]) / HEADC[2], v = ((Y - AOY + 0.5) / AS - HEADC[1]) / HEADC[2], d = u * u + v * v;
+      if (d < 1) { const k = 1 + (u * 0.5 - v * 0.85) * 0.16 * (1 - d * 0.3) - d * 0.1; aC[i] = shade(aC[i], k); }
+    }
+  }
+  HEADC = null;
+  const lift = [], drop = [];
+  for (const i of aTouched) {
+    if (!aC[i] || aA[i] <= 200) continue;
+    const I = (i % ABW) - AOX, J = ((i / ABW) | 0) - AOY;
+    if (!aHas(I, J - 1)) lift.push(i); else if (!aHas(I, J + 1)) drop.push(i);
+  }
+  for (const i of lift) { const c = aC[i]; aC[i] = [Math.min(255, c[0] * 1.28 + 8), Math.min(255, c[1] * 1.28 + 8), Math.min(255, c[2] * 1.28 + 10)]; }
+  for (const i of drop) { const c = aC[i]; aC[i] = [c[0] * 0.74, c[1] * 0.74, c[2] * 0.74]; }
+}
+// Art res outline, 3 art px (one world px): a 2 px neon rim on the back and top edges over a 1 px ink line, ink
+// elsewhere; red while winding up.
+const aV = AS > 1 ? new Uint32Array(ABW * ABH) : null; let aGen = 0; // dedupe stamps for the outline rings
+const solidA = (i) => !!aC[i] && aA[i] > 200;
+function outlineArt(pose, tele) {
+  // ring by ring: ring 0 grows from every figure px, later rings only from the px the last ring added
+  let src = aTouched.filter(solidA);
+  const N4 = [1, -1, ABW, -ABW];
+  for (let ring = 0; ring < 3; ring++) {
+    aGen++;
+    const cand = [];
+    for (const i of src) {
+      const X = i % ABW; if (X < 2 || X >= ABW - 2 || i < 2 * ABW || i >= (ABH - 2) * ABW) continue;
+      for (const d of N4) { const n = i + d; if (!aC[n] && aV[n] !== aGen) { aV[n] = aGen; cand.push(n); } }
+    }
+    const fill = [];
+    for (const n of cand) {
+      let c = PAL.ink, em = 0;
+      if (tele) { c = pose.glow >= 1 ? PAL.teleHot : PAL.tele; em = Math.round(150 + 105 * Math.min(1, pose.glow)); if (ring === 2) c = shade(c, 0.6); }
+      else if (ring < 2) { // which side of the figure is this? a back or top edge has the figure toward +x / +y
+        let vx = 0, vy = 0;
+        for (let bb = -2; bb <= 2; bb++) for (let a2 = -2; a2 <= 2; a2++) if (solidA(n + bb * ABW + a2)) { vx += a2; vy += bb; }
+        if (vx * 0.8 + vy > 0.5) { c = vy > vx * 1.5 ? (ring ? RIM_T1 : RIM_T0) : (ring ? RIM_1 : RIM_0); em = ring ? 20 : 50; }
+      }
+      fill.push(n, c, em);
+    }
+    for (let k = 0; k < fill.length; k += 3) { const n = fill[k]; aTouched.push(n); aC[n] = fill[k + 1]; aE[n] = fill[k + 2]; aA[n] = 255; aT[n] = -1; }
+    src = cand;
+  }
+}
+
 // in time slow enemies glow a little so the green grade keeps them readable (main sets it)
 let ENEMY_GLOW = 0;
 export function setEnemyGlow(v) { ENEMY_GLOW = v; }
 // keepY(ly) (optional) picks which rows of the sprite to draw (a cut half); keep = don't clear the buffer after.
 function blit(D, sx, sy, f, rot, lift, pivotY, keepY, keep) {
-  if (!rot && !keepY) {
+  if (AS > 1 && D.hp && (D.s || 1) === AS) { blitArt(D, sx, sy, f, rot, lift, pivotY, keepY); if (!keep) clearBuf(); return; }
+  if (!rot && !keepY && D.hp && ART === 3 && (D.s || 1) === 3) {
+    // art scale: Scale3x the world-px figure (smooth diagonals, no new colours), then a 1 art px catch light on
+    // every top edge and a darker 1 px underside, so the figure reads at the art resolution
+    const get = (x, y) => { const bx = x + OX, by = y + OY; if (bx < 0 || by < 0 || bx >= BW || by >= BH) return null; const i = by * BW + bx; return bufC[i] && bufA[i] > 200 ? bufC[i] : null; };
+    const o9 = new Array(9), S = 3, drawn = new Set(), key = (X, Y) => (Y + 4096) * 16384 + X + 4096;
+    for (const i of touched) {
+      const lx = (i % BW) - OX, ly = ((i / BW) | 0) - OY;
+      if (!bufC[i]) continue;
+      if (bufA[i] <= 200) { const x = sx + lx * f, y = sy + ly; D.px(x, y, bufC[i], bufA[i]); continue; }
+      scale3x(get, lx, ly, o9);
+      const em = Math.max(bufE[i] || 0, ENEMY_GLOW);
+      for (let q = 0; q < 9; q++) {
+        let c = o9[q]; if (!c) continue;
+        const qx = q % 3, qy = (q / 3) | 0;
+        // neighbour art px above / below inside this figure (approximate from the world grid)
+        if (qy === 0 && !get(lx, ly - 1)) c = [Math.min(255, c[0] * 1.3 + 8), Math.min(255, c[1] * 1.3 + 8), Math.min(255, c[2] * 1.3 + 10)];
+        else if (qy === 2 && !get(lx, ly + 1)) c = [c[0] * 0.72, c[1] * 0.72, c[2] * 0.72];
+        const X = (sx + lx * f) * S + (f > 0 ? qx : 2 - qx), Y = (sy + ly) * S + qy;
+        D.hp(X, Y, c, 255);
+        drawn.add(key(X, Y));
+        if (em) D.haux(X, Y, 0, em);
+        if (D.keepHue) D.haux(X, Y, 1, 150);
+      }
+    }
+    // a 1 art px ink contour outside the whole figure, so a thug reads against a busy, equally bright stall or shutter
+    // (Dec 4 contrast check: mid-tone hoods vanished into the 1-1 market stalls)
+    for (const k of [...drawn]) {
+      const X = (k % 16384) - 4096, Y = Math.floor(k / 16384) - 4096;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nk = key(X + dx, Y + dy);
+        if (drawn.has(nk)) continue;
+        drawn.add(nk); D.hp(X + dx, Y + dy, PAL.ink, 255);
+        for (let ch = 0; ch < 4; ch++) D.haux(X + dx, Y + dy, ch, 0);
+      }
+    }
+  } else if (!rot && !keepY) {
     for (const i of touched) {
       const lx = (i % BW) - OX, ly = ((i / BW) | 0) - OY, x = sx + lx * f, y = sy + ly;
       D.px(x, y, bufC[i], bufA[i]);
@@ -1545,6 +1710,28 @@ function blit(D, sx, sy, f, rot, lift, pivotY, keepY, keep) {
     for (const i of touched) { const lx = (i % BW) - OX, ly = ((i / BW) | 0) - OY; if (!keepY || keepY(ly)) R = Math.max(R, Math.hypot(lx, ly - pivotY)); }
     R = Math.ceil(R) + 1;
     const c = Math.cos(rot), s = Math.sin(rot), cx = sx, cy = Math.round(sy - lift);
+    if (D.hp && ART === 3 && (D.s || 1) === 3) {
+      // art res: every art px samples the Scale3x'd figure at its exact rotated position (a smooth rotation with clean
+      // diagonals instead of world-px stair steps), so falling bodies and cut halves keep the figure's detail
+      const S = 3, cache = new Map(), o9 = new Array(9);
+      const get = (x, y) => { const bx = x + OX, by = y + OY; if (bx < 0 || by < 0 || bx >= BW || by >= BH) return null; const i = by * BW + bx; return bufC[i] && bufA[i] > 200 ? bufC[i] : null; };
+      for (let dY = -R * S; dY < R * S; dY++) for (let dX = -R * S; dX < R * S; dX++) {
+        const dx = (dX + 0.5) / S, dy = (dY + 0.5) / S;
+        const ux = dx * c + dy * s, uy = -dx * s + dy * c;
+        const fx = ux * f + OX + 0.5, fy = uy + pivotY + OY + 0.5, bx = Math.floor(fx), by = Math.floor(fy);
+        if (bx < 0 || by < 0 || bx >= BW || by >= BH) continue;
+        const i = by * BW + bx;
+        if (!bufC[i] || (keepY && !keepY(by - OY))) continue;
+        let blk = cache.get(i);
+        if (!blk) { blk = bufA[i] > 200 ? scale3x(get, bx - OX, by - OY, o9).slice() : null; cache.set(i, blk); }
+        const q = Math.min(2, Math.floor((fy - by) * S)) * 3 + Math.min(2, Math.floor((fx - bx) * S));
+        const col = blk ? blk[q] : bufC[i];
+        if (!col) continue;
+        const X = cx * S + dX, Y = cy * S + dY;
+        D.hp(X, Y, col, blk ? 255 : bufA[i]);
+        if (bufE[i]) D.haux(X, Y, 0, bufE[i]);
+      }
+    } else
     for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
       const ux = dx * c + dy * s, uy = -dx * s + dy * c;
       const bx = Math.round(ux * f) + OX, by = Math.round(uy + pivotY) + OY;
@@ -1561,6 +1748,39 @@ function blit(D, sx, sy, f, rot, lift, pivotY, keepY, keep) {
 function clearBuf() {
   for (const i of touched) { bufC[i] = null; bufE[i] = 0; bufA[i] = 0; }
   touched = [];
+  if (AS > 1) { for (const i of aTouched) { aC[i] = null; aE[i] = 0; aA[i] = 0; aT[i] = -1; } aTouched = []; }
+}
+// Copy the art buffer to an art-scale layer: straight (flipped by facing) or rotated about a pivot, every destination
+// art px sampling the figure at its exact rotated position.
+function blitArt(D, sx, sy, f, rot, lift, pivotY, keepY) {
+  const glowAll = ENEMY_GLOW;
+  const write = (X, Y, i) => {
+    D.hp(X, Y, aC[i], aA[i]);
+    const em = Math.max(aE[i] || 0, glowAll);
+    if (em) D.haux(X, Y, 0, em);
+    if (D.keepHue) D.haux(X, Y, 1, 150);
+  };
+  if (!rot && !keepY) {
+    for (const i of aTouched) {
+      if (!aC[i]) continue;
+      const I = (i % ABW) - AOX, J = ((i / ABW) | 0) - AOY;
+      write(sx * AS + (f > 0 ? I : AS - 1 - I), sy * AS + J, i);
+    }
+    return;
+  }
+  let R = 0;
+  for (const i of aTouched) { const I = (i % ABW) - AOX, J = ((i / ABW) | 0) - AOY; if (!keepY || keepY(Math.floor(J / AS))) R = Math.max(R, Math.hypot(I / AS, J / AS - pivotY)); }
+  R = Math.ceil(R) + 1;
+  const c = Math.cos(rot), s = Math.sin(rot), cy = Math.round(sy - lift);
+  for (let dY = -R * AS; dY < R * AS; dY++) for (let dX = -R * AS; dX < R * AS; dX++) {
+    const dx = (dX + 0.5) / AS, dy = (dY + 0.5) / AS;
+    const ux = dx * c + dy * s, uy = -dx * s + dy * c;
+    const X0 = Math.floor(ux * f * AS) + AOX, Y0 = Math.floor((uy + pivotY) * AS) + AOY;
+    if (X0 < 0 || Y0 < 0 || X0 >= ABW || Y0 >= ABH) continue;
+    const i = Y0 * ABW + X0;
+    if (!aC[i] || (keepY && !keepY(Math.floor((Y0 - AOY) / AS)))) continue;
+    write(sx * AS + dX, cy * AS + dY, i);
+  }
 }
 
 function bang(D, x, y, time) {
@@ -1609,6 +1829,11 @@ function drawTurret(D, e, sx, sy, time) {
 
 // Turn the rows at the cut into a red stump on both halves.
 function paintStump(cutY) {
+  if (AS > 1) for (const i of aTouched) {
+    if (!aC[i] || aA[i] < 200) continue;
+    const J = ((i / ABW) | 0) - AOY, ly = Math.floor(J / AS);
+    if (ly === cutY || ly === cutY - 1) { const h = hash2(i % ABW, J); aC[i] = h < 0.3 ? PAL.meat : h < 0.65 ? PAL.stump : PAL.stumpHot; aE[i] = 150; }
+  }
   for (const i of touched) {
     if (!bufC[i] || bufA[i] < 200) continue;
     const ly = ((i / BW) | 0) - OY;
@@ -1619,6 +1844,7 @@ function paintStump(cutY) {
 export function drawEnemy(D, e, sx, sy, time) {
   sx = Math.round(sx); sy = Math.round(sy);
   if (e.kind === 'turret') { drawTurret(D, e, sx, sy, time); drawLaser(D, e, sx, sy); return; }
+  if ((sx < -90 || sx > (D.w || W) + 90 || sy < -60 || sy > (D.h || H) + 140) && !e.drop) { drawLaser(D, e, sx, sy); return; } // off screen: no figure to paint
   const pose = computePose(e);
   const R = RIG[e.kind], K = ENEMY_KINDS[e.kind];
   const info = paintBody(e, pose);

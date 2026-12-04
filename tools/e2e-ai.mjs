@@ -41,6 +41,8 @@ for (const F of floors) {
       const t0 = performance.now();
       for (const s of spots) {
         window.__resetZone('restart'); window.__tick(30);
+        // Kit standing past a door means he came through it: doors start open, so a gunman's 8 s isn't spent pounding one
+        for (const q of (g.props && g.props.list) || []) if (q.kind === 'door' && !q.open) { q.open = true; for (let j = 0; j < q.th; j++) g.room.tiles[(q.ty + j) * g.room.tw + q.tx] = 0; }
         const p = g.player; p.x = s.x; p.y = s.y; p.vx = 0; p.vy = 0; p.invuln = 1e9; p.graceT = 0;
         const men = g.enemies.filter((e) => !e.dead && e.kind !== 'turret' && e.zone === z.id);
         for (const e of men) { e.state = 'fight'; e.act = e.kind === 'gunman' || e.kind === 'shotgunner' ? 'move' : 'chase'; e.hunt = true; e.farT = 0; }

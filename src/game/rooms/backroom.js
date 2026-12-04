@@ -2,7 +2,7 @@
 // pooling light on the mahjong table, a red shrine glow, the safe in a dark corner, a lookout's flashlight by the
 // door, everything else near-black. Kit drops in through a ceiling vent on the right, cracks the safe (hold E,
 // unseen), sets off the alarm, and gets out the back door on the far left.
-import { TILE, W, H, rng, hash2 } from '../../engine/core.js';
+import { TILE, W, H, ART, rng, hash2 } from '../../engine/core.js';
 import { createLayer, hex, shade, mix } from '../../engine/painter.js';
 import { parseTiles } from '../world.js';
 import { crate, farLayer, midLayer, acUnit } from './market.js';
@@ -679,7 +679,7 @@ function hallDoorDetail(L) {
   // shoes and a mop bucket on the landing, a hanging bulb cord
   L.rect(70, 74, 24, 11, hex('#0e1612')); L.rect(69, 73, 26, 1, B.steelDark);
   for (let k = 0; k < 3; k++) glyph(L, HZ7, 10 + k, 71 + k * 8, 76, hex('#6af0a8'), 230);
-  for (let j = 0; j < 9; j++) for (let i = 0; i < 22; i++) if (L.auxBuf[((75 + j) * L.w + 71 + i) * 4] === 0) L.aux(71 + i, 75 + j, 0, 40);
+  for (let j = 0; j < 9; j++) for (let i = 0; i < 22; i++) if (L.getAux(71 + i, 75 + j, 0) === 0) L.aux(71 + i, 75 + j, 0, 40);
   L.line(82, 73, 82, CEIL + 18, hex('#101014'));
   poster(L, 75, 100, 12, 14, 51, 'paper');
   L.rect(98, 131, 6, 5, hex('#3a2c26')); L.rect(98, 131, 6, 1, hex('#5a4434')); L.rect(105, 131, 6, 5, hex('#2a2a32'));
@@ -853,7 +853,7 @@ function cityDetail(mid) {
   for (const [x, y, c, n] of [[300, 50, hex('#ff5ac8'), 4], [378, 46, hex('#50e0d0'), 5], [452, 58, hex('#ffb060'), 3]]) {
     mid.rect(x - 2, y - 2, 13, n * 9 + 3, hex('#141218'));
     for (let k = 0; k < n; k++) for (const [gy, row] of HZ7[(x + k) % HZ7.length].entries()) for (let q = 0; q < 7; q++) if (row[q] === '#') mid.set(x + q, y + k * 9 + gy, c, 250);
-    for (let j = y - 1; j < y + n * 9; j++) for (let i = x - 1; i < x + 9; i++) if (mid.albedo[(j * mid.w + i) * 4 + 3] !== 250) mid.set(i, j, shade(c, 0.22), 250);
+    for (let j = y - 1; j < y + n * 9; j++) for (let i = x - 1; i < x + 9; i++) if (mid.getA(i, j) !== 250) mid.set(i, j, shade(c, 0.22), 250);
     mid.rect(x + 3, y - 10, 1, 8, hex('#1a1a20'));
   }
   for (const [x, y] of [[332, 98], [420, 86], [480, 104]]) acUnit(mid, x, y);
@@ -866,7 +866,7 @@ function cityDetail(mid) {
 export function buildBackroom() {
   const rows = tileRows();
   const { tiles } = parseTiles(rows);
-  const play = createLayer(RW, RH), front = createLayer(RW, RH);
+  const play = createLayer(RW, RH, ART), front = createLayer(RW, RH, ART);
   const midP = 0.6, farP = 0.25;
   const far = farLayer(Math.ceil(W + (RW - W) * farP) + 2, H + (RH - H) + 4);
   const mid = midLayer(Math.ceil(W + (RW - W) * midP) + 2, H + (RH - H) + 4);

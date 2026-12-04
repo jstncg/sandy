@@ -22,7 +22,7 @@ const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 for (const [id, spots] of Object.entries(SPOTS)) {
   if (only.length && !only.includes(id)) continue;
   for (const [name, cx, cy, kx, ky] of spots) {
-    await page.goto(base + `?play&test&all&room=${id}&x=${kx}&y=${ky}&cam=${cx},${cy}`);
+    await page.goto(base + `?play&test&art=3&all&room=${id}&x=${kx}&y=${ky}&cam=${cx},${cy}`);
     await page.waitForFunction(() => window.__step && window.__game && window.__game.room);
     await page.evaluate(([cx, cy, clear]) => {
       if (clear) window.__game.enemies.length = 0; // art review: no guards, no alarms

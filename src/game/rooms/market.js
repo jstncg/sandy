@@ -8,6 +8,7 @@
 import { TILE, W, H, rng, hash2 } from '../../engine/core.js';
 import { createLayer, hex, shade, mix, bayer } from '../../engine/painter.js';
 import { parseTiles } from '../world.js';
+import { brickAt, tileAt, plasterAt, slatAt } from './hires.js';
 
 const TW = 180, TH = 34, GROUND = 28;
 const RW = TW * TILE, RH = TH * TILE, GY = GROUND * TILE; // ground surface y = 224
@@ -87,8 +88,7 @@ export function neonGlyphs(L, x, y, w, h, seed, tube, glow) {
   }
   // dim glow fill
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-    const idx = ((y + j) * L.w + (x + i)) * 4;
-    if (L.auxBuf[idx] === 0) { L.px(x + i, y + j, glow, 255); L.aux(x + i, y + j, 0, 70); }
+    if (L.getAux(x + i, y + j, 0) === 0) { L.px(x + i, y + j, glow, 255); L.aux(x + i, y + j, 0, 70); }
   }
 }
 
@@ -221,17 +221,34 @@ export function sign(L, x, y, w, h, seed, tube, glow) {
     const px = [];
     hangulSyllable((qx, qy) => { L.px(qx, qy, tube); L.aux(qx, qy, 0, 255); px.push([qx, qy]); }, x + 2, oy + c * step, cw, chH, seed * 13 + c);
     cells.push(px);
+    if (L.s > 1) neonTube(L, px, tube);
   }
   // dim glow panel behind the tube, a little brighter near the tube
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-    const idx = ((y + j) * L.w + (x + i)) * 4;
-    if (L.auxBuf[idx] === 0) {
+    if (L.getAux(x + i, y + j, 0) === 0) {
       const edge = i === 0 || j === 0 || i === w - 1 || j === h - 1;
       L.px(x + i, y + j, edge ? shade(glow, 1.25) : shade(glow, 0.85 + 0.15 * bayer(x + i, y + j)), 255);
       L.aux(x + i, y + j, 0, edge ? 120 : 64);
     }
   }
   return cells;
+}
+
+// Art res: a neon stroke is a glass tube, not a block. Each tube px gets a darker glass body and a 1 art px white-hot
+// core that joins the centres of neighbouring tube px (straight and diagonal), so letters read as bent tubes.
+export function neonTube(L, pts, tube) {
+  const s = L.s, set = new Set(pts.map(([x, y]) => x + ',' + y)), body = shade(tube, 0.62), core = mix(tube, [255, 255, 255], 0.65);
+  for (const [x, y] of pts) L.frect(x, y, 1, 1, body);
+  const c0 = Math.floor(s / 2);
+  for (const [x, y] of pts) {
+    const X = x * s + c0, Y = y * s + c0;
+    L.hp(X, Y, core);
+    for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
+      if (!set.has((x + dx) + ',' + (y + dy))) continue;
+      if (dx && dy && (set.has((x + dx) + ',' + y) || set.has(x + ',' + (y + dy)))) continue; // a corner already joins
+      for (let k = 1; k < s; k++) L.hp(X + dx * k, Y + dy * k, core);
+    }
+  }
 }
 
 // Painted shop board (unlit or with a dim fluorescent strip): frame, bolts, invented characters, a phone line.
@@ -270,6 +287,7 @@ function grime(x, y, s = 23) {
 }
 
 export function wallBrick(L, x0, x1, y0, y1, seed) {
+  if (L.s > 1) { L.fill(x0, y0, x1, y1, (u, v) => brickAt(u, v, seed, D)); return; }
   for (let y = y0; y < y1; y++) {
     const row = Math.floor(y / 4), off = (row % 2) * 4;
     for (let x = x0; x < x1; x++) {
@@ -291,7 +309,8 @@ export function wallBrick(L, x0, x1, y0, y1, seed) {
 
 export function wallPlaster(L, x0, x1, y0, y1, seed) {
   const r = rng(seed);
-  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+  if (L.s > 1) L.fill(x0, y0, x1, y1, (u, v) => plasterAt(u, v, seed, D));
+  else for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
     const g = 0.78 + grime(x, y, seed) * 0.32;
     const base = grime(x * 2, y, seed + 9) > 0.62 ? D.plasterB : D.plaster;
     L.px(x, y, shade(base, g * (0.92 + hash2(x, y) * 0.12)));
@@ -299,6 +318,15 @@ export function wallPlaster(L, x0, x1, y0, y1, seed) {
   // spalled patches showing brick underneath
   for (let k = 0; k < Math.floor((x1 - x0) / 60); k++) {
     const px = r.int(x0 + 4, x1 - 22), py = r.int(y0 + 10, Math.max(y0 + 11, y1 - 40)), pw = r.int(8, 18), ph = r.int(5, 9);
+    if (L.s > 1) { // ragged edge per art px, brick inside, the plaster's broken lip lit along the top
+      L.fill(px, py, px + pw, py + ph, (u, v) => {
+        const i = u - px, j = v - py, rag = hash2(Math.floor(u * L.s), Math.floor(v * L.s / 2)) * 1.4;
+        if (i < rag || i > pw - rag || j < rag * 0.7 || j > ph - rag * 0.7) return null;
+        return shade(brickAt(u, v, seed + 3, D), 0.72);
+      });
+      L.frect(px + 1, py - 1 / L.s, pw - 3, 1 / L.s, shade(D.plaster, 1.35));
+      continue;
+    }
     for (let j = 0; j < ph; j++) for (let i = 0; i < pw; i++) {
       if ((i < 2 && j > ph - 3) || (i > pw - 3 && j < 2)) continue;
       const brick = (py + j) % 4 === 3 || (px + i + (Math.floor((py + j) / 4) % 2) * 4) % 8 === 7;
@@ -306,14 +334,16 @@ export function wallPlaster(L, x0, x1, y0, y1, seed) {
     }
     L.rect(px, py - 1, pw - 2, 1, shade(D.plaster, 1.2));
   }
-  // hairline cracks
+  // hairline cracks (1 art px on an art-scale layer)
   for (let k = 0; k < Math.floor((x1 - x0) / 50); k++) {
     let cx = r.int(x0 + 2, x1 - 2), cy = r.int(y0 + 4, y1 - 20);
+    if (L.s > 1) { const n = r.int(6, 16) * L.s; for (let s = 0; s < n; s++) { L.fpx(cx, cy, D.stain, 190); cy += 1 / L.s; if (r() < 0.3) cx += (r() < 0.5 ? -1 : 1) / L.s; } continue; }
     for (let s = 0; s < r.int(6, 16); s++) { L.px(cx, cy, D.stain, 150); cy++; if (r() < 0.4) cx += r() < 0.5 ? -1 : 1; }
   }
 }
 
 export function wallTile(L, x0, x1, y0, y1, seed) {
+  if (L.s > 1) { L.fill(x0, y0, x1, y1, (u, v) => tileAt(u, v, seed, D)); return; }
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
     const g = 0.8 + grime(x, y, seed) * 0.28;
     const tid = hash2(Math.floor(x / 4) + seed * 5, Math.floor(y / 3));
@@ -330,6 +360,15 @@ export function wallTile(L, x0, x1, y0, y1, seed) {
 
 // Vertical water streak (under a sill, an AC unit, a pipe bracket).
 export function streak(L, x, y, len, a = 110, c = D.stain) {
+  if (L.s > 1) { // a 1-2 art px run of water that wanders a little and fades out
+    const X = Math.floor(x * L.s) + Math.floor(hash2(x, y) * L.s), n = len * L.s;
+    for (let j = 0; j < n; j++) {
+      const t = j / n, wob = Math.round(Math.sin(j * 0.21 + x) * 0.6);
+      L.hp(X + wob, y * L.s + j, c, a * (1 - t) * (0.7 + 0.3 * hash2(x, y + j)) * 1.3);
+      if (t < 0.4) L.hp(X + wob + 1, y * L.s + j, c, a * 0.5 * (1 - t));
+    }
+    return;
+  }
   for (let j = 0; j < len; j++) {
     const t = j / len;
     L.px(x, y + j, c, a * (1 - t) * (0.6 + 0.4 * hash2(x, y + j)));
@@ -345,7 +384,33 @@ export function window_(L, x, y, lit, seed) {
   const kind = lit ? 'lit' : r.pick(['curtain', 'curtain', 'blinds', 'grille', 'boxes', 'plain', 'plain', 'laundry']);
   const cross = r() < 0.5;
   const curtain = r.pick([D.curtainA, D.curtainB, D.curtainC]);
-  for (let j = 0; j < 12; j++) for (let i = 0; i < 10; i++) {
+  if (L.s > 1) {
+    // art res: a 1 art px mullion with a lit edge, the reveal's shadow on the glass's top and left, thin diagonal sky
+    // reflections, curtains in soft folds, blinds as 1 px slats
+    const p = 1 / L.s, lp = r.pick([D.curtainA, D.posterBlue, D.paperDim]);
+    L.fill(x, y, x + 10, y + 12, (u, v) => {
+      const i = u - x, j = v - y;
+      const mull = Math.abs(i - 5.5) < p * 0.6 || (cross && Math.abs(j - 5.5) < p * 0.6);
+      if (mull) return kind === 'lit' ? shade(D.frame, 1.6) : shade(D.frame, 1.4);
+      if (Math.abs(i - 5.5 - p) < p * 0.6) return kind === 'lit' ? shade(C.windowLit, 0.45) : shade(D.glassHi, 0.7); // the mullion's lit side
+      const reveal = (j < 2 * p ? 0.55 : j < 3 * p ? 0.8 : 1) * (i < p ? 0.65 : 1);
+      if (kind === 'lit') {
+        const t = j / 12, fold = 0.85 + 0.15 * Math.sin(u * L.s * 1.3);
+        let c = mix(C.windowLit, D.warmDeep, t * 0.55 + hash2(Math.floor(u * L.s / 2), Math.floor(v * L.s / 2)) * 0.08);
+        if (i < 2.2 + (j > 7 ? 0.8 : 0)) c = shade(mix(D.warmDeep, curtain, 0.4), fold);
+        return shade(c, reveal);
+      }
+      let c = shade(D.glass, (0.92 + (1 - j / 12) * 0.18) * (0.95 + hash2(Math.floor(u * L.s / 2), Math.floor(v * L.s / 2)) * 0.1));
+      const d = (i + j * 0.9 + (seed % 7)) % 9;
+      if (d < 2 * p) c = mix(c, D.glassHi, 0.85); else if (d < 1) c = mix(c, D.glassHi, 0.35); // reflection streaks
+      if (kind === 'curtain' && (i < 3 || i > 7)) c = shade(curtain, (0.82 + 0.18 * Math.sin(u * L.s * 1.1)) * (0.9 + 0.1 * (j / 11)));
+      if (kind === 'blinds') c = (Math.floor(v * L.s) % 2) ? shade(D.glassHi, 0.85 + (j > 7 && j < 8 && i > 3 ? -0.3 : 0)) : shade(D.glass, 0.7);
+      if (kind === 'boxes' && j > 6 && (i < 4 || (i > 6 && j > 8))) c = shade(D.card, (0.75 + (Math.abs(j - 7) < p || Math.abs(j - 9) < p ? 0.3 : 0)) * (i % 4 < p ? 0.7 : 1));
+      if (kind === 'laundry' && j > 1 && j < 8 && ((i % 4) < 3)) c = shade(lp, 0.7 * (0.85 + 0.15 * Math.sin(u * L.s)));
+      return shade(c, reveal);
+    });
+    if (kind === 'lit') for (let j = 0; j < 12; j++) for (let i = 0; i < 10; i++) if (i !== 5) L.aux(x + i, y + j, 0, i < 2 ? 34 : 70);
+  } else for (let j = 0; j < 12; j++) for (let i = 0; i < 10; i++) {
     const fr = i === 5 || (cross && j === 5);
     let c;
     if (kind === 'lit') {
@@ -366,7 +431,26 @@ export function window_(L, x, y, lit, seed) {
     if (kind === 'laundry' && j > 1 && j < 8 && (i % 4 !== 3)) c = shade(r.pick([D.curtainA, D.posterBlue, D.paperDim]), 0.7);
     L.px(x + i, y + j, c);
   }
-  if (kind === 'grille') {
+  if (kind === 'grille' && L.s > 1) {
+    // art res: round bars (lit left edge, shaded right, a shadow on the glass behind), welded rails, a planter with
+    // soil and leaves that hang over its lip
+    const p = 1 / L.s;
+    for (const gx of [0, 3, 6, 9]) {
+      L.frect(x + gx + 2 * p, y - 1 + p, p, 13, shade(D.frame, 0.6), 150); // the bar's shadow on the glass
+      L.frect(x + gx, y - 1, p, 13, shade(D.metal, 1.05)); L.frect(x + gx + p, y - 1, p, 13, shade(D.metalDark, 0.8));
+    }
+    for (const gy of [2, 8]) { L.frect(x - 1, y + gy, 12, p, shade(D.metal, 1.15)); L.frect(x - 1, y + gy + p, 12, p, shade(D.metalDark, 0.7)); }
+    L.frect(x - 1, y - 1, 12, p, shade(D.metal, 1.2)); L.frect(x - 1, y - 1 + p, 12, p, shade(D.metal, 0.75));
+    L.fill(x, y + 10, x + 10, y + 12, (u, v) => { const j = v - y - 10; return shade(D.pot, j < p ? 1.45 : j > 2 - p ? 0.6 : 0.9 + hash2(Math.floor(u * L.s), 3) * 0.15); });
+    L.frect(x + p, y + 10 + p, 10 - 2 * p, p, hex('#2a1e16'));
+    for (let k = 0; k < 9; k++) {
+      const lx = x + 0.6 + k * 1.1, a = -1.9 + hash2(seed + k, 3) * 1.6, len = 1.6 + hash2(k, seed) * 2.6;
+      for (let t = 0; t < len; t += p) {
+        const px = lx + Math.cos(a) * t + (t > len * 0.6 ? Math.sign(Math.cos(a)) * (t - len * 0.6) * 0.6 : 0), py = y + 10 + Math.sin(a) * t + (t > len * 0.6 ? (t - len * 0.6) * 0.9 : 0);
+        L.fpx(px, py, t > len - 2 * p ? D.leafHi : k % 2 ? D.leaf : shade(D.leaf, 1.25));
+      }
+    }
+  } else if (kind === 'grille') {
     // protruding security bars, with a little planter box
     for (const gx of [0, 3, 6, 9]) L.rect(x + gx, y - 1, 1, 13, D.metalDark);
     for (const gy of [2, 8]) L.rect(x - 1, y + gy, 12, 1, D.metalDark);
@@ -384,6 +468,7 @@ export function window_(L, x, y, lit, seed) {
   // sill with drip stains
   L.rect(x - 2, y + 12, 14, 1, D.sill);
   L.rect(x - 2, y + 13, 14, 1, shade(D.sill, 0.55));
+  if (L.s > 1) { L.frect(x - 2, y + 12, 14, 1 / L.s, shade(D.sill, 1.5)); L.frect(x - 2, y + 13 - 1 / L.s, 14, 1 / L.s, shade(D.sill, 0.75)); }
   for (let k = 0; k < 3; k++) streak(L, x - 1 + r.int(0, 11), y + 14, r.int(5, 16), 90);
 }
 
@@ -446,13 +531,22 @@ export function acBox(L, x, y, seed = 1, fan = true) {
   L.rect(x, y, 16, 1, shade(base, 1.22)); L.rect(x, y + 10, 16, 1, shade(base, 0.55)); L.rect(x + 15, y, 1, 11, shade(base, 0.7));
   // grille
   const cx = x + 6, cy = y + 5;
-  for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) {
+  if (L.s > 1) { // art res: a round shroud with a lit lower lip, concentric guard rings, the fan's dark well
+    L.fill(cx - 4.6, cy - 4.6, cx + 5.6, cy + 5.6, (u, v) => {
+      const dx = u - (cx + 0.5), dy = v - (cy + 0.5), d = Math.hypot(dx, dy);
+      if (d > 5) return null;
+      if (d > 4.1) return shade(base, dy > 0 ? 1.25 : 0.6);
+      if (Math.abs(d - 2.6) < 0.18 || Math.abs(d - 1.3) < 0.18 || Math.abs(dx) < 0.17 || Math.abs(dy) < 0.17) return shade(base, 0.95);
+      return shade(D.metalDark, 0.45 + (dy < 0 ? 0 : 0.12));
+    });
+  } else for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) {
     const d = Math.sqrt(i * i + j * j);
     if (d <= 3.6) L.px(cx + i, cy + j, shade(D.metalDark, 0.55));
     else if (d <= 4.6) L.px(cx + i, cy + j, shade(base, 0.7 + (j < 0 ? 0.2 : 0)));
   }
-  for (const [i, j] of [[-3, 0], [3, 0], [0, -3], [0, 3]]) L.px(cx + i, cy + j, shade(base, 0.8)); // guard wires
-  if (fan) for (const [i, j] of [[1, -1], [2, -2], [-1, 1], [-2, 2], [1, 1], [-1, -1], [2, 1], [-2, -1]]) L.px(cx + i, cy + j, shade(base, 0.65));
+  if (L.s === 1) for (const [i, j] of [[-3, 0], [3, 0], [0, -3], [0, 3]]) L.px(cx + i, cy + j, shade(base, 0.8)); // guard wires
+  if (fan && L.s > 1) for (let k = 0; k < 4; k++) { const an = k * Math.PI / 2 + 0.5; L.fline(cx + 0.2, cy + 0.2, cx + 0.2 + Math.cos(an) * 3.2, cy + 0.2 + Math.sin(an) * 3.2, shade(base, 0.7), 255, 2); }
+  else if (fan) for (const [i, j] of [[1, -1], [2, -2], [-1, 1], [-2, 2], [1, 1], [-1, -1], [2, 1], [-2, -1]]) L.px(cx + i, cy + j, shade(base, 0.65));
   L.px(cx, cy, shade(base, 1.1));
   // vents
   for (let j = y + 2; j < y + 9; j += 2) L.rect(x + 12, j, 3, 1, shade(base, 0.55));
@@ -469,6 +563,24 @@ export function acBox(L, x, y, seed = 1, fan = true) {
 
 // Drain pipe: shaded tube, collars, brackets, a shoe at the bottom and rust runs.
 export function drainPipe(L, x, y0, y1, col = hex('#4a4e50')) {
+  if (L.s > 1) {
+    // a round pipe at art res: shade across the 3 px like a cylinder, a hard specular line on the lit side, joint
+    // collars every 28 px with their own bevel, brackets, rust blooms that run down from the joints
+    L.fill(x, y0, x + 3, y1, (u, v) => {
+      const t = (u - x) / 3, yy = v - y0;
+      let k = 0.5 + Math.sin(Math.PI * t) * 0.65 + (Math.abs(t - 0.72) < 0.06 ? 0.55 : 0);
+      if (yy % 28 < 2) k *= (yy % 28) < 1 / L.s ? 1.5 : 1.15;
+      let c = shade(col, k * (0.94 + hash2(Math.floor(u * L.s), Math.floor(v * L.s / 3)) * 0.08));
+      const rr = (yy % 28) - 2;
+      if (rr > 0 && rr < 14 && hash2(Math.floor(u * L.s), Math.floor(yy / 28) + x) < 0.5 - rr * 0.03) c = mix(c, C.rust, 0.55);
+      return c;
+    });
+    for (let y = y0; y < y1; y++) if ((y - y0) % 28 === 0) { L.frect(x - 1, y, 5, 2, shade(col, 1.15)); L.frect(x - 1, y, 5, 1 / L.s, shade(col, 1.6)); L.frect(x - 1, y + 2 - 1 / L.s, 5, 1 / L.s, shade(col, 0.5)); }
+    for (let y = y0; y < y1; y++) if ((y - y0) % 40 === 12) { L.px(x - 1, y, D.frame); L.px(x + 3, y, D.frame); L.px(x - 2, y, C.pole); L.px(x + 4, y, C.pole); }
+    L.rect(x, y1 - 2, 5, 2, col); L.rect(x + 3, y1 - 3, 2, 1, shade(col, 1.2)); // shoe
+    streak(L, x + 3, y0 + 30, 40, 70, C.rust);
+    return { x: x + 4, y: y1 - 1 };
+  }
   for (let y = y0; y < y1; y++) {
     L.px(x, y, shade(col, 0.6)); L.px(x + 1, y, col); L.px(x + 2, y, shade(col, 1.3));
     if ((y - y0) % 28 === 0) { L.rect(x - 1, y, 5, 2, shade(col, 1.15)); L.px(x - 1, y + 1, shade(col, 0.6)); }
@@ -515,7 +627,7 @@ export function poster(L, x, y, w, h, seed) {
 // (full light) rather than as back wall (half light). Props stay low and dark so nothing reads as a platform.
 
 function propped(L) {
-  const mark = (x, y) => { x |= 0; y |= 0; if (x < 0 || y < 0 || x >= L.w || y >= L.h) return; const k = (y * L.w + x) * 4 + 1; if (L.auxBuf[k] < 4) L.auxBuf[k] = 4; };
+  const mark = (x, y) => { x |= 0; y |= 0; if (x < 0 || y < 0 || x >= L.w || y >= L.h) return; L.auxMax(x, y, 1, 4); };
   const Q = Object.create(L);
   Q.px = (x, y, c, a = 255) => { L.px(x, y, c, a); if (a > 128) mark(x, y); };
   Q.rect = (x, y, w, h, c, a = 255) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) Q.px(x + i, y + j, c, a); };
@@ -678,7 +790,8 @@ export function shutterFront(L, x, w, top, seed) {
   L.rect(x - 1, top - 1, w + 2, 1, D.frame);
   for (let k = x + 3; k < x + w - 2; k += 12) L.px(k, top - 3, shade(D.metal, 1.2));
   // slats: highlight, body, shadow, with dents and per-slat wear
-  for (let y = top; y < GY; y++) {
+  if (L.s > 1) L.fill(x, top, x + w, GY, (u, v) => slatAt(u, v, top, seed, C));
+  else for (let y = top; y < GY; y++) {
     const ph = (y - top) % 3;
     const slat = Math.floor((y - top) / 3);
     const wear = 0.88 + hash2(slat, seed) * 0.14;

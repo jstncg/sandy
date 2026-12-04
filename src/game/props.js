@@ -18,6 +18,14 @@
 //                                       alerted men use it to change storeys (corridors.js). Drawn behind everyone.
 //   steam   { x, y, w, h, on, off, phase? }  food-stall steam, rect top-left x, y. On for `on` s, off for `off` s
 //                                       (phase = start offset, s). Blocks sight and aim lines while on.
+//   beam    { x0, y0, x1, y1, on, off, phase?, warn? }  a security laser between two emitters (Dec 4 slow-time pass).
+//                                       Live for `on` s, dark for `off` s (phase = start offset); kills Kit (even in a
+//                                       roll) and anyone in it. The gaps are meant to be too short to use at normal
+//                                       speed (0.15 s = 0.75 s in slow time). Enemies treat a beam as always live.
+//   shutter { tx, ty, th, alarm, delay?, close?, opens? }  an alarm shutter: open until an enemy with the same
+//                                       `alarm` name notices Kit (main calls alarmProps), then after `delay` s it rolls
+//                                       down over `close` s (crushes whoever is under its edge) and is SOLID. It rolls
+//                                       back up once every man whose def `pocket` is listed in `opens` is dead.
 //   glyph   { x, y, key: 'S'|'SHIFT' }  a small pulsing keycap (centre x, bottom y), no words: teaches a move by the
 //                                       spot it's needed. Drawn until Kit first uses that move (game.used.roll for S,
 //                                       game.used.slow for SHIFT, via setPropsUsed), then fades out over 0.3 s and
@@ -52,7 +60,7 @@ export function resetProps(state) {
   const room = state.room;
   for (const z of room.hazards || []) if (z.fence) z.off = false; // electric walls come back on with a restart
   // reopen tiles of doors from the previous run first (a door def may move between resets in tests)
-  for (const p of state.list) if (p.kind === 'door') setDoorTiles(room, p, EMPTY);
+  for (const p of state.list) if (p.kind === 'door' || p.kind === 'shutter') setDoorTiles(room, p, EMPTY);
   state.cut = new Set(); state.t = 0;
   state.list = state.defs.map((d, i) => build(d, i));
   for (const p of state.list) if (p.kind === 'door') setDoorTiles(room, p, SOLID);
@@ -69,6 +77,8 @@ function build(d, i) {
     case 'zap': Object.assign(p, { live: true }); break;
     case 'glyph': p.key = d.key === 'SHIFT' ? 'SHIFT' : 'S'; p.a = glyphUsed(p) ? 0 : 1; break; // already used: never shows
     case 'corridor': Object.assign(p, { flash: 0 }); break;
+    case 'beam': Object.assign(p, { on: d.on ?? 0.9, off: d.off ?? 0.15, phase: d.phase || 0, warn: d.warn ?? 0.1, live: true, lit: 1 }); break;
+    case 'shutter': Object.assign(p, { th: d.th || 4, delay: d.delay ?? 0, close: d.close ?? 0.45, frac: 0, mode: 'open', wait: 0, opens: d.opens || [] }); break;
     case 'puddle': Object.assign(p, { liveT: 0 }); break;
     case 'sign': Object.assign(p, { hanging: true, dy: 0, vy: 0, rest: false, brokenT: 0, col: colorOf(d) }); break;
     case 'steam': { // starts already at its phase's density, so a zone restart is identical from frame one
@@ -96,7 +106,7 @@ function setDoorTiles(room, p, v) {
 // ---------------------------------------------------------------------------------------------------------------
 // Geometry helpers
 const floorAt = (room, x, y) => { const t = tileAt(room, Math.floor(x / TILE), Math.floor(y / TILE)); return t === SOLID || t === ONEWAY; };
-function cablePoint(p, t) {
+export function cablePoint(p, t) {
   const len = Math.hypot(p.x1 - p.x0, p.y1 - p.y0), sag = 4 + len * 0.1;
   return { x: p.x0 + (p.x1 - p.x0) * t, y: p.y0 + (p.y1 - p.y0) * t + sag * 4 * t * (1 - t) };
 }
@@ -141,6 +151,8 @@ export function losBlocked(state, x0, y0, x1, y1) {
 function hazardAt(state, x, y, pad) {
   for (const p of state.list) {
     if (p.kind === 'zap' && p.live && x >= p.x0 - pad && x <= p.x1 + pad && y >= p.y - 6 - pad && y <= p.y + pad) return true;
+    if (p.kind === 'beam' && x >= Math.min(p.x0, p.x1) - 2 - pad && x <= Math.max(p.x0, p.x1) + 2 + pad && y >= Math.min(p.y0, p.y1) - 2 - pad && y <= Math.max(p.y0, p.y1) + 2 + pad) return true; // never walk into a beam, live or not
+    if (p.kind === 'cable' && p.live && Math.abs(x - (p.x0 + p.x1) / 2) <= Math.abs(p.x1 - p.x0) / 2 + 40 && cableSamples(p).some((q) => Math.abs(q.x - x) <= pad + 5 && Math.abs(q.y - y) <= pad + 5)) return true; // a live cable or strand: walk short of it
     if (p.kind === 'puddle' && p.liveT > 0 && x >= p.x0 - pad && x <= p.x1 + pad && y >= p.y - 6 - pad && y <= p.y + pad) return true;
   }
   return false;
@@ -237,6 +249,33 @@ export function updateProps(state, ctx, dt, events) {
         }
         break;
       }
+      case 'beam': {
+        const cyc = p.on + p.off, ph = ((state.t + p.phase) % cyc + cyc) % cyc;
+        p.live = ph < p.on; p.lit = p.live ? 1 : ph > cyc - p.warn ? 0.35 : 0; // a faint flicker just before it comes back
+        if (!p.live) break;
+        const n = Math.max(2, Math.ceil(Math.hypot(p.x1 - p.x0, p.y1 - p.y0) / 2));
+        for (let k = 0; k <= n; k++) {
+          const x = p.x0 + (p.x1 - p.x0) * k / n, y = p.y0 + (p.y1 - p.y0) * k / n;
+          if (pl && inKit(pl, x, y)) { killKit('beam'); break; }
+        }
+        for (const e of enemies) if (alive(e)) for (let k = 0; k <= n; k++) if (inBody(e, p.x0 + (p.x1 - p.x0) * k / n, p.y0 + (p.y1 - p.y0) * k / n)) { events.push({ type: 'propKill', e, dx: 0, dy: -1, by: 'beam' }); break; }
+        break;
+      }
+      case 'shutter': {
+        const x0 = p.tx * TILE, top = p.ty * TILE, h = p.th * TILE;
+        if (p.mode === 'armed') { p.wait -= dt; if (p.wait <= 0) { p.mode = 'closing'; events.push({ type: 'shutter', x: x0 + TILE / 2, y: top }); } }
+        if (p.mode === 'closing') {
+          p.frac = Math.min(1, p.frac + dt / p.close);
+          const edge = top + h * p.frac;
+          if (pl && !pl.caught && pl.x + 3 > x0 && pl.x - 3 < x0 + TILE && pl.y > top && pl.y - (pl.h || 14) < edge - 1) killKit('shutter');
+          for (const e of enemies) if (alive(e) && e.x + e.w / 2 > x0 && e.x - e.w / 2 < x0 + TILE && e.y > top && e.y - e.h < edge - 1) events.push({ type: 'propKill', e, dx: 0, dy: 1, by: 'shutter' });
+          if (p.frac >= 1) { p.mode = 'closed'; setDoorTiles(room, p, SOLID); events.push({ type: 'noise', x: x0 + TILE / 2, y: top + h, r: 120 }, { type: 'shake', v: 2 }); }
+        } else if (p.mode === 'closed' && p.opens.length && !enemies.some((e) => alive(e) && p.opens.includes(e.pocket) && (!pl || Math.sign(e.x - (x0 + TILE / 2)) === Math.sign(pl.x - (x0 + TILE / 2))))) {
+          // reopens once the listed men on Kit's side of it are dead: the ones he was sealed in with (no deadlock)
+          p.mode = 'opening'; setDoorTiles(room, p, EMPTY);
+        } else if (p.mode === 'opening') { p.frac = Math.max(0, p.frac - dt / 0.3); if (p.frac <= 0) p.mode = 'done'; }
+        break;
+      }
       case 'steam': {
         const cyc = p.on + p.off, ph = ((state.t + p.phase) % cyc + cyc) % cyc;
         const want = ph < p.on ? 1 : 0;
@@ -266,6 +305,34 @@ function stepStrand(s, room, dt, state, cable, events) {
     s.dunked = true; q.liveT = PUDDLE_LIVE;
     events.push({ type: 'spark', x: s.x, y: q.y - 1 }, { type: 'noise', x: s.x, y: q.y, r: 120 });
   }
+}
+
+// Every man in the zone down (main.js): a breaker marked failsafe throws itself, so a puzzle lever behind a wall can never
+// leave Kit locked in once every man is down (e.g. 2-2: the knife spent on the guard instead of the lever).
+export function failsafeProps(state) {
+  for (const p of state.list) if (p.kind === 'breaker' && p.failsafe && p.on) {
+    p.on = false; p.flick = 0.3;
+    for (const id of p.links || []) state.cut.add(id);
+    for (const q of state.list) if ((q.kind === 'cable' || q.kind === 'zap') && q.id != null && state.cut.has(q.id)) q.live = false;
+    for (const z of state.room.hazards || []) if (z.fence && state.cut.has(z.fence)) z.off = true;
+  }
+}
+// An alarm (main.js: an enemy whose def has `alarm: name` noticed Kit): arm every open shutter with that name.
+export function alarmProps(state, name, events) {
+  let any = false;
+  for (const p of state.list) if (p.kind === 'shutter' && p.alarm === name && p.mode === 'open') { p.mode = 'armed'; p.wait = p.delay; any = true; }
+  if (any && events) events.push({ type: 'alarm', name });
+  return any;
+}
+// A shot Kit sent back (deflected bullet) or a thrown item, moving from (x0, y0) to (x1, y1) this frame, hits props
+// the way a slash does: throws a lever, cuts a cable, drops a sign, flings a shutter door open (Dec 4 slow-time pass).
+export function shotProps(state, x0, y0, x1, y1, events) {
+  const dx = x1 - x0, dy = y1 - y0, L2 = dx * dx + dy * dy || 1, len = Math.sqrt(L2);
+  const hitFn = (px, py, r) => {
+    const t = clamp(((px - x0) * dx + (py - y0) * dy) / L2, 0, 1);
+    return Math.hypot(x0 + dx * t - px, y0 + dy * t - py) <= r + 1.5;
+  };
+  return slashProps(state, hitFn, dx / len, dy / len, events);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -351,6 +418,8 @@ export function drawProps(state, D, cam, t) {
   for (const p of state.list) if (p.kind === 'zap') drawZap(p, P, t);
   for (const p of state.list) {
     if (p.kind === 'door') drawDoor(p, P, t);
+    else if (p.kind === 'beam') drawBeam(p, P, t);
+    else if (p.kind === 'shutter') drawShutter(p, P, t);
     else if (p.kind === 'breaker') { drawLeverWire(state, p, P, t); drawBreaker(p, P, t); }
     else if (p.kind === 'cable') drawCable(p, P, t);
     else if (p.kind === 'sign') drawSign(p, P, t);
@@ -362,7 +431,9 @@ export function drawProps(state, D, cam, t) {
 // Key glyph: a little keycap with the key's letters in a 3x5 pixel font, bobbing and pulsing so the eye finds it.
 const FONT3 = { S: ['111', '100', '111', '001', '111'], H: ['101', '101', '111', '101', '101'], I: ['111', '010', '010', '010', '111'],
   F: ['111', '100', '110', '100', '100'], T: ['111', '010', '010', '010', '010'] };
-function drawGlyph(p, P, t) {
+function drawGlyph(p, P0, t) {
+  // drawn at 2x (Dec 4 cold play: a fresh player never noticed the 11 px keycap)
+  const G = 2, P = (x, y, ...r) => { for (let b = 0; b < G; b++) for (let a = 0; a < G; a++) P0(p.x + (x - p.x) * G + a, p.y + (y - p.y) * G + b, ...r); };
   const label = p.key, w = Math.max(11, label.length * 4 + 3), h = 11, x0 = Math.round(p.x - w / 2), tx = x0 + Math.floor((w - label.length * 4 + 1) / 2);
   const pulse = 0.5 + 0.5 * Math.sin(t * 6 + p.idx), y0 = Math.round(p.y - h - 2 - Math.round(pulse * 1.5));
   const a = Math.round(255 * clamp(p.a, 0, 1)), em = Math.round(110 + 120 * pulse);
@@ -423,6 +494,35 @@ function drawDoor(p, P, t) {
   }
   // the empty housing stays
   for (let x = -1; x <= TILE; x++) P(x0 + x, y0 - 1, C.ink);
+}
+
+// Security beam: two emitter boxes always shown (red eye lit while live), a hot red line with a soft edge while live,
+// a faint dotted guide while dark so the path is readable before it comes back on.
+function drawBeam(p, P, t) {
+  const n = Math.max(2, Math.ceil(Math.hypot(p.x1 - p.x0, p.y1 - p.y0))), vert = Math.abs(p.x1 - p.x0) < Math.abs(p.y1 - p.y0);
+  for (let k = 0; k <= n; k++) {
+    const x = p.x0 + (p.x1 - p.x0) * k / n, y = p.y0 + (p.y1 - p.y0) * k / n;
+    if (p.lit >= 1) {
+      P(x, y, [255, 220, 220], 1);
+      P(vert ? x - 1 : x, vert ? y : y - 1, [255, 40, 60], 0.8, 200); P(vert ? x + 1 : x, vert ? y : y + 1, [255, 40, 60], 0.8, 200);
+    } else if (p.lit > 0) { if (k % 2 === 0) P(x, y, [255, 60, 80], 0.5, 150); }
+    else if (k % 4 === 0) P(x, y, [120, 30, 40], 0, 160);
+  }
+  for (const [ex, ey] of [[p.x0, p.y0], [p.x1, p.y1]]) for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
+    const edge = Math.abs(i) === 2 || Math.abs(j) === 2;
+    P(ex + i, ey + j, edge ? C.ink : i === 0 && j === 0 ? (p.lit >= 1 ? [255, 90, 100] : [90, 30, 36]) : C.boxS, i === 0 && j === 0 && p.lit >= 1 ? 1 : 0);
+  }
+}
+// Alarm shutter: a heavy roll-down in a yellow-black striped frame (reads as "this closes"), drawn down to its edge.
+function drawShutter(p, P, t) {
+  const x0 = p.tx * TILE, y0 = p.ty * TILE, h = p.th * TILE, edge = Math.round(h * p.frac);
+  for (let y = -3; y < h; y++) for (const x of [-1, TILE]) P(x0 + x, y0 + y, (Math.floor((y + x) / 3) % 2) ? [230, 180, 40] : C.ink, p.mode === 'armed' || p.mode === 'closing' ? 0.6 : 0);
+  for (let y = 0; y < edge; y++) for (let x = 0; x < TILE; x++) {
+    let c = y % 3 === 0 ? C.shutS : y % 3 === 1 ? C.shutL : C.shut;
+    if (y >= edge - 2) c = y === edge - 1 ? C.ink : [200, 160, 40];
+    P(x0 + x, y0 + y, c);
+  }
+  if (p.mode === 'armed' || p.mode === 'closing') { const on = Math.floor(t * 8) % 2 === 0; for (let x = 1; x < TILE - 1; x++) P(x0 + x, y0 - 4, on ? [255, 60, 40] : [90, 20, 20], on ? 1 : 0); }
 }
 
 // The lever's handle: pivot low in the box, up and to the left while the power is on, down and right once thrown.
@@ -611,6 +711,9 @@ export function propLights(state, cam) {
       const lit = p.hanging || (p.brokenT > 0 && Math.floor(state.t * 25) % 3 === 0);
       const x = p.x + p.w / 2, y = p.y + p.dy + p.h / 2;
       if (lit && near(x, y)) { const c = p.col; out.push({ x, y, radius: Math.max(p.w, p.h) + 34, r: c[0] / 140, g: c[1] / 140, b: c[2] / 140, haze: 0.8, shadow: false }); }
+    } else if (p.kind === 'beam' && p.lit >= 1 && near((p.x0 + p.x1) / 2, (p.y0 + p.y1) / 2)) {
+      const L = Math.hypot(p.x1 - p.x0, p.y1 - p.y0), k = Math.max(1, Math.round(L / 40));
+      for (let i = 0; i < k; i++) { const f = (i + 0.5) / k; out.push({ x: p.x0 + (p.x1 - p.x0) * f, y: p.y0 + (p.y1 - p.y0) * f, radius: 26, r: 1.4, g: 0.15, b: 0.2, haze: 0.4, shadow: false }); }
     } else if (p.kind === 'breaker' && p.on && near(p.x, p.y)) {
       const pulse = 0.7 + 0.3 * Math.sin(state.t * 5);
       out.push({ x: p.x, y: p.y + 2, radius: 12, r: 1.2 * pulse, g: 0.25 * pulse, b: 0.1, haze: 0, shadow: false, flash: true }); // only a touch of spill: the lever is lit from inside, so it outshines the wall instead of lighting it up

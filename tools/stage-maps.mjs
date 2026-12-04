@@ -37,6 +37,9 @@ try { execFileSync('node', [path.join(root, 'tools/check-reach.mjs'), '--nowall'
 const reach = fs.existsSync(tmp) ? JSON.parse(fs.readFileSync(tmp, 'utf8')) : {};
 
 const floorDir = path.join(root, 'src/game/floors');
+// OVERLAY=<file.json> draws a design plan over the maps: { roomId: { notes: [..], items: [ {t:'pocket'|'beat'|'cut'|'add'|'new'|'line', ...} ] } }
+// (tile coords; see drawOverlay below). Used for the Dec 4 slow-time level proposal.
+const OVERLAY = process.env.OVERLAY ? JSON.parse(fs.readFileSync(process.env.OVERLAY, 'utf8')) : null;
 const files = fs.readdirSync(floorDir).filter((f) => /^floor\d+\.js$/.test(f)).sort((a, b) => parseInt(a.slice(5)) - parseInt(b.slice(5)));
 const pages = [];
 for (const f of files) {
@@ -61,17 +64,54 @@ for (const f of files) {
     r.x0 = Math.max(0, Math.floor(r.x0 / 8) - 2); r.y0 = Math.max(0, Math.floor(r.y0 / 8) - 2);
     r.x1 = Math.min(r.tw, Math.ceil(r.x1 / 8) + 2); r.y1 = Math.min(r.th, Math.ceil(r.y1 / 8) + 2);
   }
+  for (const r of rooms) r.ov = OVERLAY ? OVERLAY[r.id] || null : null;
   pages.push({ id: FLOOR.id, name: FLOOR.name, sub: FLOOR.sub, rooms });
 }
 
 const html = `<!doctype html><html><body style="margin:0;background:#0b0d12"><canvas id="c"></canvas><script>
 const SOLID=${SOLID}, ONEWAY=${ONEWAY}, S=${S}, JUMP=${JUMP_PX}, RUN=${T.RUN};
 const KIND={thug:['T','#ff5a5a'],gunman:['G','#ff9a3c'],shotgunner:['SG','#ffb000'],brute:['B','#d14bff'],parry:['P','#ff4fa3'],turret:['TU','#ff7070'],lookout:['L','#ff9a3c']};
+const OC = { sandy: '#59ff9b', env: '#ffb347', quiet: '#7fd4ff', brawl: '#ff4060', note: '#e8ecf4' };
+function drawOverlay(g, ov, ox, oy, PAD, ny) {
+  const X = (t) => ox + t * 8 * S, Y = (t) => oy + t * 8 * S;
+  for (const it of ov.items || []) {
+    const c = OC[it.c] || it.c || '#fff';
+    g.save();
+    if (it.t === 'pocket') {
+      g.fillStyle = c + '14'; g.fillRect(X(it.x0), Y(it.y0), (it.x1 - it.x0) * 8 * S, (it.y1 - it.y0) * 8 * S);
+      g.setLineDash([10, 6]); g.strokeStyle = c; g.lineWidth = 3; g.strokeRect(X(it.x0), Y(it.y0), (it.x1 - it.x0) * 8 * S, (it.y1 - it.y0) * 8 * S); g.setLineDash([]);
+      if (it.label) { g.font = 'bold 15px monospace'; const w = g.measureText(it.label).width; g.fillStyle = 'rgba(11,13,18,.85)'; g.fillRect(X(it.x0) + 4, Y(it.y0) + 4, w + 10, 20); g.fillStyle = c; g.fillText(it.label, X(it.x0) + 9, Y(it.y0) + 19); }
+    } else if (it.t === 'new') {
+      const x = X(it.x0), y = Y(it.y0), w = (it.x1 - it.x0) * 8 * S, h = (it.y1 - it.y0) * 8 * S;
+      g.fillStyle = c + '55'; g.fillRect(x, y, w, h); g.strokeStyle = c; g.lineWidth = 3; g.strokeRect(x, y, w, h);
+      g.beginPath(); g.rect(x, y, w, h); g.clip(); g.lineWidth = 2; for (let k = -h; k < w; k += 10) { g.moveTo(x + k, y + h); g.lineTo(x + k + h, y); } g.stroke(); g.restore(); g.save();
+      if (it.label) { g.font = 'bold 14px monospace'; const tw = g.measureText(it.label).width; const ly = it.below ? y + h + 18 : y - 6; g.fillStyle = 'rgba(11,13,18,.85)'; g.fillRect(x - 2, ly - 14, tw + 6, 18); g.fillStyle = c; g.fillText(it.label, x + 1, ly); }
+    } else if (it.t === 'cut') {
+      const x = X(it.x), y = Y(it.y) - 11 * S; g.strokeStyle = '#ffffff'; g.lineWidth = 5; g.beginPath(); g.moveTo(x - 14, y - 14); g.lineTo(x + 14, y + 14); g.moveTo(x + 14, y - 14); g.lineTo(x - 14, y + 14); g.stroke();
+    } else if (it.t === 'add') {
+      const x = X(it.x), y = Y(it.y); g.strokeStyle = c; g.lineWidth = 3; g.setLineDash([5, 3]); g.strokeRect(x - 4 * S, y - 22 * S, 8 * S, 22 * S); g.setLineDash([]);
+      g.fillStyle = c; g.font = 'bold ' + (5 * S) + 'px monospace'; g.textAlign = 'center'; g.fillText(it.k || 'T', x, y - 9 * S); g.textAlign = 'left';
+      if (it.face) { g.beginPath(); g.moveTo(x + it.face * 7 * S, y - 16 * S); g.lineTo(x + it.face * 4 * S, y - 19 * S); g.lineTo(x + it.face * 4 * S, y - 13 * S); g.fill(); }
+    } else if (it.t === 'line') {
+      g.strokeStyle = c; g.lineWidth = 3; g.setLineDash(it.dash === false ? [] : [8, 6]); g.beginPath(); it.pts.forEach(([a, b], i) => i ? g.lineTo(X(a), Y(b)) : g.moveTo(X(a), Y(b))); g.stroke(); g.setLineDash([]);
+      const [a, b] = it.pts[it.pts.length - 2], [cx, cy] = it.pts[it.pts.length - 1], ang = Math.atan2(Y(cy) - Y(b), X(cx) - X(a));
+      g.fillStyle = c; g.beginPath(); g.moveTo(X(cx), Y(cy)); g.lineTo(X(cx) - 14 * Math.cos(ang - 0.4), Y(cy) - 14 * Math.sin(ang - 0.4)); g.lineTo(X(cx) - 14 * Math.cos(ang + 0.4), Y(cy) - 14 * Math.sin(ang + 0.4)); g.fill();
+    } else if (it.t === 'beat') {
+      const x = X(it.x), y = Y(it.y); g.font = 'bold 18px monospace'; const w = Math.max(34, g.measureText(it.id).width + 16);
+      g.fillStyle = c; g.beginPath(); g.roundRect(x - w / 2, y - 15, w, 30, 15); g.fill(); g.strokeStyle = '#0b0d12'; g.lineWidth = 3; g.stroke();
+      g.fillStyle = '#0b0d12'; g.textAlign = 'center'; g.fillText(it.id, x, y + 6); g.textAlign = 'left';
+    }
+    g.restore();
+  }
+  g.font = '17px monospace';
+  (ov.notes || []).forEach((n, i) => { const m = /^([A-Z]+\d*[a-z]?)\s/.exec(n); const k = m && ov.kinds && ov.kinds[m[1]]; g.fillStyle = k ? OC[k] : OC.note; g.fillText(n, PAD, ny + i * 24); });
+}
 window.draw = (pg) => {
   const c = document.getElementById('c'), g = c.getContext('2d');
-  const PAD = 40, HEAD = 150, GAP = 70;
+  const PAD = 40, HEAD = pg.rooms.some((r) => r.ov) ? 190 : 150, GAP = 70;
   const W = Math.max(1100, ...pg.rooms.map((r) => (r.x1 - r.x0) * 8 * S)) + PAD * 2;
-  const H = HEAD + pg.rooms.reduce((a, r) => a + (r.y1 - r.y0) * 8 * S + GAP + 40, 0) + PAD;
+  const NL = (r) => r.ov && r.ov.notes ? r.ov.notes.length * 24 + 16 : 0;
+  const H = HEAD + pg.rooms.reduce((a, r) => a + (r.y1 - r.y0) * 8 * S + GAP + 40 + NL(r), 0) + PAD;
   c.width = W; c.height = H; g.fillStyle = '#0b0d12'; g.fillRect(0, 0, W, H);
   g.fillStyle = '#e8ecf4'; g.font = 'bold 34px monospace'; g.fillText('STAGE ' + pg.id + '  ' + pg.name, PAD, 50);
   g.font = '18px monospace'; g.fillStyle = '#9aa3b5'; g.fillText(pg.sub + '   ·   1 tile = 8 px   ·   grid labels are tile numbers (x across, y down)', PAD, 80);
@@ -80,6 +120,13 @@ window.draw = (pg) => {
   const sw = (fill, label, stroke) => { g.fillStyle = fill; g.fillRect(lx, ly - 13, 18, 16); if (stroke) { g.strokeStyle = stroke; g.lineWidth = 3; g.strokeRect(lx, ly - 13, 18, 16); } g.fillStyle = '#c9d1e0'; g.fillText(label, lx + 24, ly); lx += 30 + g.measureText(label).width + 18; };
   sw('#5b6475', 'wall/floor'); sw('#35e0ff', 'one-way catwalk'); sw('rgba(90,255,140,.9)', 'start'); sw('rgba(255,220,60,.5)', 'exit'); sw('rgba(170,110,255,.55)', 'gate');
   sw('rgba(80,150,255,.6)', 'live arcs / wires (roll through arcs)'); sw('#ff5a5a', 'enemy (T thug, TU wall laser, G gunman, B brute)'); sw('transparent', 'plain jump can\\'t reach', '#ff2d55');
+  if (pg.rooms.some((r) => r.ov)) {
+    let x2 = PAD; const y2 = 150; g.font = 'bold 16px monospace';
+    const lg = (c, label) => { g.fillStyle = c; g.beginPath(); g.roundRect(x2, y2 - 14, 26, 18, 9); g.fill(); g.fillStyle = c; g.fillText(label, x2 + 32, y2); x2 += 46 + g.measureText(label).width; };
+    g.fillStyle = '#e8ecf4'; g.fillText('PLAN:', x2, y2); x2 += 62;
+    lg(OC.sandy, 'S = slow-time puzzle'); lg(OC.env, 'E = environment kill'); lg(OC.quiet, 'Q = quiet opener'); lg(OC.brawl, 'B = set-piece brawl');
+    g.fillStyle = '#c9d1e0'; g.font = '16px monospace'; g.fillText('dashed box = pocket (an alarm stays inside it)   hatched = new prop or wall   X = man removed   dashed man = man added or moved', PAD, y2 + 26);
+  }
   let y = HEAD;
   for (const r of pg.rooms) {
     const ox = PAD - r.x0 * 8 * S, oy = y + 40 - r.y0 * 8 * S, rw = (r.x1 - r.x0) * 8 * S, rh = (r.y1 - r.y0) * 8 * S;
@@ -138,7 +185,8 @@ window.draw = (pg) => {
     g.fillStyle = '#7f8aa0'; g.font = '13px monospace';
     for (let tx = Math.ceil(r.x0 / 5) * 5; tx <= r.x1; tx += 5) g.fillText(String(tx), ox + tx * 8 * S + 2, y + 40 + rh + 16);
     for (let ty = Math.ceil(r.y0 / 5) * 5; ty < r.y1; ty += 5) { g.fillStyle = 'rgba(11,13,18,.7)'; g.fillRect(PAD + 2, oy + ty * 8 * S + 2, 30, 15); g.fillStyle = '#7f8aa0'; g.fillText(String(ty), PAD + 4, oy + ty * 8 * S + 14); }
-    y += rh + GAP + 40;
+    if (r.ov) drawOverlay(g, r.ov, ox, oy, PAD, y + 40 + rh + 30);
+    y += rh + GAP + 40 + NL(r);
   }
   return [W, H];
 };

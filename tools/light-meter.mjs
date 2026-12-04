@@ -11,7 +11,7 @@ const [out, ...want] = process.argv.slice(2); fs.mkdirSync(out, { recursive: tru
 const ZONES = want.length ? want : ['1-1', '1-2', '1-3', '2-1', '2-2', '2-3', '3-1', '3-2', '3-3', '4-1', '4-2', '4-3', 'room=m1', 'room=s1', 'room=k1', 'room=t3'];
 for (const z of ZONES) {
   const page = await b.newPage({ viewport: { width: 480, height: 270 } });
-  await page.goto(`http://localhost:${server.address().port}/?play&test&${z.startsWith('room=') ? z : 'zone=' + z}`);
+  await page.goto(`http://localhost:${server.address().port}/?play&test&art=3&${z.startsWith('room=') ? z : 'zone=' + z}`);
   await page.waitForFunction(() => window.__step && window.__game && window.__game.room, null, { timeout: 60000 });
   const spots = await page.evaluate(() => { __step(30); const r = __game.room, xs = [0, 0.33, 0.66, 1], ys = r.h > 300 ? [0, 0.5, 1] : [0]; const out = []; for (const fy of ys) for (const fx of xs) out.push([Math.round(fx * Math.max(0, r.w - 480)), Math.round(fy * Math.max(0, r.h - 270))]); return out; });
   for (const [x, y] of spots) {

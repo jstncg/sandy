@@ -2,7 +2,7 @@
 // Katana Zero style controls: slash toward the aim (no lunge: a slash never moves Kit, Justin Dec 3), dodge roll on S/Down, wall slide + wall jump, walk on Ctrl, fast fall on Down in the air.
 // While time is slowed (p.slowmo, set by main) and during a lunge, Kit leaves Sandevistan afterimages.
 import { T } from './tuning.js';
-import { approach, clamp, sign, TILE } from '../engine/core.js';
+import { approach, clamp, sign, TILE, ART } from '../engine/core.js';
 import { moveX, moveY, onGround, overlapsSolid, tileAt, SOLID, ONEWAY } from './world.js';
 import { hex } from '../engine/painter.js';
 
@@ -61,6 +61,10 @@ export function slashHit(p, x, y, r = 0) {
 }
 
 const headroom = (room, p) => !overlapsSolid(room, p.x, p.y, p.w, T.HIT_H);
+// A live arc ('z' tile) under Kit's standing body: a roll that would end inside one carries on through (Dec 4 cold play:
+// a roll begun from the 1-1 spawn ended 3 px short of the far edge and killed him, so the same input won or died).
+const inArc = (room, p) => !!(room.hazards && room.hazards.some((z) => z.arc && !z.fence && !z.off
+  && p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - T.HIT_H < z.y + z.h));
 
 // Standing on a one-way platform with no solid tile under either foot.
 function onOneWayOnly(room, p) {
@@ -223,10 +227,10 @@ function stepPlayer(p, input, room, dt, events, cam) {
     const k = clamp(1 - p.roll / T.ROLL_TIME, 0, 1);
     p.vx = p.rollDir * (T.ROLL_SPEED + (T.ROLL_END_SPEED - T.ROLL_SPEED) * k);
     p.invuln = Math.max(p.invuln, p.roll);
-    const head = headroom(room, p);
+    const head = headroom(room, p) && !inArc(room, p);
     if (p.buffer > 0 && p.coyote > 0 && head) { endRoll(p); p.fling = 1; } // roll-jump: the jump below keeps the roll speed
     else if (!p.grounded && head) endRoll(p); // rolled off a ledge
-    else if (p.roll <= 0) { if (head) endRoll(p); else p.roll = 0.05; } // stay curled under a low ceiling
+    else if (p.roll <= 0) { if (head) endRoll(p); else p.roll = 0.05; } // stay curled under a low ceiling or in an arc
   } else if (p.h !== T.HIT_H) {
     if (headroom(room, p)) p.h = T.HIT_H; else { p.roll = 0.05; p.rollDir = p.facing; }
   }
@@ -362,57 +366,69 @@ PALS[M.BRICK] = pal('#4a2016', '#6e3022', '#94442e', '#b8664a');
 PALS[M.EYE] = pal('#a8a4b0', '#c8c4d0', '#e8e4ee', '#ffffff');
 const NO_SHADE = new Set([M.STEEL, M.EDGE, M.COIN, M.EYE, M.METAL]);
 
-// local buffer: x forward, feet at y = 0 (the bottom pixel row is -1)
-const BW = 112, BH = 84, OX = 56, OY = 62;
+// local buffer in ART px (RS per world px, so Kit is rasterised at the full art resolution): x forward, feet at
+// y = 0. Rig coordinates stay in world px; every shape is filled per art px, so silhouettes, folds and highlights are
+// RS times finer than the world grid.
+const RS = ART;
+const BW = 112 * RS, BH = 84 * RS, OX = 56 * RS, OY = 62 * RS;
 const bM = new Uint8Array(BW * BH), bL = new Int8Array(BW * BH), bP = new Uint8Array(BW * BH), bE = new Uint8Array(BW * BH);
 let part = 0, x0b = BW, x1b = -1, y0b = BH, y1b = -1;
 function bclear() {
   if (x1b >= 0) for (let y = y0b; y <= y1b; y++) { const k = y * BW; bM.fill(0, k + x0b, k + x1b + 1); }
   part = 0; x0b = BW; x1b = -1; y0b = BH; y1b = -1;
 }
-function plot(i, j, m, l, e = 0) {
-  const x = Math.floor(i) + OX, y = Math.floor(j) + OY;
+// one art px (I, J are art px relative to the feet)
+function aplot(I, J, m, l, e = 0) {
+  const x = I + OX, y = J + OY;
   if (x < 1 || y < 1 || x >= BW - 1 || y >= BH - 1) return;
   const k = y * BW + x;
   bM[k] = m; bL[k] = l; bP[k] = part; bE[k] = e;
   if (x < x0b) x0b = x; if (x > x1b) x1b = x; if (y < y0b) y0b = y; if (y > y1b) y1b = y;
 }
+// a world-px-sized dot at a sub-px position (eyes, buckles, single marks keep their old weight)
+function plot(i, j, m, l, e = 0, size = RS) {
+  const I = Math.floor(i * RS), J = Math.floor(j * RS);
+  for (let b = 0; b < size; b++) for (let a = 0; a < size; a++) aplot(I + a, J + b, m, l, e);
+}
+// iterate the art px whose centres fall in a world-space box; cb gets the centre in world px
+function scan(xa, ya, xb, yb, cb) {
+  for (let J = Math.floor(ya * RS); J <= Math.ceil(yb * RS); J++) for (let I = Math.floor(xa * RS); I <= Math.ceil(xb * RS); I++) cb(I, J, (I + 0.5) / RS, (J + 0.5) / RS);
+}
 function capsule(a, b, r, m, l, e = 0) {
   part++;
   const [ax, ay] = a, [bx, by] = b, dx = bx - ax, dy = by - ay, dd = dx * dx + dy * dy || 1e-9;
-  for (let j = Math.floor(Math.min(ay, by) - r); j <= Math.ceil(Math.max(ay, by) + r); j++)
-    for (let i = Math.floor(Math.min(ax, bx) - r); i <= Math.ceil(Math.max(ax, bx) + r); i++) {
-      const cx = i + 0.5, cy = j + 0.5, t = clamp(((cx - ax) * dx + (cy - ay) * dy) / dd, 0, 1);
-      const ex = ax + dx * t - cx, ey = ay + dy * t - cy;
-      if (ex * ex + ey * ey <= r * r) plot(i, j, m, l, e);
-    }
+  scan(Math.min(ax, bx) - r, Math.min(ay, by) - r, Math.max(ax, bx) + r, Math.max(ay, by) + r, (I, J, cx, cy) => {
+    const t = clamp(((cx - ax) * dx + (cy - ay) * dy) / dd, 0, 1);
+    const ex = ax + dx * t - cx, ey = ay + dy * t - cy;
+    if (ex * ex + ey * ey <= r * r) aplot(I, J, m, l, e);
+  });
 }
 const disc = (c, r, m, l, e) => capsule(c, c, r, m, l, e);
 function ellipse(c, rx, ry, m, l) {
   part++;
-  for (let j = Math.floor(c[1] - ry); j <= Math.ceil(c[1] + ry); j++) for (let i = Math.floor(c[0] - rx); i <= Math.ceil(c[0] + rx); i++) {
-    const u = (i + 0.5 - c[0]) / rx, v = (j + 0.5 - c[1]) / ry;
-    if (u * u + v * v <= 1) plot(i, j, m, l);
-  }
+  scan(c[0] - rx, c[1] - ry, c[0] + rx, c[1] + ry, (I, J, cx, cy) => {
+    const u = (cx - c[0]) / rx, v = (cy - c[1]) / ry;
+    if (u * u + v * v <= 1) aplot(I, J, m, l);
+  });
 }
 function poly(pts, m, l) {
   part++;
   let xa = Infinity, xb = -Infinity, ya = Infinity, yb = -Infinity;
   for (const [x, y] of pts) { xa = Math.min(xa, x); xb = Math.max(xb, x); ya = Math.min(ya, y); yb = Math.max(yb, y); }
-  for (let j = Math.floor(ya); j <= Math.ceil(yb); j++) for (let i = Math.floor(xa); i <= Math.ceil(xb); i++) {
-    const cx = i + 0.5, cy = j + 0.5;
+  scan(xa, ya, xb, yb, (I, J, cx, cy) => {
     let inside = false;
     for (let a = 0, b = pts.length - 1; a < pts.length; b = a++) {
       const [xi, yi] = pts[a], [xj, yj] = pts[b];
       if ((yi > cy) !== (yj > cy) && cx < (xj - xi) * (cy - yi) / (yj - yi) + xi) inside = !inside;
     }
-    if (inside) plot(i, j, m, l);
-  }
+    if (inside) aplot(I, J, m, l);
+  });
 }
-function seg(a, b, m, l, e = 0) {
+// a stroke: w = its width in art px (default a world px wide, like the old 1 px lines; folds and seams pass 1)
+function seg(a, b, m, l, e = 0, w = RS) {
   part++;
-  const n = Math.max(1, Math.ceil(Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]))));
-  for (let k = 0; k <= n; k++) plot(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n, m, l, e);
+  const n = Math.max(1, Math.ceil(Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) * RS));
+  for (let k = 0; k <= n; k++) plot(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n, m, l, e, w);
 }
 
 const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
@@ -577,8 +593,11 @@ function buildKit(s, f, time, bladeGlow) {
   ];
   poly(coat, M.COAT, 2);
   seg(J.hemF, hemMid, M.LINING, 2); // the lining shows at the hem
-  seg(at(J.chest, [-0.9, 1.2]), add(lerpP(J.hemB, J.hemF, 0.35), R([0, -1.2])), M.COAT, 1); // fold
-  seg(at(J.hip, [-1.9, 0.4]), add(lerpP(J.hemB, J.hemF, 0.12), R([0.4, -1.0])), M.COAT, 1); // fold
+  seg(at(J.chest, [-0.9, 1.2]), add(lerpP(J.hemB, J.hemF, 0.35), R([0, -1.2])), M.COAT, 1, 0, 1); // folds: thin creases
+  seg(at(J.hip, [-1.9, 0.4]), add(lerpP(J.hemB, J.hemF, 0.12), R([0.4, -1.0])), M.COAT, 1, 0, 1);
+  seg(at(J.chest, [-1.6, 0.2]), add(lerpP(J.hemB, J.hemF, 0.62), R([0, -1.6])), M.COAT, 1, 0, 1);
+  seg(at(J.chest, [0.2, -0.9]), at(J.hip, [0.4, -0.6]), M.LINING, 2, 0, 1); // the coat's open front edge
+  for (const t of [0.25, 0.55, 0.85]) { part++; plot(...lerpP(at(J.chest, [0.0, -0.6]), at(J.hip, [0.2, -0.5]), t), M.METAL, 1, 0, 1); } // toggles
   // front leg: blue boot
   capsule(J.hip, J.kF, 1.2, M.PANTS, 2); capsule(J.kF, J.aF, 1.0, M.PANTS, 2); boot(J.aF, M.BOOTR, 2, rot);
   // belt, buckle, coin pouch on a string
@@ -624,11 +643,17 @@ function drawBlade(h, ang, side, glow) {
   part++; plot(h[0] + ux * 1.9, h[1] + uy * 1.9, M.METAL, 2);
   plot(h[0] + ux * 1.9 + nx, h[1] + uy * 1.9 + ny, M.METAL, 2); plot(h[0] + ux * 1.9 - nx, h[1] + uy * 1.9 - ny, M.METAL, 2);
   part++;
-  const n = Math.ceil(8.4 * Math.max(Math.abs(ux), Math.abs(uy)));
-  for (let k = 0; k <= n; k++) { // one pixel walk for steel and edge, so they stay parallel
-    const x = Math.floor(h[0] + ux * 2.6 + ux * 8.4 * k / n), y = Math.floor(h[1] + uy * 2.6 + uy * 8.4 * k / n);
-    plot(x, y, M.STEEL, glow ? 3 : 1);
-    if (k > 0 && k < n) plot(x + ex, y + ey, M.EDGE, glow ? 3 : 0, glow ? 170 : 35);
+  // the blade at art res: a spine of dark steel, a bright polished flat, a 1 px cutting edge on the leading side,
+  // narrowing to a point; walked per art px so the lines stay parallel at any angle
+  const L0 = 2.6, LEN = 9.0, n = Math.ceil(LEN * RS * 1.4);
+  for (let k = 0; k <= n; k++) {
+    const t = k / n, d = L0 + LEN * t, cx = h[0] + ux * d, cy = h[1] + uy * d;
+    const wid = t > 0.86 ? 1 : 2; // art px of steel across the blade; the tip thins to one
+    for (let q = -1; q < wid; q++) {
+      const px = cx - nx * (q + 0.5) / RS, py = cy - ny * (q + 0.5) / RS;
+      plot(px, py, M.STEEL, q < 0 ? (glow ? 2 : 0) : glow ? 3 : (q === 0 ? 2 : 1), 0, 1);
+    }
+    if (t > 0.04) plot(cx + nx * 0.5 / RS, cy + ny * 0.5 / RS, M.EDGE, glow ? 3 : 1, glow ? 170 : 35, 1);
   }
   part++; plot(h[0] + ux * 11.6, h[1] + uy * 11.6, M.STEEL, glow ? 3 : 2, glow ? 220 : 70);
 }
@@ -650,22 +675,32 @@ function drawHeld(kind, h) {
 
 // Blit the local buffer to the layer. Shaded normally, or a flat glowing silhouette for an afterimage.
 let KIT_GLOW = 0; // in time slow Kit glows a little so the green grade keeps his colours
+// Blit the art-px buffer. On an art-scale layer (D.hp) every art px goes down as it is; on a plain recorder (the
+// death pieces, masks) it falls back to world px.
 function blitKit(D, sx, sy, f, tint) {
+  const hi = !!D.hp && (D.s || 1) === RS;
+  const put = hi ? D.hp : (X, Y, c) => D.px(Math.floor(X / RS), Math.floor(Y / RS), c);
+  const aux = hi ? D.haux : (X, Y, ch, v) => D.aux(Math.floor(X / RS), Math.floor(Y / RS), ch, v);
+  const SX = sx * RS, SY = sy * RS;
   for (let y = y0b; y <= y1b; y++) for (let x = x0b; x <= x1b; x++) {
     const k = y * BW + x, m = bM[k];
     if (!m) continue;
-    const X = sx + (x - OX) * f, Y = sy + (y - OY);
-    if (tint) { if (tint.skip(X, Y)) continue; D.px(X, Y, tint.col); D.aux(X, Y, 0, tint.emit); continue; }
+    const X = SX + (x - OX) * f, Y = SY + (y - OY);
+    if (tint) { if (tint.skip(X, Y)) continue; put(X, Y, tint.col); aux(X, Y, 0, tint.emit); continue; }
     let l = bL[k];
     if (!NO_SHADE.has(m)) {
-      const up = bM[k - BW], back = bM[k - 1], down = bM[k + BW], P = bP[k];
+      // form light at art res: a bright 1 px rim on top edges, a softer second row, the back and bottom edges in
+      // shade, and a 1 px occlusion line wherever a nearer part overlaps (sleeve over coat, face in the hood)
+      const P = bP[k];
+      const up = bM[k - BW], up2 = bM[k - 2 * BW], back = bM[k - 1], back2 = bM[k - 2], down = bM[k + BW], down2 = bM[k + 2 * BW];
       if (!up) l++;
+      else if (!up2 && l < 2) l++;
       else if (!back || !down) l--;
-      // ambient occlusion where a nearer part overlaps (separates the sleeve from the coat, the face from the hood)
+      else if (!down2 && !back2) l--;
       if ((bM[k - BW] && bP[k - BW] > P) || (bM[k + 1] && bP[k + 1] > P) || (bM[k - 1] && bP[k - 1] > P) || (bM[k + BW] && bP[k + BW] > P)) l--;
       l = l < 0 ? 0 : l > 3 ? 3 : l;
     }
-    D.px(X, Y, PALS[m][l]); D.aux(X, Y, 0, Math.max(bE[k], KIT_GLOW)); D.aux(X, Y, 1, 230);
+    put(X, Y, PALS[m][l]); aux(X, Y, 0, Math.max(bE[k], KIT_GLOW)); aux(X, Y, 1, 230);
   }
 }
 
@@ -701,7 +736,8 @@ export function drawPlayer(D, p, sx, sy, time) {
     const g = p.ghosts[i], lifeAge = clamp(1 - g.life / g.max, 0, 1);
     const age = g.trail ? Math.max(lifeAge, 0.85 * (1 - (i + 1) / nG)) : lifeAge;
     const lvl = g.trail && p.slowmo ? (age < 0.6 ? 0 : 1) : age < 0.45 ? 0 : age < 0.75 ? 1 : 2;
-    const skip = (x, y) => (D.getA && D.getA(x, y) > 0)
+    const getA = D.hgetA && (D.s || 1) === RS ? D.hgetA : D.getA ? (x, y) => D.getA(Math.floor(x / RS), Math.floor(y / RS)) : null;
+    const skip = (x, y) => (getA && getA(x, y) > 0)
       || (lvl === 1 && ((x + y + i) & 1) === 1) || (lvl === 2 && (((x + i) & 1) === 1 || (y & 1) === 1));
     const tint = { col: ghostColor(age), emit: Math.round(120 * (1 - age) ** 1.3), skip };
     const gf = drawFacing(g);
