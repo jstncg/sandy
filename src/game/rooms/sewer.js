@@ -94,7 +94,30 @@ function paint(room) {
 
   // back wall: old brick in running bond, mortar lines, grime, a band of moss and slime near the water line,
   // darker toward the vault top
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+  if (play.s > 1) { // art res: 1 art px mortar, lit top arris, shaded underside, per-brick tone, spalls, moss clumps
+    const Q = 1 / play.s;
+    play.fill(0, 0, w, h, (u, v) => {
+      const x = Math.floor(u), y = Math.floor(v);
+      if (T(x >> 3, y >> 3) === 1 || (y < A.ceil * TILE && x >= HX0 && x < HX1)) return null;
+      const row = Math.floor(v / 5), bu = (u + (row % 2) * 6) % 12, bv = v - row * 5, bid = Math.floor((u + (row % 2) * 6) / 12);
+      const id = hash2(bid + 41, row);
+      let k = (0.7 + grime(u, v, 9) * 0.4) * (0.88 + id * 0.24) * (0.45 + 0.55 * Math.min(1, v / 170));
+      k *= 1 + (hash2(Math.floor(u * play.s / 2), Math.floor(v * play.s / 2) + 9) - 0.5) * 0.1; // 2 art px grain
+      let c;
+      const ex = Math.min(bu - 2 * Q, 12 - bu), ey = Math.min(bv - 2 * Q, 5 - bv); // distance inside the brick face
+      if (ex < 0 || ey < 0 || (ex < Q && ey < Q)) c = shade(P.mortar, 0.8 + hash2(Math.floor(u * 3), Math.floor(v * 3)) * 0.25); // 2 art px mortar, rounded corners
+      else {
+        const top = bv - 2 * Q, bot = 5 - bv, lft = bu - 2 * Q;
+        if (top < Q) k *= 1.38; else if (top < 2 * Q) k *= 1.14; else if (lft < Q) k *= 1.1;
+        if (bot < Q) k *= 0.68; else if (bot < 2 * Q) k *= 0.84; else if (12 - bu < Q) k *= 0.82;
+        if (id > 0.92 && hash2(Math.floor(u * 3), Math.floor(v * 3) + 5) > 0.7) k *= 0.8; // pitted face
+        c = shade(id < 0.5 ? P.brick : mix(P.brick, P.brickD, 0.35), k);
+      }
+      const moss = v > FL - 34 ? (v - (FL - 34)) / 34 : 0;
+      if (moss > 0 && grime(u, v, 3) + moss * 0.6 > 0.95) c = mix(c, hash2(Math.floor(u * 3), Math.floor(v * 3)) > 0.55 ? P.mossL : P.moss, 0.72);
+      return c;
+    });
+  } else for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     if (T(x >> 3, y >> 3) === 1) continue;
     if (y < A.ceil * TILE && x >= HX0 && x < HX1) continue; // the manhole shaft: open (alpha 0)
     const row = Math.floor(y / 5), bx = (x + (row % 2) * 6) % 12;
