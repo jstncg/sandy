@@ -29,6 +29,8 @@ uniform vec2 uCam, uRoom, uFarSize, uMidSize, uScreen;
 uniform float uFarP, uMidP, uTime, uIndoor, uRain, uSlow;
 uniform float uS, uPlayS, uFrontS, uFarS, uMidS; // art px per world px: the frame, then each layer's own scale
 uniform sampler2D uBgFar, uBgMid;
+uniform sampler2D uLHard, uLSoft, uLAir; // world-res light buffers (pass 0b), bilinear
+uniform float uLScale;
 uniform vec3 uAmbient, uSkyTint;
 uniform int uNumLights;
 uniform vec2 uLPos[${MAX_LIGHTS}];
@@ -96,17 +98,14 @@ void main(){
   vec2 s = sa / uS;                                                         // the same point in world px
   vec2 wp = uCam + s;
 
-  // Light reaching this point in open air (for haze and rain).
-  vec3 air = vec3(0.);
-  for (int i = 0; i < ${MAX_LIGHTS}; i++) {
-    if (i >= uNumLights) break;
-    air += uLCol[i] * hazeAtten(i, wp) * uLHaze[i];
-  }
+  // Light reaching this point in open air (for haze and rain), and on surfaces: computed per world px in pass 0b
+  // (lights are soft and low-frequency; per art px it was 9x the shadow marching) and filtered up.
+  vec2 suv = gl_FragCoord.xy / uScreen;
+  vec3 air = texture(uLAir, suv).rgb * uLScale;
 
-  // Background (far + mid parallax), lit and gaussian blurred in pass 0. Mid is premultiplied.
-  ivec2 fp = ivec2(gl_FragCoord.xy);
-  vec3 col = texelFetch(uBgFar, fp, 0).rgb;
-  vec4 mb = texelFetch(uBgMid, fp, 0);
+  // Background (far + mid parallax), lit and gaussian blurred in pass 0 at world res. Mid is premultiplied.
+  vec3 col = texture(uBgFar, suv).rgb;
+  vec4 mb = texture(uBgMid, suv);
   col = col * (1. - mb.a) + mb.rgb;
 
   // Near group: play layer, dynamic actors, front layer. Fully lit with shadows.
@@ -130,13 +129,12 @@ void main(){
     bool backWall = !isActor && playX.a < 0.5 && front.a < 0.5 && playX.g < 0.01;
     float soft = backWall ? 0.45 : 0.;
     float kWall = backWall ? 0.68 : 1.; // art scale: back walls a little brighter so their 1 art px detail reads
-    for (int i = 0; i < ${MAX_LIGHTS}; i++) {
+    L += (backWall ? texture(uLSoft, suv).rgb * kWall : texture(uLHard, suv).rgb) * uLScale;
+    if (isActor) for (int i = 0; i < ${MAX_LIGHTS}; i++) {
       if (i >= uNumLights) break;
-      float at = attenS(i, wp, soft) * kWall;
+      float at = attenS(i, wp, 0.);
       if (at <= 0.) continue;
-      float sh = shadow(i, wp);
-      L += uLCol[i] * at * sh;
-      if (isActor) {
+      {
         // Rim: actor edge facing the light catches it.
         vec2 dir = normalize(uLPos[i] - wp);
         vec2 q = sa + dir * 1.5 * uS;
@@ -233,6 +231,24 @@ void main(){
   col += uRain * (splash + ripple) * (vec3(0.05, 0.055, 0.07) + air * 0.7 + vec3(lum) * 0.4);
 
   o = vec4(col, clamp(keepHue, 0., 1.));
+}`;
+
+// Pass 0b: light per world px into three targets: surface light with hard cones and shadows, the same with the
+// back-wall soft cones, and haze in open air. The scene filters them up to art res.
+const LIGHT_FS = SCENE_FS.split('void main(){')[0].replace('out vec4 o;', 'layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1; layout(location = 2) out vec4 o2;') + `
+void main(){
+  vec2 s = floor(vec2(gl_FragCoord.x, uScreen.y - gl_FragCoord.y)) + 0.5;
+  vec2 wp = uCam + s;
+  vec3 Lh = vec3(0.), Ls = vec3(0.), air = vec3(0.);
+  for (int i = 0; i < ${MAX_LIGHTS}; i++) {
+    if (i >= uNumLights) break;
+    air += uLCol[i] * hazeAtten(i, wp) * uLHaze[i];
+    float ah = attenS(i, wp, 0.), as2 = attenS(i, wp, 0.45);
+    if (ah <= 0. && as2 <= 0.) continue;
+    float sh = shadow(i, wp);
+    Lh += uLCol[i] * ah * sh; Ls += uLCol[i] * as2 * sh;
+  }
+  o0 = vec4(Lh / uLScale, 1.); o1 = vec4(Ls / uLScale, 1.); o2 = vec4(air / uLScale, 1.);
 }`;
 
 // Pass 0: one background layer per draw (uWhich 0 = far, 1 = mid premultiplied), same uniforms as the scene.
@@ -599,7 +615,7 @@ export function createRenderer(canvas) {
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
   const P = {
-    scene: program(gl, SCENE_FS), bg: program(gl, BG_FS), gauss: program(gl, GAUSS_FS), ghost: program(gl, GHOST_FS),
+    scene: program(gl, SCENE_FS), bg: program(gl, BG_FS), light: program(gl, LIGHT_FS), gauss: program(gl, GAUSS_FS), ghost: program(gl, GHOST_FS),
     reflect: program(gl, REFLECT_FS), down: program(gl, DOWN_FS), blur: program(gl, BLUR_FS), final: program(gl, FINAL_FS),
     present: program(gl, PRESENT_FS), resolve: program(gl, RESOLVE_FS),
   };
@@ -632,7 +648,15 @@ export function createRenderer(canvas) {
   }
 
   const sceneT = target(RW, RH), reflT = target(RW, RH, true);
-  const farA = target(RW, RH), farB = target(RW, RH), midA = target(RW, RH), midB = target(RW, RH);
+  // background depth of field at world res (it is blurred anyway; per art px it cost 27x: 9x the px, 3x the kernel)
+  const farA = target(W, H, true), farB = target(W, H, true), midA = target(W, H, true), midB = target(W, H, true);
+  // light buffers at world res, one framebuffer with three attachments
+  const LSCALE = floatOK ? 1 : 4;
+  const lightT = [target(W, H, true), target(W, H, true), target(W, H, true)];
+  const lightFb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, lightFb);
+  lightT.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t.t, 0));
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
   const ghostT = [target(RW, RH, true), target(RW, RH, true)];
   const resT = target(W, H, true), finalT = target(RW, RH, true);
   let ghostI = 0, prevCam = null, slowPrev = 0, pulseStart = -10;
@@ -708,13 +732,13 @@ export function createRenderer(canvas) {
 
     const camX = Math.round(cam.x), camY = Math.round(cam.y);
     const amb = room.ambient.map((v) => v * LOOK.ambient * (room.ambK || 1));
-    const setLit = (pr) => {
+    const setLit = (pr, worldRes = false) => {
       gl.uniform2f(pr.loc.uCam, camX, camY);
       gl.uniform2f(pr.loc.uRoom, room.play.w, room.play.h);
       gl.uniform2f(pr.loc.uFarSize, room.far.w, room.far.h);
       gl.uniform2f(pr.loc.uMidSize, room.mid.w, room.mid.h);
-      gl.uniform2f(pr.loc.uScreen, RW, RH);
-      gl.uniform1f(pr.loc.uS, ART);
+      gl.uniform2f(pr.loc.uScreen, worldRes ? W : RW, worldRes ? H : RH);
+      gl.uniform1f(pr.loc.uS, worldRes ? 1 : ART);
       gl.uniform1f(pr.loc.uPlayS, ls(room.play)); gl.uniform1f(pr.loc.uFrontS, ls(room.front));
       gl.uniform1f(pr.loc.uFarS, ls(room.far)); gl.uniform1f(pr.loc.uMidS, ls(room.mid));
       gl.uniform1f(pr.loc.uFarP, room.farP); gl.uniform1f(pr.loc.uMidP, room.midP);
@@ -725,30 +749,40 @@ export function createRenderer(canvas) {
       gl.uniform2fv(pr.loc.uLDir, LD); gl.uniform1fv(pr.loc.uLCone, LK); gl.uniform1fv(pr.loc.uLHaze, LH);
       gl.uniform1fv(pr.loc.uLShadow, LS);
     };
-    gl.viewport(0, 0, RW, RH);
-
-    // 0. background layers, lit, then gaussian blurred (depth of field)
+    // 0. background layers, lit, then gaussian blurred (depth of field), at world res
+    gl.viewport(0, 0, W, H);
     let pr = P.bg;
     gl.useProgram(pr.p);
     bindTex(pr, 'uFar', 0, room.farT); bindTex(pr, 'uMid', 1, room.midT);
-    setLit(pr);
+    setLit(pr, true);
     gl.uniform1f(pr.loc.uTime, worldTime);
     gl.uniform1f(pr.loc.uWhich, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, farA.fb); draw();
     gl.uniform1f(pr.loc.uWhich, 1); gl.bindFramebuffer(gl.FRAMEBUFFER, midA.fb); draw();
     pr = P.gauss; gl.useProgram(pr.p);
     for (const [a, b, sg] of [[farA, farB, room.farBlur ?? LOOK.farBlur], [midA, midB, room.midBlur ?? LOOK.midBlur]]) {
-      gl.uniform1f(pr.loc.uSigma, sg * ART);
+      gl.uniform1f(pr.loc.uSigma, sg);
       gl.bindFramebuffer(gl.FRAMEBUFFER, b.fb); bindTex(pr, 'uSrc', 0, a.t); gl.uniform2f(pr.loc.uDir, 1, 0); draw();
       gl.bindFramebuffer(gl.FRAMEBUFFER, a.fb); bindTex(pr, 'uSrc', 0, b.t); gl.uniform2f(pr.loc.uDir, 0, 1); draw();
     }
 
+    // 0b. light per world px
+    pr = P.light; gl.useProgram(pr.p);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, lightFb);
+    bindTex(pr, 'uPlayX', 3, room.playXT);
+    setLit(pr, true);
+    gl.uniform1f(pr.loc.uLScale, LSCALE);
+    draw();
+
     // 1. scene
+    gl.viewport(0, 0, RW, RH);
     pr = P.scene;
     gl.useProgram(pr.p);
     gl.bindFramebuffer(gl.FRAMEBUFFER, sceneT.fb);
     bindTex(pr, 'uBgFar', 0, farA.t); bindTex(pr, 'uBgMid', 1, midA.t); bindTex(pr, 'uPlay', 2, room.playT);
     bindTex(pr, 'uPlayX', 3, room.playXT); bindTex(pr, 'uFront', 4, room.frontT); bindTex(pr, 'uFrontX', 5, room.frontXT);
     bindTex(pr, 'uDyn', 6, dynT); bindTex(pr, 'uDynX', 7, dynXT);
+    bindTex(pr, 'uLHard', 8, lightT[0].t); bindTex(pr, 'uLSoft', 9, lightT[1].t); bindTex(pr, 'uLAir', 10, lightT[2].t);
+    gl.uniform1f(pr.loc.uLScale, LSCALE);
     setLit(pr);
     gl.uniform1f(pr.loc.uTime, worldTime);
     gl.uniform1f(pr.loc.uSlow, slow);

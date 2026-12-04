@@ -6,7 +6,7 @@
 // is 20% shorter: thug wind-up 0.16 s (was 0.2), parry 0.24 (0.3), brute 0.48 (0.6), gunman aim 0.18 (0.22), shotgunner
 // pump 0.24 (0.3), turret laser 0.32 (0.4). A slash kill cuts the body in two (upper half flies, both bleed); other kills knock out whole.
 // All updates take WORLD dt, so time slow slows them down. Deterministic: nothing here uses Math.random.
-import { approach, clamp, sign, rng, hash2, TILE, ART } from '../engine/core.js';
+import { approach, clamp, sign, rng, hash2, TILE, ART, W, H } from '../engine/core.js';
 import { moveX, moveY, onGround, lineOfSight, overlapsSolid, solidAtPx, tileAt, SOLID, ONEWAY, EMPTY } from './world.js';
 import { scale3x, hex, mix, shade } from '../engine/painter.js';
 import { NAV, plan, runAt, runBelow } from './nav.js';
@@ -1039,6 +1039,7 @@ const PAL = {
   tur: hex('#50545e'), turS: hex('#2c2f36'), turL: hex('#9097a6'), turEye: [255, 40, 50], turOff: hex('#3a1a1e'),
 };
 
+const RIM_0 = shade(PAL.rim, 1.15), RIM_1 = shade(PAL.rim, 0.7), RIM_T0 = shade(PAL.rimTop, 1.15), RIM_T1 = shade(PAL.rimTop, 0.7);
 // Stamp an ASCII sprite. ox, oy: local position of the stamp's top-left.
 function stamp(rows, ox, oy, map) {
   for (let j = 0; j < rows.length; j++) for (let i = 0; i < rows[j].length; i++) {
@@ -1616,26 +1617,32 @@ function composeArt() {
 }
 // Art res outline, 3 art px (one world px): a 2 px neon rim on the back and top edges over a 1 px ink line, ink
 // elsewhere; red while winding up.
+const aV = AS > 1 ? new Uint32Array(ABW * ABH) : null; let aGen = 0; // dedupe stamps for the outline rings
+const solidA = (i) => !!aC[i] && aA[i] > 200;
 function outlineArt(pose, tele) {
+  // ring by ring: ring 0 grows from every figure px, later rings only from the px the last ring added
+  let src = aTouched.filter(solidA);
+  const N4 = [1, -1, ABW, -ABW];
   for (let ring = 0; ring < 3; ring++) {
-    const cand = new Map();
-    for (const i of aTouched) {
-      if (!aC[i] || aA[i] <= 200) continue;
-      const I = (i % ABW) - AOX, J = ((i / ABW) | 0) - AOY;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!aHas(I + dx, J + dy)) cand.set((J + dy) * 4096 + I + dx, [I + dx, J + dy]);
+    aGen++;
+    const cand = [];
+    for (const i of src) {
+      const X = i % ABW; if (X < 2 || X >= ABW - 2 || i < 2 * ABW || i >= (ABH - 2) * ABW) continue;
+      for (const d of N4) { const n = i + d; if (!aC[n] && aV[n] !== aGen) { aV[n] = aGen; cand.push(n); } }
     }
-    const add = [];
-    for (const [I, J] of cand.values()) {
+    const fill = [];
+    for (const n of cand) {
       let c = PAL.ink, em = 0;
       if (tele) { c = pose.glow >= 1 ? PAL.teleHot : PAL.tele; em = Math.round(150 + 105 * Math.min(1, pose.glow)); if (ring === 2) c = shade(c, 0.6); }
-      else if (ring < 2) { // which side of the figure is this? the figure lies toward +x / +y of a back or top edge
+      else if (ring < 2) { // which side of the figure is this? a back or top edge has the figure toward +x / +y
         let vx = 0, vy = 0;
-        for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) if (aHas(I + a, J + b)) { vx += a; vy += b; }
-        if (vx * 0.8 + vy > 0.5) { c = shade(vy > vx * 1.5 ? PAL.rimTop : PAL.rim, ring ? 0.7 : 1.15); em = ring ? 20 : 50; }
+        for (let bb = -2; bb <= 2; bb++) for (let a2 = -2; a2 <= 2; a2++) if (solidA(n + bb * ABW + a2)) { vx += a2; vy += bb; }
+        if (vx * 0.8 + vy > 0.5) { c = vy > vx * 1.5 ? (ring ? RIM_T1 : RIM_T0) : (ring ? RIM_1 : RIM_0); em = ring ? 20 : 50; }
       }
-      add.push([I, J, c, em]);
+      fill.push(n, c, em);
     }
-    for (const [I, J, c, em] of add) aput(I, J, c, em);
+    for (let k = 0; k < fill.length; k += 3) { const n = fill[k]; aTouched.push(n); aC[n] = fill[k + 1]; aE[n] = fill[k + 2]; aA[n] = 255; aT[n] = -1; }
+    src = cand;
   }
 }
 
@@ -1825,6 +1832,7 @@ function paintStump(cutY) {
 export function drawEnemy(D, e, sx, sy, time) {
   sx = Math.round(sx); sy = Math.round(sy);
   if (e.kind === 'turret') { drawTurret(D, e, sx, sy, time); drawLaser(D, e, sx, sy); return; }
+  if ((sx < -90 || sx > (D.w || W) + 90 || sy < -60 || sy > (D.h || H) + 140) && !e.drop) { drawLaser(D, e, sx, sy); return; } // off screen: no figure to paint
   const pose = computePose(e);
   const R = RIG[e.kind], K = ENEMY_KINDS[e.kind];
   const info = paintBody(e, pose);
