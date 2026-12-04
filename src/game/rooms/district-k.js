@@ -899,63 +899,71 @@ function laundry(L, x0, y0, x1, y1, sag, seed) {
 // in tiles (x1 and bot exclusive), used twice: tools/blockouts-k.mjs writes docs/blockouts/k4-k6.txt from it, and
 // the dressers below paint each piece, so the art and the collision never drift apart.
 //   bldg: solid from `top` to the room bottom   box: solid rows top..bot-1   walk: a one-way row (grating)
-//   pit: an electric pit cut into a roof (depth rows, the last one live)
+//   arc: live arcs (z, only a roll gets through)   pit: an electric pit cut into a roof (depth rows, the last one live)
 // ======================================================================================================
 export const K_PLANS = {
   k4: {
-    name: 'Skyline: Out of the Block', w: 150, h: 46,
+    name: 'Skyline: Out of the Block', w: 164, h: 46,
     pieces: [
       { id: 'A', k: 'bldg', x0: 0, x1: 14, top: 18 }, // the block Kit comes out of (stair-head door)
-      { id: 'B', k: 'bldg', x0: 21, x1: 62, top: 24 }, // roof 1, over a deadly gap
-      { id: 'TK', k: 'box', x0: 33, x1: 40, top: 20, bot: 22 }, // a squat water tank on stilts (Kit ducks under it)
-      { id: 'C', k: 'bldg', x0: 62, x1: 104, top: 27 }, // roof 2, a step down
-      { id: 'BB', k: 'box', x0: 66, x1: 92, top: 20, bot: 22 }, // the billboard over roof 2 (his floating box)
-      { id: 'FE1', k: 'walk', x0: 99, x1: 104, row: 23 }, { id: 'FE2', k: 'walk', x0: 99, x1: 104, row: 19 }, // fire escape
-      { id: 'T', k: 'bldg', x0: 104, x1: 114, top: 15 }, // the tower
-      { id: 'S', k: 'bldg', x0: 114, x1: 150, top: 40 }, // the street
-      { id: 'O', k: 'box', x0: 128, x1: 150, top: 0, bot: 34 }, // the overhang; out under it
+      { id: 'B', k: 'bldg', x0: 21, x1: 66, top: 24 }, // roof 1, over a deadly gap
+      { id: 'TK', k: 'box', x0: 35, x1: 42, top: 20, bot: 22 }, // a squat water tank on stilts (Kit rolls under it)
+      { id: 'ARC1', k: 'arc', x0: 38, x1: 39, top: 22, bot: 24 }, // a live arc under the tank (roll through, or go over)
+      { id: 'C', k: 'bldg', x0: 66, x1: 110, top: 27 }, // roof 2, a step down
+      { id: 'BB', k: 'box', x0: 71, x1: 97, top: 20, bot: 22 }, // the billboard deck over roof 2 (his floating box)
+      { id: 'ARC2', k: 'arc', x0: 84, x1: 85, top: 23, bot: 27 }, // live arcs under the billboard: roll, or go over the top
+      { id: 'FE1', k: 'walk', x0: 104, x1: 110, row: 23 }, { id: 'FE2', k: 'walk', x0: 104, x1: 110, row: 19 }, // fire escape
+      { id: 'T', k: 'bldg', x0: 110, x1: 120, top: 15 }, // the tower
+      { id: 'S', k: 'bldg', x0: 120, x1: 164, top: 40 }, // the street
+      { id: 'O', k: 'box', x0: 138, x1: 164, top: 0, bot: 34 }, // the overhang; out under it
     ],
-    notes: `Justin's stage 3 drawing 1, rebuilt Dec 4 at 2.5 screens: out of the block onto its roof (row 18), over the
-gap (a fall is death) to roof 1 (row 24, a gunman on the water tank), down a step to roof 2 (row 27) under the
-billboard (row 20, two men on it), up the tower's fire escape (rows 23, 19) to its top (row 15), drop to the street
-(row 40, a brute with his back turned) and out under the overhang on the right. Plain jumps, 4 tiles up at most.`,
+    notes: `Justin's stage 3 drawing 1, rebuilt Dec 4 at 2.7 screens: out of the block onto its roof (row 18), over the
+gap (a fall is death) to roof 1 (row 24, a gunman on the water tank, live arcs under it), down a step to roof 2
+(row 27); under the billboard deck (row 20, two men on it) live arcs to roll through. Up the tower's fire escape
+(rows 23, 19) to its top (row 15), drop to the street (row 40, a brute with his back turned), out under the overhang.
+Plain jumps, 4 tiles up at most, gaps 5 to 7.`,
   },
   k5: {
-    name: 'Skyline: Electric Pits', w: 160, h: 48,
+    name: 'Skyline: Electric Pits', w: 172, h: 48,
     pieces: [
       { id: 'S0', k: 'bldg', x0: 0, x1: 10, top: 44 }, // the low step Kit starts on
-      { id: 'G', k: 'bldg', x0: 14, x1: 160, top: 40 }, // the substation roof
-      { id: 'PIT1', k: 'pit', x0: 44, x1: 52, top: 40, depth: 3 }, { id: 'PIT2', k: 'pit', x0: 98, x1: 106, top: 40, depth: 3 },
-      { id: 'B1', k: 'box', x0: 62, x1: 72, top: 36, bot: 40 }, { id: 'B2', k: 'box', x0: 116, x1: 126, top: 36, bot: 40 }, // machine rooms
-      { id: 'P1', k: 'box', x0: 46, x1: 58, top: 32, bot: 34 }, { id: 'P2', k: 'box', x0: 100, x1: 112, top: 32, bot: 34 }, // gantries over the pits
-      { id: 'HL', k: 'box', x0: 26, x1: 42, top: 28, bot: 30 }, // the high left platform (an old billboard deck)
-      { id: 'ST', k: 'box', x0: 44, x1: 50, top: 24, bot: 26 }, // a sign bracket: the step up to the line
-      { id: 'TL', k: 'box', x0: 54, x1: 160, top: 20, bot: 24 }, // the elevated line (his long top platform)
-      { id: 'R', k: 'box', x0: 152, x1: 160, top: 0, bot: 14 }, { id: 'R2', k: 'box', x0: 152, x1: 160, top: 24, bot: 40 }, // the station block; out through its portal
+      { id: 'G', k: 'bldg', x0: 14, x1: 172, top: 40 }, // the substation roof
+      { id: 'PIT1', k: 'pit', x0: 46, x1: 54, top: 40, depth: 3 }, { id: 'PIT2', k: 'pit', x0: 104, x1: 112, top: 40, depth: 3 },
+      { id: 'B1', k: 'box', x0: 66, x1: 76, top: 36, bot: 40 }, { id: 'B2', k: 'box', x0: 124, x1: 134, top: 36, bot: 40 }, // machine rooms
+      { id: 'P1', k: 'box', x0: 49, x1: 61, top: 32, bot: 34 }, { id: 'P2', k: 'box', x0: 107, x1: 119, top: 32, bot: 34 }, // gantries over the pits
+      { id: 'HL', k: 'box', x0: 28, x1: 44, top: 28, bot: 30 }, // the high left platform (an old billboard deck)
+      { id: 'ST', k: 'box', x0: 47, x1: 53, top: 24, bot: 26 }, // a bracket deck: the step up to the line
+      { id: 'TL', k: 'box', x0: 58, x1: 172, top: 20, bot: 24 }, // the elevated line (his long top platform)
+      { id: 'ARC1', k: 'arc', x0: 88, x1: 89, top: 33, bot: 40 }, { id: 'ARC2', k: 'arc', x0: 148, x1: 149, top: 33, bot: 40 }, // arcs off the line's feeders, under it: roll
+      { id: 'R', k: 'box', x0: 164, x1: 172, top: 0, bot: 14 }, { id: 'R2', k: 'box', x0: 164, x1: 172, top: 24, bot: 40 }, // the station block; out through its portal
     ],
-    notes: `Justin's stage 3 drawing 2, rebuilt Dec 4 at 2.7 screens: from the low step up onto the substation roof
-(row 40). Two electric pits (cols 44-51 and 98-105): a touch is death, jump them. Machine rooms (row 36) and gantries
-over the pits (row 32) hold men. Up: machine room 1 -> gantry 1 -> the high left deck (row 28) -> the sign bracket
+    notes: `Justin's stage 3 drawing 2, rebuilt Dec 4 at 2.9 screens: from the low step up onto the substation roof
+(row 40). Two electric pits (cols 46-53 and 104-111): a touch is death, jump them. Under the elevated line two
+electric walls (live arcs, cols 88 and 148) from the line's feeders: roll through. Machine rooms (row 36) and gantries
+over the pits (row 32) hold men. Up: machine room 1 -> gantry 1 -> the high left deck (row 28) -> the bracket deck
 (row 24) -> the elevated line (row 20), then run it right and out through the station portal.`,
   },
   k6: {
-    name: 'Skyline: The Long Way Up', w: 130, h: 60,
+    name: 'Skyline: The Long Way Up', w: 144, h: 60,
     pieces: [
       { id: 'LB', k: 'box', x0: 0, x1: 6, top: 0, bot: 20 }, { id: 'LB2', k: 'box', x0: 0, x1: 6, top: 29, bot: 60 }, // the left building, its door at rows 20-25
-      { id: 'S', k: 'bldg', x0: 6, x1: 22, top: 52 }, // the low step
-      { id: 'P1', k: 'bldg', x0: 28, x1: 38, top: 48 }, { id: 'M1', k: 'box', x0: 44, x1: 56, top: 44, bot: 46 },
-      { id: 'P2', k: 'bldg', x0: 63, x1: 73, top: 46 }, { id: 'M2', k: 'box', x0: 79, x1: 91, top: 42, bot: 44 },
-      { id: 'RL', k: 'box', x0: 97, x1: 108, top: 38, bot: 40 }, // the right ledge (a scaffold deck)
-      { id: 'FE1', k: 'walk', x0: 111, x1: 116, row: 34 }, { id: 'FE2', k: 'walk', x0: 111, x1: 116, row: 30 },
-      { id: 'RB', k: 'bldg', x0: 116, x1: 130, top: 26 }, // the right building
-      { id: 'BX', k: 'box', x0: 72, x1: 104, top: 30, bot: 34 }, // the big sign box (a laser on its left end)
-      { id: 'FP', k: 'box', x0: 54, x1: 66, top: 30, bot: 32 }, // the floating platform
-      { id: 'TLP', k: 'box', x0: 0, x1: 48, top: 26, bot: 29 }, // the skybridge to the exit (a laser on its right end)
+      { id: 'S', k: 'bldg', x0: 6, x1: 23, top: 52 }, // the low step
+      { id: 'P1', k: 'bldg', x0: 29, x1: 39, top: 48 }, { id: 'M1', k: 'box', x0: 45, x1: 57, top: 44, bot: 46 },
+      { id: 'P2', k: 'bldg', x0: 64, x1: 74, top: 46 }, { id: 'M2', k: 'box', x0: 80, x1: 92, top: 42, bot: 44 },
+      { id: 'RL', k: 'box', x0: 98, x1: 110, top: 38, bot: 40 }, // the right ledge (a scaffold deck)
+      { id: 'FE1', k: 'walk', x0: 114, x1: 119, row: 34 }, { id: 'FE2', k: 'walk', x0: 114, x1: 119, row: 30 },
+      { id: 'RB', k: 'bldg', x0: 119, x1: 144, top: 26 }, // the right building
+      { id: 'BX', k: 'box', x0: 77, x1: 107, top: 30, bot: 33 }, // the sign deck: a steel deck, the big sign stands behind it
+      { id: 'ARC1', k: 'arc', x0: 86, x1: 87, top: 35, bot: 42 }, // live arcs under the sign deck, on the gantry: roll
+      { id: 'ARC2', k: 'arc', x0: 101, x1: 102, top: 33, bot: 38 }, // and on the right ledge: roll
+      { id: 'FP', k: 'box', x0: 58, x1: 70, top: 30, bot: 32 }, // the floating platform
+      { id: 'TLP', k: 'box', x0: 0, x1: 52, top: 26, bot: 29 }, // the skybridge to the exit (a laser on its right end)
     ],
-    notes: `Justin's stage 3 drawing 3 (the finale), rebuilt Dec 4 at 2.2 screens and 60 rows: from the low step (row
-52) over the chimney stacks and the hanging gantries (every gap is a fall to death) to the right ledge (row 38), up
-the right building's fire escape (rows 34, 30), then back left over the big sign box (row 30, a laser on its left
-end), the floating platform (row 30) and onto the skybridge (row 26, a laser on its right end), out the door top left.`,
+    notes: `Justin's stage 3 drawing 3 (the finale), rebuilt Dec 4 at 2.4 screens and 60 rows: from the low step (row
+52) over the chimney stacks and the hanging gantries (every gap is a fall to death; live arcs on the gantry and the
+right ledge under the sign deck: roll) to the right ledge (row 38), up the right building's fire escape (rows 34,
+30), then back left over the sign deck (row 30, a laser on its left end), the floating platform (row 30) and onto
+the skybridge (row 26, a laser on its right end), out the door top left.`,
   },
 };
 
@@ -982,9 +990,10 @@ function occludeTops(room, play) {
 }
 // Group hazard tiles into runs (horizontal or vertical) for drawing.
 function hazardRuns(room) {
-  const set = new Set(room.hazards.map((z) => (z.x >> 3) + ',' + ((z.y - 3) >> 3)));
+  const wires = room.hazards.filter((z) => !z.arc); // live arcs draw on their own (arcColumns)
+  const set = new Set(wires.map((z) => (z.x >> 3) + ',' + ((z.y - 3) >> 3)));
   const runs = [], seen = new Set();
-  for (const z of room.hazards) {
+  for (const z of wires) {
     const tx = z.x >> 3, ty = (z.y - 3) >> 3, k = tx + ',' + ty;
     if (seen.has(k)) continue;
     const horiz = set.has((tx + 1) + ',' + ty) || !set.has(tx + ',' + (ty + 1));
@@ -993,6 +1002,42 @@ function hazardRuns(room) {
     runs.push(horiz ? { horiz, x: px(tx), y: px(ty), len: px(n) } : { horiz, x: px(tx), y: px(ty), len: px(n) });
   }
   return runs;
+}
+// Group live-arc tiles into vertical columns: { x, y0, y1 } in px, one per tile column of a run.
+function arcColumns(room) {
+  const by = new Map();
+  for (const z of room.hazards) if (z.arc && !z.fence) { const k = z.x; if (!by.has(k)) by.set(k, []); by.get(k).push(z.y); }
+  const cols = [];
+  for (const [x, ys] of by) {
+    ys.sort((p, q) => p - q);
+    let y0 = ys[0], prev = ys[0];
+    for (const y of ys.slice(1).concat([Infinity])) { if (y !== prev + TILE) { cols.push({ x, y0, y1: prev + TILE }); y0 = y; } prev = y; }
+  }
+  return cols;
+}
+// Paint the emitters of a live-arc wall: a steel plate with a hot blue coil at the top and the bottom of each column.
+function arcEmitters(L, cols, room) {
+  const solid = (tx, ty) => tx >= 0 && ty >= 0 && tx < room.tw && ty < room.th && room.tiles[ty * room.tw + tx] === 1;
+  const groups = new Map();
+  for (const c of cols) { const k = c.y0 + ',' + c.y1; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(c.x); }
+  for (const [k, xs] of groups) {
+    const [y0, y1] = k.split(',').map(Number), x0 = Math.min(...xs) - 2, x1 = Math.max(...xs) + TILE + 2;
+    // the feeder: an armoured conduit from the top plate up to whatever holds it (a deck, the line, a tank)
+    let ty = (y0 >> 3) - 1; while (ty >= 0 && !solid(Math.min(...xs) >> 3, ty)) ty--;
+    if (ty >= 0 && ty < (y0 >> 3) - 0) {
+      const cy0 = (ty + 1) * TILE, cxm = Math.round((x0 + x1) / 2) - 2;
+      for (let y = cy0; y < y0; y++) { L.rect(cxm, y, 4, 1, shade(hex('#30323c'), 0.9)); L.px(cxm, y, hex('#6a6e80')); if (y % 6 === 0) L.rect(cxm - 1, y, 6, 1, hex('#4a4c58')); }
+      if (y0 - cy0 > 10) { L.rect(cxm - 4, cy0 + 4, 12, 7, hex('#2a2c34')); L.rect(cxm - 4, cy0 + 4, 12, 1, hex('#5a5e6e')); L.px(cxm + 4, cy0 + 7, hex('#ff4a4a')); L.emit(cxm + 4, cy0 + 7, 1, 1, 255); }
+    }
+    for (const [y, dir] of [[y0, 1], [y1, -1]]) {
+      const py = dir > 0 ? y : y - 3;
+      L.rect(x0, py, x1 - x0, 3, hex('#3a3c48')); L.rect(x0, dir > 0 ? py + 2 : py, x1 - x0, 1, hex('#1a1b22'));
+      L.rect(x0, dir > 0 ? py : py + 2, x1 - x0, 1, hex('#7a7e92'));
+      for (let x = x0 + 2; x < x1 - 2; x += 3) { L.px(x, dir > 0 ? py + 3 : py - 1, hex('#9fd8ff')); L.emit(x, dir > 0 ? py + 3 : py - 1, 1, 1, 200); }
+      // yellow-black danger ticks on the plate ends
+      for (let i = 0; i < 2; i++) { L.px(x0 + i, py + 1, (i % 2) ? hex('#151515') : hex('#e8c030')); L.px(x1 - 1 - i, py + 1, (i % 2) ? hex('#151515') : hex('#e8c030')); }
+    }
+  }
 }
 // The static lights a frame uses: the ones near the camera, nearest first, so no room ever runs out of the 24 slots.
 function cullLights(all, cam, t, max = 18) {
@@ -1598,7 +1643,8 @@ const l3 = (n, k = 1) => ({ r: n.light[0] * k, g: n.light[1] * k, b: n.light[2] 
 // Shared hooks: light culling, live-wire sparks, neon letter drop-outs, blinking red lights, condenser fans, steam,
 // TV flicker, a chaser of bulbs on the tower sign.
 function finish(room, ly, lights, life) {
-  const runs = hazardRuns(room);
+  const runs = hazardRuns(room), arcs = arcColumns(room);
+  arcEmitters(ly.play || room.play, arcs, room);
   const flick = life.signs.filter((s) => s.cells && s.cells.length > 1);
   Object.assign(room, {
     ...ly, ambient: [0.14, 0.125, 0.19], sky: [0.016, 0.014, 0.028], indoor: false, lights: [],
@@ -1614,11 +1660,33 @@ function finish(room, ly, lights, life) {
           const k = n > 0.6 ? 1 : 0.05;
           out.push({ x: p.x, y: p.y, radius: 48, r: 0.5 * k, g: 0.7 * k, b: 1.4 * k, haze: 0.4, shadow: false });
         }
+        // live arcs: a flickering cold blue wash on each wall (only a roll gets through)
+        for (const c of arcs) {
+          const mx = c.x + TILE / 2, my = (c.y0 + c.y1) / 2;
+          if (Math.abs(mx - (cam.x + W / 2)) > W || Math.abs(my - (cam.y + H / 2)) > H) continue;
+          const k = 0.65 + 0.35 * Math.abs(Math.sin(t * 31 + c.x)) * (hash2(Math.floor(t * 18), c.x) > 0.3 ? 1 : 0.3);
+          out.push({ x: mx, y: my, radius: 56, r: 0.35 * k, g: 0.6 * k, b: 1.35 * k, haze: 0.5, shadow: false });
+        }
         return out;
       },
       drawDyn(api, dyn, cam) {
         const t = api.game.time, cx = Math.round(cam.x), cy = Math.round(cam.y);
         const on = (x, y, m = 30) => x - cx > -m && x - cx < W + m && y - cy > -m && y - cy < H + m;
+        // live arcs: jagged blue-white bolts flickering from emitter to emitter
+        for (const c of arcs) {
+          if (!on(c.x, c.y0, c.y1 - c.y0 + 30)) continue;
+          const fr0 = Math.floor(t * 24);
+          for (let k = 0; k < 3; k++) {
+            const fr = fr0 + k * 7; let ax = c.x + 1 + Math.floor(hash2(c.x + k, fr) * (TILE - 2));
+            for (let y = c.y0; y < c.y1; y++) {
+              const hh = hash2(c.x + y, fr + y);
+              ax += hh < 0.33 ? -1 : hh > 0.66 ? 1 : 0; ax = Math.max(c.x, Math.min(c.x + TILE - 1, ax));
+              const col = hash2(ax, fr + y * 3) > 0.7 ? [255, 255, 255] : [120, 200, 255];
+              dyn.px(ax - cx, y - cy, col); dyn.aux(ax - cx, y - cy, 0, 255);
+              if (k === 0) { dyn.px(ax - 1 - cx, y - cy, [80, 140, 255], 90); dyn.px(ax + 1 - cx, y - cy, [80, 140, 255], 90); }
+            }
+          }
+        }
         // live wires: crawling sparks along each run, and an arc that jumps now and then
         for (const z of runs) {
           if (!on(z.x + (z.horiz ? z.len / 2 : 0), z.y + (z.horiz ? 0 : z.len / 2), z.len / 2 + 30)) continue;
@@ -1791,14 +1859,6 @@ function machineRoom(L, x0, x1, top, bot, seed) {
   pipes(L, x0 + 2, top, 8); stain(L, x0, w, bot);
   return cageLamp(L, dx + 6, bot - 28, -1);
 }
-// A big horizontal neon sign box whose top is a catwalk (k6's box): steel casing, tube border, invented glyphs,
-// gooseneck lamps along the catwalk rail, struts down to nothing (it hangs off the building behind).
-function signBox(L, x0, x1, top, bot, kind, seed) {
-  const s = { x: (x0 + x1) / 2, y: (top + 3 + bot) / 2, w: x1 - x0 - 8, h: bot - top - 9, kind, seed };
-  neonBox(L, s);
-  deck(L, x0, x1, top, top + 4, seed, { brace: false });
-  return s;
-}
 // The wet asphalt of a street (k4): curb, gutter, lane paint, puddles; registers puddles on the room for splashes.
 function street(room, L, x0, x1, top, bottom) {
   for (let y = top; y < bottom; y++) for (let x = x0; x < x1; x++) {
@@ -1866,13 +1926,14 @@ function dressK4(room) {
   }
   play.line(px(tk.x0) + 6, px(tk.bot) + 1, px(tk.x1) - 6, px(P.B.top) - 1, R.pole); play.line(px(tk.x1) - 6, px(tk.bot) + 1, px(tk.x0) + 6, px(P.B.top) - 1, R.pole);
   tankBody(play, px(tk.x0), px(tk.x1), px(tk.top), px(tk.bot));
+  deckRail(play, px(tk.x0) + 1, px(tk.x1) - 1, px(tk.top), 7); // a service rail round its lid: a place to stand
   play.rect(px(tk.x0) - 3, px(tk.bot), px(tk.x1 - tk.x0) + 6, 2, shade(R.pole, 1.3));
   blinkers.push({ x: px(tk.x0) + Math.floor(px(tk.x1 - tk.x0) / 2), y: px(tk.top) - 11 });
   fans.push(condenser(play, px(P.B.x0) + 10, px(P.B.top)), condenser(play, px(P.B.x0) + 34, px(P.B.top)));
-  laundry(play, px(42), px(P.B.top) - 30, px(58), px(P.B.top) - 28, 5, 17);
-  play.rect(px(42), px(P.B.top) - 30, 1, 30, R.pole); play.rect(px(58), px(P.B.top) - 28, 1, 28, R.pole);
-  roofJunk(play, px(52), px(P.B.top), 14); pottedPlant(play, px(29), px(P.B.top), 15); barrel(play, px(P.B.x1) - 14, px(P.B.top));
-  const bLamp = lampPost(play, px(44), px(P.B.top), 36, 1);
+  laundry(play, px(50), px(P.B.top) - 30, px(63), px(P.B.top) - 28, 5, 17);
+  play.rect(px(50), px(P.B.top) - 30, 1, 30, R.pole); play.rect(px(63), px(P.B.top) - 28, 1, 28, R.pole);
+  roofJunk(play, px(56), px(P.B.top), 14); pottedPlant(play, px(29), px(P.B.top), 15); barrel(play, px(P.B.x1) - 14, px(P.B.top));
+  const bLamp = lampPost(play, px(46), px(P.B.top), 36, 1);
   lights.push({ id: 'roof1', x: bLamp.x, y: bLamp.y, radius: 100, ...LAMP, haze: 0.6, cone: 0.25, dirX: 0, dirY: 1 });
   railing(play, px(P.B.x0) + 2, px(P.B.x0) + 30, px(P.B.top));
   steams.push(pipes(play, px(P.B.x1) - 26, px(P.B.top), 14));
@@ -1905,7 +1966,7 @@ function dressK4(room) {
   deckRail(play, bx0, bx1, px(bb.top), 8);
   const wl = cageLamp(play, bx0 + 130, px(bb.top) - 6, 1); // a work light on the rail, aimed up at the board
   lights.push({ id: 'board', x: wl.x, y: wl.y - 4, radius: 130, ...LAMP, haze: 0.8, cone: 0.3, dirX: -0.3, dirY: -1 });
-  roofJunk(play, px(P.C.x0) + 6, px(P.C.top), 16); fans.push(condenser(play, px(86), px(P.C.top)));
+  roofJunk(play, px(P.C.x0) + 6, px(P.C.top), 16); fans.push(condenser(play, px(100), px(P.C.top)));
   pottedPlant(play, px(92), px(P.C.top), 18); binBag(play, px(P.C.x1) - 40, px(P.C.top), 9);
 
   // --- T: the tower. Fire escape up its west face, an aviation mast on top, a tall magenta sign over the street.
@@ -1987,7 +2048,7 @@ function dressK5(room) {
   lights.push({ id: 'start', x: s0.x, y: s0.y, radius: 78, ...LAMP, haze: 0.5, cone: 0.3, dirX: 0, dirY: 1 });
 
   // --- the elevated line's piers (set back, fogged) and the substation roof under it
-  for (const [a, b] of [[84, 88], [136, 140]]) for (let y = lineB; y < gy; y++) for (let x = px(a); x < px(b); x++) {
+  for (const [a, b] of [[92, 96], [140, 144]]) for (let y = lineB; y < gy; y++) for (let x = px(a); x < px(b); x++) {
     const t = (y - lineB) / (gy - lineB);
     play.px(x, y, mix(shade(hex('#2e2a34'), 0.8 + hash2(x, y) * 0.15 + (x === px(a) ? 0.3 : 0)), hex('#221e2a'), t * 0.6));
   }
@@ -2001,14 +2062,14 @@ function dressK5(room) {
   for (const run of hazardRuns(room)) if (run.horiz) wireRun(play, run.x, run.x + run.len, run.y, run.x);
   const wirePulse = [P.PIT1, P.PIT2].map((q) => ({ x: px(q.x0 + q.x1) / 2, y: px(q.top + q.depth) - 6 }));
   // transformers and insulators along the roof (behind, low)
-  for (const x of [px(20), px(80), px(130), px(144)]) {
+  for (const x of [px(20), px(80), px(116), px(140), px(156)]) {
     play.rect(x, gy - 14, 14, 14, shade(hex('#3a3e44'), 0.9)); play.rect(x, gy - 14, 14, 1, shade(hex('#3a3e44'), 1.4));
     for (let j = gy - 12; j < gy - 2; j += 2) play.rect(x + 1, j, 12, 1, shade(hex('#3a3e44'), 0.6));
     for (const ix of [x + 2, x + 6, x + 10]) { play.rect(ix, gy - 20, 2, 6, hex('#6a6a58')); play.px(ix, gy - 21, hex('#9a9a80')); }
     play.wet(x, gy - 14, 14, 1, 160);
   }
-  play.cable(px(20) + 4, gy - 20, px(44) - 6, gy - 16, 4, R.wire); play.cable(px(52) + 6, gy - 16, px(62) - 2, gy - 8, 3, R.wire);
-  roofJunk(play, px(28), gy, 51); fans.push(condenser(play, px(76) - 2, gy));
+  play.cable(px(20) + 4, gy - 20, px(44) - 6, gy - 16, 4, R.wire); play.cable(px(56) + 4, gy - 16, px(64), gy - 8, 3, R.wire);
+  roofJunk(play, px(28), gy, 51); fans.push(condenser(play, px(78), gy));
 
   // --- B1, B2: machine rooms with lamps over their doors
   for (const [q, s] of [[P.B1, 3], [P.B2, 5]]) {
@@ -2020,6 +2081,7 @@ function dressK5(room) {
   // --- P1, P2: gantries hung from the line (and the bracket), a caged lamp under each lighting its pit
   for (const [q, s] of [[P.P1, 61], [P.P2, 62]]) {
     deck(play, px(q.x0), px(q.x1), px(q.top), px(q.bot), s, {});
+    deckRail(play, px(q.x0), px(q.x1), px(q.top), 8);
     for (const hx of [px(q.x0) + 5, px(q.x1) - 6]) {
       const top = hx < px(P.TL.x0) ? px(P.ST.bot) : lineB;
       play.rect(hx, top, 1, px(q.top) - top, shade(R.pole, 1.45)); play.rect(hx + 1, top, 1, px(q.top) - top, R.pole);
@@ -2052,6 +2114,7 @@ function dressK5(room) {
   // --- ST: a sign bracket off the line's end: its arm is the step, an amber sign hangs under it and lights the way up
   const st = P.ST;
   deck(play, px(st.x0), px(st.x1), px(st.top), px(st.bot), 81, { brace: false });
+  deckRail(play, px(st.x0), px(st.x1), px(st.top), 7);
   play.line(px(st.x1) - 2, px(st.bot), px(P.TL.x0), lineB - 4, shade(R.pole, 1.3)); play.line(px(st.x1) - 2, px(st.bot) + 1, px(P.TL.x0), lineB - 3, R.pole);
   const sts = { x: px(st.x0 + st.x1) / 2, y: px(st.bot) + 30, w: 12, h: 46, kind: 'amber', seed: 33 };
   play.rect(sts.x - 1, px(st.bot), 2, 4, shade(R.metal, 1.2));
@@ -2108,7 +2171,7 @@ function dressK5(room) {
   // detail: posters and tags on the machine rooms and the roof face, cables from the line to the roof
   posterCluster(play, px(P.B1.x0) + 4, px(P.B1.top) + 22, 91); tag(play, px(P.B2.x0) + 6, px(P.B2.bot) - 6, 22, 92);
   posterCluster(play, px(P.G.x0) + 20, gy + 20, 93); tag(play, px(110), gy + 30, 26, 94);
-  for (const x of [px(70), px(118), px(146)]) play.cable(x, lineB + 2, x + 30, gy - 12, 10, R.wire);
+  for (const x of [px(70), px(118), px(156)]) play.cable(x, lineB + 2, x + 30, gy - 12, 10, R.wire);
   bladeSign(play, px(P.G.x0) + 2, gy - 50, 9, 30, 95, 'magenta');
   lights.push({ id: 'bs', x: px(P.G.x0) + 6, y: gy - 34, radius: 70, ...l3(NEON.magenta, 0.55), haze: 0.7, flicker: 0.04 });
 
@@ -2193,13 +2256,23 @@ function dressK6(room) {
   const rbl = { x: w - 30, y: px(P.RB.top) - 26 };
   lights.push({ id: 'rbdoor', x: rbl.x, y: rbl.y, radius: 70, ...LAMP, haze: 0.5 });
 
-  // --- BX: the huge magenta sign box (its top is the catwalk), FP: an amber sign hung on wires (its deck on top)
-  const bx = signBox(play, px(P.BX.x0), px(P.BX.x1), px(P.BX.top), px(P.BX.bot), 'magenta', 77); signs.push(bx);
-  for (const sx of [px(P.BX.x0) + 40, px(P.BX.x1) - 40]) play.rect(sx, px(P.BX.bot), 2, 4, shade(R.metal, 1.2));
-  lights.push({ id: 'bx', x: bx.x, y: bx.y + 8, radius: 190, ...l3(NEON.magenta), haze: 1.1, flicker: 0.02 });
+  // --- BX: a steel service deck with a rail (the men stand on it); the huge magenta sign stands on posts above and
+  // behind it, clear of their heads. FP: a hung deck with a rail, an amber sign under it.
+  const bxt = px(P.BX.top), bx0 = px(P.BX.x0), bx1 = px(P.BX.x1);
+  const bx = { x: Math.round((bx0 + bx1) / 2), y: bxt - 72, w: bx1 - bx0 - 40, h: 44, kind: 'magenta', seed: 77 };
+  for (const sx of [bx0 + 30, bx0 + 110, bx1 - 32]) { // the sign's posts down to the deck, braced
+    play.rect(sx, bx.y + bx.h / 2, 3, bxt - (bx.y + bx.h / 2), shade(R.pole, 1.2)); play.rect(sx, bx.y + bx.h / 2, 1, bxt - (bx.y + bx.h / 2), shade(R.pole, 1.7));
+    play.line(sx + 3, bxt - 4, sx + 14, bx.y + bx.h / 2 + 2, R.pole);
+  }
+  neonBox(play, bx); signs.push(bx);
+  deck(play, bx0, bx1, bxt, px(P.BX.bot), 77, { brace: true });
+  deckRail(play, bx0, bx1, bxt, 9);
+  for (const sx of [bx0 + 40, bx1 - 40]) play.rect(sx, px(P.BX.bot), 2, 4, shade(R.metal, 1.2));
+  lights.push({ id: 'bx', x: bx.x, y: bx.y + 8, radius: 170, ...l3(NEON.magenta), haze: 1.1, flicker: 0.02 });
   lights.push({ id: 'bx2', x: bx.x - 90, y: bx.y + 8, radius: 120, ...l3(NEON.magenta, 0.6), haze: 0.8 });
   const fp = P.FP, fps = { x: px(fp.x0 + fp.x1) / 2, y: px(fp.bot) + 14, w: 70, h: 14, kind: 'amber', seed: 19 };
   deck(play, px(fp.x0), px(fp.x1), px(fp.top), px(fp.bot), 681, { brace: false, hang: 0 });
+  deckRail(play, px(fp.x0), px(fp.x1), px(fp.top), 8);
   neonBox(play, fps); signs.push(fps);
   lights.push({ id: 'fp', x: fps.x, y: fps.y + 6, radius: 100, ...l3(NEON.amber, 0.5), haze: 0.55 });
 

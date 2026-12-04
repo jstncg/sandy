@@ -1,5 +1,7 @@
 // Floor 3, Skyline: Justin's own layout (Dec 4), rebuilt from his three drawings at real scale: each section is one
 // room 2 to 3 screens wide (k4, k5, k6; plans in K_PLANS, src/game/rooms/district-k.js) and the camera follows Kit.
+// Round 2 (Dec 4, his notes): spread out evenly, live arcs (roll only) under the water tank, the billboard, the
+// elevated line and the sign deck, and every man stands on a real deck, never on a sign.
 // Back outside on the roofs. Every climb is a plain jump of 4 tiles or less (Kit jumps 6); tools/check-reach.mjs
 // --nowall proves it. Every gap between roofs is a fall to death, and section 2 has electric pits.
 // New this stage: shotgunners (roll through the spread) and brutes (no front opening: get behind him).
@@ -19,15 +21,15 @@ export const FLOOR = {
     // Out under the overhang.
     {
       id: '3-1', room: 'k4',
-      box: { x0: 0, y0: 0, x1: 1200, y1: 368 },
+      box: { x0: 0, y0: 0, x1: 1312, y1: 368 },
       entry: { x: 28, y: 144 },
-      gate: { tx: 149, ty: 34, tw: 1, th: 6 },
-      next: { x0: 1192, y0: 272, x1: 1208, y1: 320 },
+      gate: { tx: 163, ty: 34, tw: 1, th: 6 },
+      next: { x0: 1304, y0: 272, x1: 1320, y1: 320 },
       enemies: [
-        T(200, 192, 1, [184, 256]), G(292, 160, 1, 4), T(404, 192, -1, [344, 480]),
-        T(596, 160, 1, [540, 650]), T(700, 160, -1, [664, 724]),
-        T(560, 216, -1, [512, 620]), SG(764, 216, -1, 3.5),
-        T(984, 320, 1, [944, 1050]), BR(1100, 320, 1), T(1170, 320, -1),
+        T(200, 192, 1, [184, 264]), G(308, 160, 1, 4), T(430, 192, -1, [360, 510]),
+        T(620, 160, 1, [580, 680]), T(740, 160, -1, [700, 768]),
+        T(590, 216, -1, [540, 656]), SG(800, 216, -1, 3.5),
+        T(1030, 320, 1, [1000, 1100]), BR(1180, 320, 1), T(1270, 320, -1),
       ],
       items: [], props: [],
     },
@@ -37,16 +39,16 @@ export const FLOOR = {
     // past two more to the station portal on the right.
     {
       id: '3-2', room: 'k5',
-      box: { x0: 0, y0: 0, x1: 1280, y1: 384 },
+      box: { x0: 0, y0: 0, x1: 1376, y1: 384 },
       entry: { x: 28, y: 352 },
-      gate: { tx: 159, ty: 14, tw: 1, th: 6 },
-      next: { x0: 1272, y0: 112, x1: 1288, y1: 160 },
+      gate: { tx: 171, ty: 14, tw: 1, th: 6 },
+      next: { x0: 1368, y0: 112, x1: 1384, y1: 160 },
       enemies: [
-        T(200, 320, 1, [150, 330]),
-        T(410, 256, 1), SG(516, 288, -1, 4), T(560, 288, 1),
-        T(680, 320, 1, [600, 770]), G(852, 256, -1, 3),
-        BR(950, 288, 1), T(994, 288, -1), T(1150, 320, -1, [1060, 1200]),
-        T(760, 160, 1, [700, 880]), SG(1120, 160, -1),
+        T(220, 320, 1, [150, 340]),
+        T(440, 256, 1), SG(548, 288, -1, 4), T(590, 288, 1),
+        T(650, 320, 1, [616, 684]), G(900, 256, -1, 3),
+        BR(1015, 288, 1), T(1056, 288, -1), T(1130, 320, -1, [1085, 1170]), T(1260, 320, -1, [1212, 1296]),
+        T(800, 160, 1, [740, 900]), SG(1200, 160, -1),
       ],
       items: [], props: [],
     },
@@ -56,16 +58,16 @@ export const FLOOR = {
     // and the floating platform to the skybridge (two men, a laser on its right end), out the door top left.
     {
       id: '3-3', room: 'k6',
-      box: { x0: 0, y0: 0, x1: 1040, y1: 480 },
+      box: { x0: 0, y0: 0, x1: 1152, y1: 480 },
       entry: { x: 100, y: 416 },
       gate: { tx: 0, ty: 20, tw: 1, th: 6 },
       next: { x0: -8, y0: 160, x1: 8, y1: 208 },
       enemies: [
-        T(244, 384, -1), T(292, 384, 1), SG(408, 352, 1, 3),
-        BR(536, 368, -1), T(576, 368, 1), T(690, 336, -1, [648, 720]),
-        G(860, 304, -1, 4), SG(1004, 208, -1),
-        BR(700, 240, 1), G(808, 240, 1, 3), laser('laser-3-3b', 572, 252, -1),
-        T(220, 208, 1, [120, 330]), SG(84, 208, 1), laser('laser-3-3a', 388, 220, 1),
+        T(252, 384, -1), T(296, 384, 1), SG(416, 352, 1, 3),
+        BR(540, 368, -1), T(580, 368, 1), T(720, 336, -1),
+        G(860, 304, -1, 4), SG(1060, 208, -1),
+        BR(700, 240, 1), G(820, 240, 1, 3), laser('laser-3-3b', 612, 252, -1),
+        T(220, 208, 1, [120, 330]), SG(84, 208, 1), laser('laser-3-3a', 420, 220, 1),
       ],
       items: [], props: [],
     },

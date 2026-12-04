@@ -22,3 +22,16 @@
   the street brute, deflect the tank gunman, the start gap and an electric pit and the stack drops kill, the plain
   jump chain up to the line, roll through the skybridge shotgunner at two timings, both lasers cuttable).
 - Map and shots: `/mnt/project-files/small-change-maps/stage-3/`.
+
+## Round 2 (Dec 4, Justin's notes on round 1)
+
+- Spread out evenly: k4 150 -> 164 tiles, k5 160 -> 172, k6 130 -> 144. Every gap and climb still a plain jump
+  (check-reach 3 and --nowall: 34/34 platforms, every exit reached).
+- Electric walls: live arcs (blockout `z`, only a roll gets through) under the water tank and the billboard (k4),
+  under the elevated line (k5, two), and under the sign deck on the gantry and the right ledge (k6). Each arc has
+  emitter plates, a feeder conduit up to what holds it, animated bolts and a flickering blue light (district-k
+  `arcColumns`, `arcEmitters`, `finish`).
+- Men stand on real platforms: k6's sign box is now a steel deck with a rail and the big magenta sign stands on posts
+  above it, clear of their heads. Rails added on the k5 gantries and bracket step, k6's floating deck and k4's tank lid.
+- Tests: check-floors 3 0 errors; e2e-zones 25/25; e2e-solve 22/22 (two new: walking into the billboard arcs is
+  death, rolling through them is not; MIN_CHECKS raised to 22).

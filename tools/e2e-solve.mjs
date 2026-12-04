@@ -9,7 +9,7 @@ const out = path.resolve(process.argv[2] || 'test-results/solve'); fs.mkdirSync(
 const server = http.createServer((req, res) => { const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(p)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(p).pipe(res); }).listen(0);
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-let fails = 0, checks = 0; const MIN_CHECKS = 11; // Dec 4: the old 2-x/3-x bots are off until the stage threads add bots for the rebuilt rooms
+let fails = 0, checks = 0; const MIN_CHECKS = 22; // raised to the full count once every stage's bots are in
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 const HELPERS = () => {
   window.__key = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code }));
@@ -425,7 +425,7 @@ for (const [zone, kx, ky] of [['1-2', 662, 272], ['1-3', 884, 352]]) { // the wa
   const r = await ev(() => {
     const g = __game, p = g.player, b = g.enemies.find((e) => e.kind === 'brute' && e.zone === g.zone.id);
     for (const e of g.enemies) if (e !== b) { e.dead = true; e.x = -999; }
-    p.x = 960; p.y = 320; p.vx = 0; p.vy = 0; __step(2);
+    p.x = 1000; p.y = 320; p.vx = 0; p.vy = 0; __step(2);
     __key('KeyD', true); let f = 0;
     while (f++ < 240 && p.x < b.x - 26 && !p.caught) __step(1);
     __key('KeyD', false); __click(b.x, b.y - 16); __step(20);
@@ -448,7 +448,7 @@ for (const [zone, kx, ky] of [['1-2', 662, 272], ['1-3', 884, 352]]) { // the wa
 { // 3-2: a drop into an electric pit is death (the pits in Justin's drawing 2)
   const { page, ev } = await open('3-2');
   const r = await ev(() => {
-    const g = __game, p = g.player; __step(5); p.x = 384; p.y = 300; p.vx = 0; p.vy = 0; p.graceT = 0; p.invuln = 0; let f = 0;
+    const g = __game, p = g.player; __step(5); p.x = 400; p.y = 300; p.vx = 0; p.vy = 0; p.graceT = 0; p.invuln = 0; let f = 0;
     for (; f < 240 && g.floor.deaths === 0; f++) __step(1);
     return { secs: +(f / 60).toFixed(2), deaths: g.floor.deaths };
   });
@@ -462,8 +462,8 @@ for (const [zone, kx, ky] of [['1-2', 662, 272], ['1-3', 884, 352]]) { // the wa
     p.x = 300; p.y = 224; p.vx = 0; p.vy = 0; __step(10);
     const onDeck = Math.round(p.y);
     const jump = (dir, frames) => { __key(dir, true); __key('KeyW', true); for (let f = 0; f < frames; f++) __step(1); __key('KeyW', false); __key(dir, false); for (let f = 0; f < 30 && !p.grounded; f++) __step(1); };
-    __key('KeyD', true); while (p.x < 328) __step(1); __key('KeyD', false); jump('KeyD', 22); const onStep = Math.round(p.y);
-    __key('KeyD', true); while (p.x < 392 && p.grounded) __step(1); __key('KeyD', false); jump('KeyD', 26);
+    __key('KeyD', true); while (p.x < 336) __step(1); __key('KeyD', false); jump('KeyD', 22); const onStep = Math.round(p.y);
+    __key('KeyD', true); while (p.x < 400 && p.grounded) __step(1); __key('KeyD', false); jump('KeyD', 26);
     return { onDeck, onStep, onLine: Math.round(p.y), x: Math.round(p.x), alive: !p.caught };
   });
   check('3-2: high deck -> sign bracket -> elevated line, one held jump each', r.onDeck === 224 && r.onStep === 192 && r.onLine === 160 && r.alive, r);
@@ -495,7 +495,7 @@ for (const lead of [0.05, 0.3]) { // 3-3: on the skybridge the shotgunner faces 
   const { page, ev } = await open('3-3');
   const r = await ev(() => {
     const g = __game, p = g.player, out = {};
-    for (const [id, x, y] of [['laser-3-3a', 378, 208], ['laser-3-3b', 582, 240]]) {
+    for (const [id, x, y] of [['laser-3-3a', 410, 208], ['laser-3-3b', 626, 240]]) {
       const t = g.enemies.find((e) => e.id === id);
       p.x = x; p.y = y; p.vx = 0; p.vy = 0; p.graceT = 2; p.invuln = 2; p.slashCD = 0; p.slash = null; __step(3);
       __click(t.x, t.y); __step(16); out[id] = { dead: t.dead, standing: p.grounded && Math.round(p.y) === y };
@@ -510,9 +510,9 @@ for (const lead of [0.05, 0.3]) { // 3-3: on the skybridge the shotgunner faces 
   const r = await ev(() => {
     const g = __game, p = g.player, zid = g.zone.id, gm = g.enemies.find((e) => e.kind === 'gunman' && e.zone === zid); let f = 0;
     for (const e of g.enemies) if (e !== gm) { e.dead = true; e.x = -999; }
-    p.x = 440; p.y = 192; p.vx = 0; p.vy = 0; __step(2); __key('KeyA', true); // from the far end of roof 1, toward his face
+    p.x = 456; p.y = 192; p.vx = 0; p.vy = 0; __step(2); __key('KeyA', true); // from the far end of roof 1, toward his face
     for (; f < 600 && !p.caught && !gm.dead; f++) {
-      if (gm.state !== 'patrol' || p.x < 404) __key('KeyA', false); // stop at the far end of the tank's shadow, in his sight
+      if (gm.state !== 'patrol' || p.x < 420) __key('KeyA', false); // stop at the far end of the tank's shadow, in his sight
       const b = g.bullets.find((q) => q.owner === 'enemy');
       if (b && Math.hypot(b.x - p.x, b.y - (p.y - 8)) < 40) { __key('ShiftLeft', true); __step(1); __click(gm.x, gm.y - 14); for (let k = 0; k < 60 && !gm.dead; k++) __step(1); __key('ShiftLeft', false); break; }
       __step(1);
@@ -531,6 +531,23 @@ for (const lead of [0.05, 0.3]) { // 3-3: on the skybridge the shotgunner faces 
     return { secs: +(f / 60).toFixed(2), deaths: g.floor.deaths };
   });
   check('3-3: falling into the drop between the stacks is death within 4 s', r.deaths === 1 && r.secs <= 4, r);
+  await page.close();
+}
+for (const roll of [false, true]) { // 3-1: the live arcs under the billboard (round 2, Justin): walking into them is death, a roll gets through
+  const { page, ev } = await open('3-1');
+  const r = await ev((roll) => {
+    const g = __game, p = g.player; for (const e of g.enemies) { e.dead = true; e.x = -999; } __step(2);
+    const arc = g.room.hazards.filter((z) => z.arc && z.y + z.h === 216).reduce((a, z) => Math.min(a, z.x), 1e9);
+    p.x = arc - 40; p.y = 216; p.vx = 0; p.vy = 0; p.graceT = 0; p.invuln = 0; __step(2); __key('KeyD', true); let f = 0, rolled = false;
+    for (; f < 240 && g.floor.deaths === 0 && p.x < arc + 40; f++) {
+      if (roll && !rolled && p.x > arc - 22) { __key('KeyS', true); __step(1); __key('KeyS', false); rolled = true; continue; }
+      __step(1);
+    }
+    __key('KeyD', false); for (let k = 0; k < 30 && g.floor.deaths === 0; k++) __step(1);
+    return { roll, arc, x: Math.round(p.x), deaths: g.floor.deaths, past: p.x >= arc + 16 };
+  }, roll);
+  check(roll ? '3-1: rolling through the live arcs under the billboard gets Kit through alive' : '3-1: walking into the live arcs under the billboard is death',
+    roll ? r.deaths === 0 && r.past : r.deaths === 1, r);
   await page.close();
 }
 if (checks < MIN_CHECKS) { fails++; console.log(`FAIL  vacuous run: ${checks} checks < ${MIN_CHECKS}`); }
