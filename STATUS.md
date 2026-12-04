@@ -3,6 +3,21 @@
 The global tracking file from `PROMPT.md`. Every agent reads it before work and adds to it after: round number, what
 changed, who changed it, why, what the critics found, what was reverted.
 
+## Dec 4, 09:50 UTC: level redesign around slow time (thread jo5q7i, branch claude/project-thread-jo5q7i)
+
+- Justin: later levels were "everyone surrounding you and mashing left click"; slow time should be for thinking, then
+  acting. Rules now live in docs/LEVELS.md. Stages 1-4 replaced (155 -> 140 men, pockets of 2-3, one brawl per finale).
+- Engine: crossfire (shots at Kit kill men they pass; a brute's front stops them), gunmen hold fire with an ally in
+  line, blind backs (SEE_BACK 190 -> 40, 24 Ctrl-walking), per-man pocket leash, armored lasers, turret lag, UNSEEN
+  +100 / CROSSFIRE +150, props beam / alarm shutter / failsafe lever, shots and throws trigger props, men avoid live
+  cables. Bug fixed: LOSE_DIST/LOSE_TIME sat inside a comment (no man ever gave up a chase).
+- Numbers (tools/crowd-meter.mjs): openers ending with 3+ men engaging 30/153 -> 12/138; men approachable unseen from
+  behind 2/155 -> 49/140. e2e-solve 57/57 (S8 pair: slow time sends both lasers' shots home, normal speed dies; 1-1
+  pincer pair), e2e-ai 11/11 (gunmen reach a shot 84%, was 95%; crossfire counted apart), props, zones, arcs, combat,
+  stages, ready, pits, check-floors, check-reach, difficulty ramp all green.
+- Not done / honest: the 4-2 vault is a gunfight, not a puzzle (a row of gunmen can't fire together). Single-deflect
+  beats and beams are hard at 1x, not impossible. Crossfire and blind backs await Justin's card.
+
 ## Dec 4, 08:40 UTC: integrator, batch landed (boss2, ??? Round 2, camera, AI, arcs)
 
 - Merged boss2 (Collector pace pass, aimed rocket finale, thanks card, ??? at SLOWER 1.0) over ??? Round 2.

@@ -194,7 +194,7 @@ async function open(q) {
   });
   r.after = r2;
   check('?floor=1&zone=1-3 starts at zone 1-3', r.start.floor === 1 && r.start.zone === '1-3', r.start);
-  check('two quick kills chain a 2X combo (100 + 200), the card shows score, best combo and a rank', r.results && r.results.score === 300 && r.results.combo === 2 && ['S', 'A', 'B', 'C'].includes(r.results.rank), r.results);
+  check('two quick kills chain a 2X combo (100 + 200, +100 for each man who never saw Kit), the card shows score, best combo and a rank', r.results && [300, 400, 500].includes(r.results.score) && r.results.combo === 2 && ['S', 'A', 'B', 'C'].includes(r.results.rank), r.results);
   check('last zone cleared -> floor results card with time and deaths', r.cleared && r.res === 'results' && r.results && r.results.time > 0 && r.results.deaths === 0, r.results);
   check('SPACE on the results card starts floor 2 in its own room with a title card', r.after.state === 'play' && r.after.floor === 2 && r.after.zone === '2-1' && r.after.room === 'm2' && !!r.after.card, r.after);
   await page.screenshot({ path: path.join(out, '3-floor2.png') });
