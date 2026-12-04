@@ -148,7 +148,9 @@ void main(){
   }
 
   // Haze in-scatter: light glows in the rain.
-  col += air * 0.16;
+  // Actors take a third of it: haze over a figure flattened its ink outline into the backdrop's value (Dec 4 contrast
+  // check, thugs in front of the lit 1-1 stalls).
+  col += air * (a > 0. && isActor ? 0.05 : 0.16);
 
   // Rain at art res, four depths. Far drops are 1 art px hairlines, short and dim; near drops are longer, 2 px wide
   // with a bright head and a tail that fades up; the nearest layer is a few big soft streaks past the lens. Every

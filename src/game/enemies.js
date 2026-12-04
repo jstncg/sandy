@@ -1538,7 +1538,7 @@ function blit(D, sx, sy, f, rot, lift, pivotY, keepY, keep) {
     // art scale: Scale3x the world-px figure (smooth diagonals, no new colours), then a 1 art px catch light on
     // every top edge and a darker 1 px underside, so the figure reads at the art resolution
     const get = (x, y) => { const bx = x + OX, by = y + OY; if (bx < 0 || by < 0 || bx >= BW || by >= BH) return null; const i = by * BW + bx; return bufC[i] && bufA[i] > 200 ? bufC[i] : null; };
-    const o9 = new Array(9), S = 3;
+    const o9 = new Array(9), S = 3, drawn = new Set(), key = (X, Y) => (Y + 4096) * 16384 + X + 4096;
     for (const i of touched) {
       const lx = (i % BW) - OX, ly = ((i / BW) | 0) - OY;
       if (!bufC[i]) continue;
@@ -1553,8 +1553,20 @@ function blit(D, sx, sy, f, rot, lift, pivotY, keepY, keep) {
         else if (qy === 2 && !get(lx, ly + 1)) c = [c[0] * 0.72, c[1] * 0.72, c[2] * 0.72];
         const X = (sx + lx * f) * S + (f > 0 ? qx : 2 - qx), Y = (sy + ly) * S + qy;
         D.hp(X, Y, c, 255);
+        drawn.add(key(X, Y));
         if (em) D.haux(X, Y, 0, em);
         if (D.keepHue) D.haux(X, Y, 1, 150);
+      }
+    }
+    // a 1 art px ink contour outside the whole figure, so a thug reads against a busy, equally bright stall or shutter
+    // (Dec 4 contrast check: mid-tone hoods vanished into the 1-1 market stalls)
+    for (const k of [...drawn]) {
+      const X = (k % 16384) - 4096, Y = Math.floor(k / 16384) - 4096;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nk = key(X + dx, Y + dy);
+        if (drawn.has(nk)) continue;
+        drawn.add(nk); D.hp(X + dx, Y + dy, PAL.ink, 255);
+        for (let ch = 0; ch < 4; ch++) D.haux(X + dx, Y + dy, ch, 0);
       }
     }
   } else if (!rot && !keepY) {

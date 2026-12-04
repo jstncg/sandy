@@ -120,9 +120,41 @@ export function drawBlood(B, dyn, cam) {
     if (x < 0 || y < 0 || x >= W || y >= H) continue;
     dyn.px(x | 0, y | 0, c); dyn.aux(x | 0, y | 0, 0, 34); dyn.aux(x | 0, y | 0, 1, 170); // faint self-light so it reads in the dark; keeps red in time slow
   }
+  if (dyn.hp && (dyn.s || 1) > 1) { drawDropsHi(B, dyn, cam); return; }
   for (const d of B.drops) {
     const x = Math.round(d.x - cam.x), y = Math.round(d.y - cam.y);
     dyn.px(x, y, d.c); dyn.aux(x, y, 0, 60); dyn.aux(x, y, 1, 200);
     if (d.big) { const tx = Math.round(x - d.vx * 0.012), ty = Math.round(y - d.vy * 0.012); dyn.px(tx, ty, d.c); dyn.aux(tx, ty, 0, 60); dyn.aux(tx, ty, 1, 200); }
+  }
+}
+
+// Art-res drops: a glossy bead (a hot catch light, a dark crimson rim) with a tapering streak behind it along its
+// motion, so blood reads on a red-and-white awning or a red sign instead of melting into it (Dec 4 contrast check).
+const RIM = [46, 2, 12];
+function drawDropsHi(B, dyn, cam) {
+  const S = dyn.s, BW = dyn.bw, BH = dyn.bh, mark = new Set();
+  const put = (X, Y, c, e, k) => {
+    if (X < 0 || Y < 0 || X >= BW || Y >= BH) return;
+    dyn.hp(X, Y, c, 255); dyn.haux(X, Y, 0, e); dyn.haux(X, Y, 1, k); mark.add(Y * BW + X);
+  };
+  for (const d of B.drops) {
+    const fx = (d.x - cam.x) * S, fy = (d.y - cam.y) * S, X = Math.round(fx), Y = Math.round(fy);
+    const sp = Math.hypot(d.vx, d.vy) || 1, ux = d.vx / sp, uy = d.vy / sp;
+    const n = d.big ? Math.min(7, 2 + Math.round(sp / 40)) : Math.min(4, 1 + Math.round(sp / 60));
+    for (let i = n; i >= 1; i--) { // streak: darker and thinner toward the tail
+      const t = i / (n + 1), c = [d.c[0] * (0.85 - t * 0.4), d.c[1] * (0.7 - t * 0.3), d.c[2] * (0.75 - t * 0.3)];
+      put(Math.round(fx - ux * i), Math.round(fy - uy * i), c, 40, 200);
+    }
+    const r = d.big ? 1 : 0;
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (dx * dx + dy * dy <= r * r + (r ? 1 : 0)) put(X + dx, Y + dy, d.c, 60, 200);
+    put(X - r, Y - r, [255, 190, 190], 90, 200); // catch light
+  }
+  for (const k of [...mark]) { // 1 art px dark rim round every bead and streak
+    const X = k % BW, Y = (k / BW) | 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = X + dx, ny = Y + dy;
+      if (nx < 0 || ny < 0 || nx >= BW || ny >= BH || mark.has(ny * BW + nx)) continue;
+      mark.add(ny * BW + nx); dyn.hp(nx, ny, RIM, 255); dyn.haux(nx, ny, 0, 0); dyn.haux(nx, ny, 1, 200);
+    }
   }
 }
