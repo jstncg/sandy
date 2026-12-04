@@ -546,7 +546,7 @@ export function createAudio() {
       .then((buf) => {
         t.buf = buf; t.state = 'ready';
         if (name === 'main') { for (const n of Object.keys(TRACKS)) if (n !== 'main') fetchTrack(n); } // prefetch the fight tracks
-        if (scene === name) playTrack(name);
+        if (scene === name || (name === 'main' && tr[scene] && tr[scene].state === 'missing')) playTrack(name); // a fight with no track of its own keeps the theme
       })
       .catch(() => { t.state = 'missing'; if (name === 'main' && trackState !== 'playing') trackState = 'missing'; if (name !== 'main' && scene === name) playTrack('main'); }); // no fight track: the theme carries on
   }
