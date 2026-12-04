@@ -24,7 +24,7 @@ The full history is in git (`git log`, and this file's own history: `git log -p 
   (`kitPoseFor`, `enemyPose`), never write. Turret, Collector and ??? stay legacy.
 - Checks: `node tools/check-pcbody.mjs` (no writes, deterministic, every kind drawn, Kit size and colours). Numbers
   and the rule-by-rule table: `tools/pc-actors/REPORT.md`. Harness: `tools/pc-actors/` (480x270; the cloud's
-  software WebGL can't finish bigger pixelcore frames; real-GPU checks go through `tools/px-render/request.mjs`).
+  software WebGL can't finish bigger pixelcore frames; real-GPU checks go through the wiring branch's px-render request tool on the Pro).
 - Room palettes must include `actorKeyRamps()` + `actorLitRamps(lamps)` or the snap recolours the actors.
 
 ## Dec 4, 10:00 UTC: art scale, 3x pixel density (branch `claude/project-thread-e2b34f`, not merged yet)
