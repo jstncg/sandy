@@ -697,7 +697,8 @@ export function createRenderer(canvas) {
     for (let i = 0; i < n; i++) {
       const l = lights[i];
       LP[i * 2] = l.x; LP[i * 2 + 1] = l.y;
-      LC[i * 3] = l.r; LC[i * 3 + 1] = l.g; LC[i * 3 + 2] = l.b;
+      const kk = room.keyK || 1; // look-only lift per room (world.lightLevel, what enemies see, uses the raw lights)
+      LC[i * 3] = l.r * kk; LC[i * 3 + 1] = l.g * kk; LC[i * 3 + 2] = l.b * kk;
       LR[i] = l.radius; LD[i * 2] = l.dirX || 0; LD[i * 2 + 1] = l.dirY || 1; LK[i] = l.cone ?? -1;
       LH[i] = l.haze ?? 1; LS[i] = l.shadow === false ? 0 : 1;
     }
@@ -706,7 +707,7 @@ export function createRenderer(canvas) {
     updateLayerTexture(hudT, frame.hud, 'albedo');
 
     const camX = Math.round(cam.x), camY = Math.round(cam.y);
-    const amb = room.ambient.map((v) => v * LOOK.ambient);
+    const amb = room.ambient.map((v) => v * LOOK.ambient * (room.ambK || 1));
     const setLit = (pr) => {
       gl.uniform2f(pr.loc.uCam, camX, camY);
       gl.uniform2f(pr.loc.uRoom, room.play.w, room.play.h);

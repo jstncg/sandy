@@ -220,7 +220,21 @@ function cityMid(w, h, seed, opts = {}) {
 // Tower cladding: maroon ceramic tiles, concrete floor bands, a window per bay (mostly dark), AC boxes, pipes.
 function towerFacade(L, x0, y0, x1, y1, seed, skip = () => false) {
   const r = rng(seed);
-  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+  if (L.s > 1) { // art res: 4 x 3 glazed cladding, 1 art px grout, a glossy top-left catch light per tile, bevelled bands
+    const Q = 1 / L.s, fl = Math.floor;
+    L.fill(x0, y0, x1, y1, (u, v) => {
+      const g = 0.75 + grime(u, v, seed) * 0.35, fy = (v - y0) % 36;
+      if (fy < 3) { const k = fy < Q ? 1.6 : fy < 1 ? 1.3 : fy > 3 - Q ? 0.5 : fy > 2 ? 0.7 : 1 - (fy - 1) * 0.15; return shade(P.band, k * g * (0.96 + hash2(fl(u * 3), fl(v)) * 0.08)); }
+      const tu = u % 4, tv = v % 3, tid = hash2(fl(u / 4) + seed, fl(v / 3));
+      if (tu > 4 - Q || tv > 3 - Q) return shade(P.grout, g * (0.95 + hash2(fl(u * 3), fl(v * 3)) * 0.2));
+      if (tid > 0.985) return shade(P.grout, 0.8);
+      let k = g * (0.9 + tid * 0.15) * (1.07 - tv / 3 * 0.14);
+      if (tv < Q) k *= 1.2; else if (tu < Q) k *= 1.08;
+      if (tv < 2 * Q && tu > Q && tu < 3 * Q) k *= 1.3; // the glaze catches the street light
+      if (tv > 3 - 2 * Q || tu > 4 - 2 * Q) k *= 0.86;
+      return shade(tid < 0.4 ? P.clad : tid < 0.8 ? P.cladB : P.cladC, k * (1 + (hash2(fl(u * 1.5), fl(v * 1.5) + seed) - 0.5) * 0.06));
+    });
+  } else for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
     const g = 0.75 + grime(x, y, seed) * 0.35;
     const fy = (y - y0) % 36;
     let c;
@@ -301,7 +315,18 @@ function bigSign(L, x, y, n, seed, tube = P.redTube, glow = P.redGlow) {
 // Background building face (not solid): darker plaster/tile with windows, AC units, stains. Lit at back-wall strength.
 function bgFacade(L, x0, y0, x1, y1, seed, opts = {}) {
   const r = rng(seed), base = opts.base || hex('#262329');
-  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+  if (L.s > 1) { // art res: mottled render, a bevelled slab edge every floor, patched squares with a 1 art px seam
+    const Q = 1 / L.s, fl = Math.floor;
+    L.fill(x0, y0, x1, y1, (u, v) => {
+      const g = 0.7 + grime(u, v, seed) * 0.35, fy = (v - y0) % 30;
+      let k = g * (0.92 + grime(u * 4, v * 4, seed + 5) * 0.1) * (1 + (hash2(fl(u * 1.5), fl(v * 1.5)) - 0.5) * 0.07);
+      if (fy < Q) k *= 1.45; else if (fy < 1) k *= 1.18; else if (fy < 1 + Q) k *= 0.55; else if (fy < 2) k *= 0.8;
+      if (u - x0 < 1) k *= u - x0 < Q ? 1.4 : 1.15; else if (x1 - u < 1) k *= 0.6;
+      const pu = (u % 14) / 14, pv = (v % 11) / 11;
+      if (hash2(fl(u / 14) + seed, fl(v / 11)) > 0.93) { k *= 1.1; if (pu < Q / 14 || pv < Q / 11) k *= 0.75; }
+      return shade(base, k);
+    });
+  } else for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
     const g = 0.7 + grime(x, y, seed) * 0.35;
     let k = g * (0.9 + hash2(x, y) * 0.1);
     if ((y - y0) % 30 === 0) k *= 1.3; else if ((y - y0) % 30 === 1) k *= 0.6;
