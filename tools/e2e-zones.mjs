@@ -91,7 +91,7 @@ async function open(q) {
     const es = __zoneEnemies();
     return { base, after, stains: B.stains.size, drops: B.drops.length, pending: B.attempt.size, dead: es.filter((e) => e.dead || e.ko).length, n: es.length, kitDeath: !!g.kitDeath, particles: g.particles.filter((q) => q.fromTry).length, mark: !!g.deathMark, state: g.state };
   });
-  check('a death wipes every stain, droplet, body and Kit’s pieces from the try, even after CLEAR', rg.after.stains > rg.base && rg.after.dead >= 1 && rg.stains === rg.base && rg.drops === 0 && rg.pending === 0 && rg.dead === 0 && !rg.kitDeath && rg.particles === 0 && !rg.mark && rg.state === 'play', rg);
+  check('a death wipes every stain (earlier zones too), droplet, body and Kit’s pieces, even after CLEAR', rg.after.stains > rg.base && rg.after.dead >= 1 && rg.stains === 0 && rg.drops === 0 && rg.pending === 0 && rg.dead === 0 && !rg.kitDeath && rg.particles === 0 && !rg.mark && rg.state === 'play', rg);
 
   // meter: +0.2 per kill, 0.05 per activation, engages the frame Shift goes down
   const r2 = await ev(() => {

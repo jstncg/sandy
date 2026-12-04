@@ -24,7 +24,7 @@ The full history is in git (`git log`, and this file's own history: `git log -p 
   kills: within 48 px (after 0.1 s) it turns straight at Kit, it brakes to turn when he is behind it, it launches
   straight up when Kit is under or beside the launcher, and its hit test sweeps its path (it used to sail past a
   standing Kit or hop his 8 px body). 1x deflect window (no Sandevistan), bot-measured: 150 ms mid range, 167 ms hugging.
-- Phase 2 leads with the gun (60 s bot fight: 69 gunshots, 7 missiles). Phase 3: more jumps (74% of attack starts),
+- Phase 2 is missiles, shockwaves and gunfire only, about a third each (60 s bot fight: 17 / 21 / 21). Phase 3: more jumps (74% of attack starts),
   a shot or missile at the top of each jump, a 120 px/s walk (52 before) on top of the slide, quicker breathers.
 - Crush: landing on a catwalk kills Kit standing under his boots (red landing marker during the jump); jumping off saves.
 - Sprite drawn 8% bigger from his feet (`BOSS.SPRITE`), hitbox unchanged (24x58): in the dash his cap now shows above

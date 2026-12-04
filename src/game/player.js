@@ -67,7 +67,7 @@ const inArc = (room, p) => !!(room.hazards && room.hazards.some((z) => z.arc && 
   && p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - T.HIT_H < z.y + z.h));
 
 // Standing on a one-way platform with no solid tile under either foot.
-function onOneWayOnly(room, p) {
+export function onOneWayOnly(room, p) {
   const ty = Math.floor((p.y + 0.5) / TILE);
   let one = false;
   for (const x of [p.x - p.w / 2 + 0.5, p.x + p.w / 2 - 0.5]) {
