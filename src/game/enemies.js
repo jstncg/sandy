@@ -61,6 +61,7 @@ export function resetEnemy(e, force) {
     turnT: e.turnEvery, farT: 0, cool: 0, aim: null, aimDir: null, flashT: 0, recoil: 0, hitDone: false,
     styleTag: null, anim: 0, clock: (e.seed % 1000) / 100, alertT: 0, dead: false, rest: false, rot: 0, spin: 0, koT: 0, drop: null, splatted: false,
     staggerT: 0, disabled: false, cut: false, upper: null, bleedT: 0, restT: 0, pump: 0, parryT: 0,
+    goTo: null, navLink: null, navJump: false, navAir: false, navJumpT: 0, navT: 0, navWait: null, badLinks: null, hold: 0,
   });
   if (e.kind === 'turret') { placeTurret(e); e.cool = 0.7; } // its first shot waits: Kit gets to see the gun before it fires
 }
@@ -228,7 +229,15 @@ export function updateEnemy(e, p, room, dt, events, time, bullets) {
   }
   if (moveY(room, e, e.vy * dt)) e.vy = 0;
   if (ground && e.vy >= 0) e.hopping = false;
-  if (e.navJump) { e.navJumpT = (e.navJumpT || 0) + dt; if (ground && e.vy >= 0 && e.navJumpT > 0.12) { e.navJump = false; e.navJumpT = 0; e.navLink = null; e.navT = 0; } }
+  if (e.navJump) { // a planned hop or drop ends when he lands after being in the air (or gives up after 1.5 s)
+    e.navJumpT = (e.navJumpT || 0) + dt;
+    if (!onGround(room, e)) e.navAir = true;
+    else if ((e.navAir && e.vy >= 0) || e.navJumpT > 1.5) {
+      const l = e.navLink; // missed the landing (a bonk, a short hop): don't try that link again for a while
+      if (l && l.to && !(Math.abs(e.y - l.to.y) < 3 && e.x >= l.to.x0 - 4 && e.x <= l.to.x1 + 4)) (e.badLinks || (e.badLinks = new Set())).add(l);
+      e.navJump = false; e.navAir = false; e.navJumpT = 0; e.navLink = null; e.navT = 0;
+    }
+  }
   e.air = !ground;
   e.anim += Math.abs(e.vx) * dt * 0.16;
 }
@@ -344,12 +353,12 @@ export function steerEnemies(nav, enemies, p, room, dt, zoneId) {
     let route = null;
     if (GUN[e.kind]) {
       if (shotFrom(room, e.x, e.y, p, K)) { e.goTo = null; e.navLink = null; continue; } // he can shoot from here
-      route = plan(nav, er, e.x, (r, rx) => fireSpot(room, r, rx, p, K));
+      route = plan(nav, er, e.x, (r, rx) => fireSpot(room, r, rx, p, K), 3000, e.badLinks);
     } else if (er === kr) { e.goTo = null; e.navLink = null; continue; } // same floor: fight as usual
     if (!route) route = plan(nav, er, e.x, (r, rx) => { // melee (or a gunman with no spot): the reachable point nearest Kit
       const x = clamp(p.x, r.x0 + 6, r.x1 - 6);
       return { x, cost: Math.abs(x - rx) + (r === kr ? 0 : 200 + 3 * Math.hypot(x - p.x, r.y - p.y)) };
-    });
+    }, 3000, e.badLinks);
     if (!route) { e.goTo = null; e.navLink = null; continue; }
     const l = route.links[0] || null;
     if (!l && Math.abs(route.goalX - e.x) < 4) { e.goTo = null; e.navLink = null; continue; } // there: hold the edge, fight
@@ -357,6 +366,12 @@ export function steerEnemies(nav, enemies, p, room, dt, zoneId) {
   }
 }
 const shoulderY = (y) => y - 22;
+// For tests (e2e-ai): does any spot with a clear shot at Kit exist on a run this man can reach?
+export function shotReachable(nav, e, p, room) {
+  const er = runAt(nav, e.x, e.y), K = ENEMY_KINDS[e.kind];
+  if (!er) return null;
+  return !!plan(nav, er, e.x, (r, rx) => fireSpot(room, r, rx, p, K));
+}
 function shotFrom(room, x, y, p, K) {
   const d = Math.hypot(p.x - x, p.y - y);
   return d < K.range * 0.9 && clearLine(room, x, shoulderY(y), p.x, p.y - 8);

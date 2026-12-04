@@ -69,9 +69,17 @@ export function buildNav(room, props) {
         const near = dir > 0 ? o.x0 - r.x1 : r.x0 - o.x1; // the gap between this end and o's near end
         if (near < -TILE * 2 || near > NAV.HOP_GAP) continue;
         if (rise <= 2 && near <= 0) continue; // overlapping level runs are the same floor
-        // head room for the jump: no solid in the column above this end for rise + body
+        // head room for the whole arc: every column from this end to o's near tile is open from a body above o's top
+        // (plus a tile for the apex) down to this run's floor, apart from o's own floor tile
+        const farTx = dir > 0 ? o.a : o.b;
         let clear = true;
-        for (let k = 1; k <= NAV.BODY + Math.ceil(rise / TILE) + 1 && clear; k++) if (tile(edgeTx, r.ty - k) === SOLID) clear = false;
+        for (let tx = edgeTx; clear && tx !== farTx + dir; tx += dir) {
+          for (let ty = Math.min(r.ty, o.ty) - NAV.BODY - 1; ty < r.ty && clear; ty++) {
+            if (tx === farTx && ty === o.ty) continue;
+            if (tile(tx, ty) === SOLID) clear = false;
+          }
+          if (Math.abs(tx - edgeTx) > 6) clear = false;
+        }
         if (clear) link(r, o, 'hop', edgeX, NAV.COST_HOP + rise, dir);
       }
       // drops: step off this end; the column beyond must be open air, the fall clear, the landing a run
@@ -117,7 +125,7 @@ export function runBelow(nav, x, y) {
 
 // Dijkstra from (run, x). goal(run) -> null or { x, cost } (the best spot on that run and the cost to stand there from
 // the run's entry point). Returns { cost, links: [{ link, entryX }...], goalX } or null.
-export function plan(nav, start, x, goal, maxCost = 3000) {
+export function plan(nav, start, x, goal, maxCost = 3000, avoid = null) {
   const dist = new Map([[start, 0]]), at = new Map([[start, x]]), prev = new Map();
   const open = [start];
   let best = null;
@@ -128,6 +136,7 @@ export function plan(nav, start, x, goal, maxCost = 3000) {
     const g = goal(r, rx);
     if (g && (!best || d + g.cost < best.cost)) best = { cost: d + g.cost, run: r, goalX: g.x };
     for (const l of r.links) {
+      if (avoid && avoid.has(l)) continue; // a link this man just failed
       const landX = l.kind === 'corr' ? l.exitX : l.kind === 'drop' ? l.x + l.dir * 10 : l.dir > 0 ? Math.max(l.to.x0 + 6, Math.min(l.to.x1 - 6, l.x + 14)) : Math.min(l.to.x1 - 6, Math.max(l.to.x0 + 6, l.x - 14));
       const nd = d + Math.abs(rx - l.x) + l.cost;
       if (nd > maxCost || (dist.has(l.to) && dist.get(l.to) <= nd)) continue;

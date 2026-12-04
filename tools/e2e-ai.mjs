@@ -4,7 +4,8 @@
 //   - Kit (untouchable, standing still) is placed on up to 5 floor runs spread over the zone; every man is alerted and
 //     hunts for 8 s. No man may die (Kit never attacks, so any death is a self-kill: arc, pit, live strip, fall), and
 //     no man may fall more than 10 px except on a planned drop (nav.js, after a pause at the edge).
-//   - Gunmen who start on another storey than Kit: how many reach a spot and fire (reported; floor >= 60%).
+//   - Gunmen who start on another storey than Kit, where nav.js finds a reachable spot with a clear shot: how many get
+//     a clear shot (or fire) within 8 s (>= 80%).
 //   - Line of sight: a kill seen through no wall or floor wakes only the witnesses; a man on the floor below (no line
 //     of sight) stays on patrol; a man with a clear view wakes.
 //   node tools/e2e-ai.mjs [floor]
@@ -23,11 +24,12 @@ for (const F of floors) {
   const page = await b.newPage({ viewport: { width: 480, height: 270 } });
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await page.goto(`${base}?play&test&zone=${F}-1`);
+  if (process.env.AIDBG) await page.evaluate(() => { window.__aiDebug = true; });
   await page.waitForFunction(() => window.__game && window.__step && window.__enterZone && window.__game.floor, null, { timeout: 30000 });
   const zones = await page.evaluate(() => window.__game.floor.def.zones.length);
   for (let zi = 0; zi < zones; zi++) {
     const r = await page.evaluate(async (zi) => {
-      const g = window.__game; window.__enterZone(zi); window.__step(2);
+      const g = window.__game, E = await import('/src/game/enemies.js'); window.__enterZone(zi); window.__step(2);
       const z = g.zone, box = z.def.box || { x0: 0, y0: 0, x1: 1e9, y1: 1e9 }, nav = g.nav;
       const runs = (nav ? nav.runs : []).filter((r) => r.x1 - r.x0 >= 24 && r.x0 + 8 >= box.x0 && r.x1 - 8 <= box.x1 && r.y > box.y0 && r.y <= box.y1);
       // up to 5 Kit spots: spread over storeys and across the width
@@ -36,17 +38,19 @@ for (const F of floors) {
       for (let k = 0; k < 5 && runs.length; k++) pick.push(runs[Math.floor(k * (runs.length - 1) / 4)]);
       const spots = [...new Set(pick)].map((r) => ({ x: (r.x0 + r.x1) / 2, y: r.y }));
       const out = { zone: z.id, spots: spots.length, selfKills: [], falls: [], drops: 0, gunHunts: 0, gunFired: 0 };
+      const t0 = performance.now();
       for (const s of spots) {
-        window.__resetZone('restart'); window.__step(30);
+        window.__resetZone('restart'); window.__tick(30);
         const p = g.player; p.x = s.x; p.y = s.y; p.vx = 0; p.vy = 0; p.invuln = 1e9; p.graceT = 0;
         const men = g.enemies.filter((e) => !e.dead && e.kind !== 'turret' && e.zone === z.id);
         for (const e of men) { e.state = 'fight'; e.act = e.kind === 'gunman' || e.kind === 'shotgunner' ? 'move' : 'chase'; e.hunt = true; e.farT = 0; }
         const T = new Map(men.map((e) => [e, { gy: e.y, airMax: e.y, planned: false, wasAir: false }]));
-        const guns = men.filter((e) => (e.kind === 'gunman' || e.kind === 'shotgunner') && Math.abs(e.y - s.y) > 40);
+        p.x = s.x; p.y = s.y;
+        const guns = men.filter((e) => (e.kind === 'gunman' || e.kind === 'shotgunner') && Math.abs(e.y - s.y) > 40 && E.shotReachable(g.nav, e, p, g.room)); // only men who have a spot to reach
         const fired = new Set(); const seen = new Set(g.bullets);
         for (let f = 0; f < 480; f++) {
           p.x = s.x; p.y = s.y; p.vx = 0; p.vy = 0; p.invuln = 1e9; p.caught = false;
-          window.__step(1);
+          window.__tick(1);
           for (const bl of g.bullets) if (!seen.has(bl)) { seen.add(bl); if (bl.from) fired.add(bl.from); }
           for (const e of men) {
             const t = T.get(e);
@@ -59,12 +63,16 @@ for (const F of floors) {
             }
           }
         }
-        out.gunHunts += guns.length; out.gunFired += guns.filter((e) => fired.has(e)).length;
+        const shot = (e) => !e.dead && !e.hidden && Math.hypot(p.x - e.x, p.y - e.y) < 260 && E.clearLine(g.room, e.x, e.y - 22, p.x, p.y - 8);
+        out.gunHunts += guns.length; out.gunFired += guns.filter((e) => fired.has(e) || shot(e)).length;
+        if (window.__aiDebug) out.gunDbg = (out.gunDbg || []).concat(guns.filter((e) => !(fired.has(e) || shot(e))).map((e) => ({ k: e.kind, x: Math.round(e.x), y: Math.round(e.y), goTo: e.goTo, link: e.navLink && e.navLink.kind, act: e.act, st: e.state, kit: [s.x, s.y] })));
       }
+      out.ms = Math.round(performance.now() - t0);
       return out;
     }, zi);
     total.selfKills.push(...r.selfKills); total.falls.push(...r.falls); total.drops += r.drops; total.gunHunts += r.gunHunts; total.gunFired += r.gunFired; total.runs += r.spots;
-    console.log(`  ${r.zone}: ${r.spots} Kit spots, self-kills ${r.selfKills.length}, ledge falls ${r.falls.length}, planned drops ${r.drops}, gunmen on another storey fired ${r.gunFired}/${r.gunHunts}`);
+    if (r.gunDbg) console.log(JSON.stringify(r.gunDbg.slice(0, 8)));
+    console.log(`  ${r.zone}: ${r.spots} Kit spots, self-kills ${r.selfKills.length}, ledge falls ${r.falls.length}, planned drops ${r.drops}, gunmen on another storey fired ${r.gunFired}/${r.gunHunts} (${r.ms} ms)`);
   }
   check(`floor ${F}: no page errors`, !errs.length, errs.slice(0, 2));
   await page.close();
@@ -72,7 +80,7 @@ for (const F of floors) {
 check('no enemy ever kills himself (arcs, pits, live strips, falls) in any zone', total.selfKills.length === 0, total.selfKills.slice(0, 6));
 check('no enemy walks, slides or hops off a ledge while chasing (planned drops only)', total.falls.length === 0, { falls: total.falls.length, drops: total.drops, first: total.falls.slice(0, 6) });
 const rate = total.gunHunts ? total.gunFired / total.gunHunts : 1;
-check('alerted gunmen on another storey reach a spot with a clear shot and fire within 8 s (>= 60%)', rate >= 0.6, { fired: total.gunFired, of: total.gunHunts, rate: +rate.toFixed(2) });
+check('alerted gunmen on another storey reach a spot with a clear shot within 8 s (>= 80% of those with a reachable spot)', rate >= 0.8, { fired: total.gunFired, of: total.gunHunts, rate: +rate.toFixed(2) });
 
 // line of sight: a kill on the storey above doesn't wake the floor below; a man who sees it does
 {
