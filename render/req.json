@@ -1,0 +1,30 @@
+{
+ "shots": [
+  {
+   "name": "m4-pcbody",
+   "url": "?play&floor=1&zone=1-1&px=1&pcbody=1&test&art=3",
+   "steps": 60
+  },
+  {
+   "name": "m4-legacy-actors",
+   "url": "?play&floor=1&zone=1-1&px=1&test&art=3",
+   "steps": 60
+  },
+  {
+   "name": "m4-pcbody-walk",
+   "url": "?play&floor=1&zone=1-1&px=1&pcbody=1&test&art=3",
+   "js": "window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyD' })); __step(40); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyD' }));",
+   "post": 2
+  },
+  {
+   "name": "harness-all",
+   "page": "tools/pc-actors/index.html",
+   "url": "?demo=all&t=6.7",
+   "wait": 3000
+  }
+ ],
+ "look": true,
+ "dark": true,
+ "size": "1440x810",
+ "id": "mx9dolkj"
+}
