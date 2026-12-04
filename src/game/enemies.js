@@ -985,13 +985,31 @@ export function enemyLights(e, time) {
 const BW = 80, BH = 80, OX = 40, OY = 64;
 const bufC = new Array(BW * BH).fill(null), bufE = new Uint8Array(BW * BH), bufA = new Uint8Array(BW * BH);
 let touched = [];
+// Art res (ART > 1): a second buffer AS times finer. Limbs and torsos are rasterised straight into it (capsules and
+// rows per art px, shaded round like cylinders); everything stamped per world px (heads, shoes, weapons, marks) lands
+// as a tagged block that compose() replaces with its Scale3x'd version. The world buffer is still kept (fallback for
+// world-res layers and the art=1 tests).
+const AS = ART, ABW = BW * AS, ABH = BH * AS, AOX = OX * AS, AOY = OY * AS;
+const aC = AS > 1 ? new Array(ABW * ABH).fill(null) : null, aE = AS > 1 ? new Uint8Array(ABW * ABH) : null;
+const aA = AS > 1 ? new Uint8Array(ABW * ABH) : null, aT = AS > 1 ? new Int32Array(ABW * ABH).fill(-1) : null;
+let aTouched = [], PM = 0, PIN = -1, PINK = 1; // put mode: 0 world + art block, 1 world only, 2 one pinned art px
+function aput(I, J, c, em = 0, a = 255, tag = -1) { // art px relative to the feet
+  const X = I + AOX, Y = J + AOY;
+  if (X < 0 || Y < 0 || X >= ABW || Y >= ABH) return;
+  const i = Y * ABW + X;
+  if (!aC[i]) aTouched.push(i);
+  aC[i] = c; aE[i] = em; aA[i] = a; aT[i] = tag;
+}
+const aHas = (I, J) => { const X = I + AOX, Y = J + AOY; if (X < 0 || Y < 0 || X >= ABW || Y >= ABH) return false; const i = Y * ABW + X; return !!aC[i] && aA[i] > 200; };
 function put(x, y, c, em = 0, a = 255) {
+  if (PM === 2) { if (PIN >= 0) { const I = (PIN % ABW) - AOX, J = ((PIN / ABW) | 0) - AOY; aput(I, J, PINK === 1 ? c : shade(c, PINK), em, a); } return; }
   x = Math.round(x); y = Math.round(y);
   const bx = x + OX, by = y + OY;
   if (bx < 0 || by < 0 || bx >= BW || by >= BH) return;
   const i = by * BW + bx;
   if (!bufC[i]) touched.push(i);
   bufC[i] = c; bufE[i] = em; bufA[i] = a;
+  if (AS > 1 && PM === 0) for (let b = 0; b < AS; b++) for (let q = 0; q < AS; q++) aput(x * AS + q, y * AS + b, c, em, a, i);
 }
 const has = (x, y) => { const bx = x + OX, by = y + OY; return bx >= 0 && by >= 0 && bx < BW && by < BH && bufC[by * BW + bx] && bufA[by * BW + bx] > 200; };
 
@@ -1034,11 +1052,31 @@ function stamp(rows, ox, oy, map) {
 
 // Thick segment.
 function seg(x0, y0, x1, y1, w, c, em = 0) {
+  if (AS > 1 && PM === 0) { PM = 1; seg(x0, y0, x1, y1, w, c, em); PM = 0; segArt(x0, y0, x1, y1, w, c, em); return; }
   const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 2));
   const o = Math.floor((w - 1) / 2);
   for (let k = 0; k <= n; k++) {
     const t = k / n, x = Math.round(x0 + (x1 - x0) * t) - o, y = Math.round(y0 + (y1 - y0) * t) - o;
     for (let i = 0; i < w; i++) for (let j = 0; j < w; j++) put(x + i, y + j, c, em);
+  }
+}
+// The same segment as a capsule per art px: round ends, a lit edge toward the upper front, a shaded far edge, so limbs
+// read as round. Thin lines (w 1) are 2 art px, not 3.
+const LX = 0.45, LY = -0.89;
+function segArt(x0, y0, x1, y1, w, c, em) {
+  const off = 0.5 + (w % 2 === 0 ? 0.5 : 0), ax = x0 + off, ay = y0 + off, bx = x1 + off, by = y1 + off;
+  const r = w === 1 ? 0.36 : w / 2, dx = bx - ax, dy = by - ay, dd = dx * dx + dy * dy || 1e-9;
+  const I0 = Math.floor((Math.min(ax, bx) - r) * AS), I1 = Math.ceil((Math.max(ax, bx) + r) * AS);
+  const J0 = Math.floor((Math.min(ay, by) - r) * AS), J1 = Math.ceil((Math.max(ay, by) + r) * AS);
+  const lit = shade(c, 1.2), dark = shade(c, 0.76), r2 = r * r;
+  for (let J = J0; J <= J1; J++) for (let I = I0; I <= I1; I++) {
+    const cx = (I + 0.5) / AS, cy = (J + 0.5) / AS;
+    const t = Math.max(0, Math.min(1, ((cx - ax) * dx + (cy - ay) * dy) / dd));
+    const ex = cx - (ax + dx * t), ey = cy - (ay + dy * t), d2 = ex * ex + ey * ey;
+    if (d2 > r2) continue;
+    let col = c;
+    if (w >= 2) { const sd = (ex * LX + ey * LY) / r; col = sd > 0.5 ? lit : sd < -0.45 ? dark : c; }
+    aput(I, J, col, em);
   }
 }
 // Two-bone IK: joint between a and b with bone lengths l1, l2; pick the solution whose x*prefer is larger.
@@ -1348,6 +1386,24 @@ function headMap(e, pal) {
 }
 
 function torsoRows(R, hipX, hipY, shX, shY, fn) {
+  if (AS > 1 && PM === 0) { // world buffer as before, then every art px of the torso through the same colour fn
+    PM = 1; torsoRows(R, hipX, hipY, shX, shY, fn); PM = 2;
+    for (let J = Math.floor(shY * AS); J < (hipY + 1) * AS; J++) {
+      const v = (J + 0.5) / AS - 0.5, t = Math.max(0, Math.min(1, (v - shY) / Math.max(1, hipY - shY)));
+      const cx = shX + (hipX - shX) * t;
+      const hw = R.top + (R.bot - R.top) * t + R.belly * Math.sin(Math.PI * Math.min(1, t * 1.15)) + 0.5;
+      for (let I = Math.floor((cx - hw) * AS); I <= Math.ceil((cx + hw + 1) * AS); I++) {
+        const u = ((I + 0.5) / AS - 0.5 - cx) / hw;
+        if (u < -1 || u > 1) continue;
+        // round body: a soft light band on the front, the back falls off, a lit shoulder line on top
+        PINK = (u > 0.5 && u < 0.85 ? 1.1 : u < -0.7 ? 0.84 : 1) * (J < shY * AS + 1 ? 1.22 : 1) * (1 - Math.max(0, t - 0.8) * 0.4);
+        PIN = (J + AOY) * ABW + I + AOX;
+        fn(Math.round((I + 0.5) / AS - 0.5), Math.floor((J + 0.5) / AS), u, t, cx);
+      }
+    }
+    PM = 0; PIN = -1; PINK = 1;
+    return;
+  }
   for (let y = shY; y <= hipY; y++) {
     const t = (y - shY) / Math.max(1, hipY - shY);
     const cx = shX + (hipX - shX) * t;
@@ -1486,6 +1542,7 @@ function paintBody(e, pose) {
   const hx0 = Math.round(shX) - (kind === 'brute' ? 5 : 4), hy0 = shY - rows.length + (kind === 'brute' ? 1 : 1);
   stamp(rows, hx0, hy0, headMap(e, pal));
   const headY = hy0 + rows.length / 2;
+  HEADC = [hx0 + rows[0].length / 2, headY, Math.max(rows.length, rows[0].length) / 2 + 0.5];
   // weapon (not while knocked out)
   let tip = null;
   const handF = pose.handF || [1, shY + armL - 2];
@@ -1515,6 +1572,7 @@ function outline(e, pose) {
   const add = [];
   const tele = (pose.glow > 0 && e.act === 'windup') || (e.kind === 'shotgunner' && e.act === 'aim' && e.pump > 0.5);
   if (tele && e.kind === 'shotgunner') pose.glow = e.pump > 0.8 ? 1 : 0.8;
+  if (AS > 1) { composeArt(); outlineArt(pose, tele); return; }
   for (const i of list) {
     if (bufA[i] < 200) continue;
     const x = (i % BW) - OX, y = ((i / BW) | 0) - OY;
@@ -1529,11 +1587,64 @@ function outline(e, pose) {
   for (const [x, y, c, em] of add) if (!has(x, y)) put(x, y, c, em);
 }
 
+// Art res finish: stamped blocks become their Scale3x'd shapes (sampled from the world figure, so a head rounds off
+// against the hood or collar around it), then a 1 art px catch light on every top edge and a darker underside.
+let HEADC = null;
+function composeArt() {
+  const get = (x, y) => { const bx = x + OX, by = y + OY; if (bx < 0 || by < 0 || bx >= BW || by >= BH) return null; const i = by * BW + bx; return bufC[i] && bufA[i] > 200 ? bufC[i] : null; };
+  const cache = new Map(), o9 = new Array(9);
+  for (const i of aTouched) {
+    const tag = aT[i]; if (tag < 0 || !aC[i] || aA[i] <= 200) continue;
+    let blk = cache.get(tag);
+    if (!blk) { blk = scale3x(get, (tag % BW) - OX, ((tag / BW) | 0) - OY, o9).slice(); cache.set(tag, blk); }
+    const X = i % ABW, Y = (i / ABW) | 0, q = (Y % AS) * 3 + (X % AS);
+    if (AS === 3 && blk[q]) aC[i] = blk[q];
+    if (HEADC) { // the head as a ball: lit upper front, falling off to the back and the jaw
+      const u = ((X - AOX + 0.5) / AS - HEADC[0]) / HEADC[2], v = ((Y - AOY + 0.5) / AS - HEADC[1]) / HEADC[2], d = u * u + v * v;
+      if (d < 1) { const k = 1 + (u * 0.5 - v * 0.85) * 0.16 * (1 - d * 0.3) - d * 0.1; aC[i] = shade(aC[i], k); }
+    }
+  }
+  HEADC = null;
+  const lift = [], drop = [];
+  for (const i of aTouched) {
+    if (!aC[i] || aA[i] <= 200) continue;
+    const I = (i % ABW) - AOX, J = ((i / ABW) | 0) - AOY;
+    if (!aHas(I, J - 1)) lift.push(i); else if (!aHas(I, J + 1)) drop.push(i);
+  }
+  for (const i of lift) { const c = aC[i]; aC[i] = [Math.min(255, c[0] * 1.28 + 8), Math.min(255, c[1] * 1.28 + 8), Math.min(255, c[2] * 1.28 + 10)]; }
+  for (const i of drop) { const c = aC[i]; aC[i] = [c[0] * 0.74, c[1] * 0.74, c[2] * 0.74]; }
+}
+// Art res outline, 3 art px (one world px): a 2 px neon rim on the back and top edges over a 1 px ink line, ink
+// elsewhere; red while winding up.
+function outlineArt(pose, tele) {
+  for (let ring = 0; ring < 3; ring++) {
+    const cand = new Map();
+    for (const i of aTouched) {
+      if (!aC[i] || aA[i] <= 200) continue;
+      const I = (i % ABW) - AOX, J = ((i / ABW) | 0) - AOY;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!aHas(I + dx, J + dy)) cand.set((J + dy) * 4096 + I + dx, [I + dx, J + dy]);
+    }
+    const add = [];
+    for (const [I, J] of cand.values()) {
+      let c = PAL.ink, em = 0;
+      if (tele) { c = pose.glow >= 1 ? PAL.teleHot : PAL.tele; em = Math.round(150 + 105 * Math.min(1, pose.glow)); if (ring === 2) c = shade(c, 0.6); }
+      else if (ring < 2) { // which side of the figure is this? the figure lies toward +x / +y of a back or top edge
+        let vx = 0, vy = 0;
+        for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) if (aHas(I + a, J + b)) { vx += a; vy += b; }
+        if (vx * 0.8 + vy > 0.5) { c = shade(vy > vx * 1.5 ? PAL.rimTop : PAL.rim, ring ? 0.7 : 1.15); em = ring ? 20 : 50; }
+      }
+      add.push([I, J, c, em]);
+    }
+    for (const [I, J, c, em] of add) aput(I, J, c, em);
+  }
+}
+
 // in time slow enemies glow a little so the green grade keeps them readable (main sets it)
 let ENEMY_GLOW = 0;
 export function setEnemyGlow(v) { ENEMY_GLOW = v; }
 // keepY(ly) (optional) picks which rows of the sprite to draw (a cut half); keep = don't clear the buffer after.
 function blit(D, sx, sy, f, rot, lift, pivotY, keepY, keep) {
+  if (AS > 1 && D.hp && (D.s || 1) === AS) { blitArt(D, sx, sy, f, rot, lift, pivotY, keepY); if (!keep) clearBuf(); return; }
   if (!rot && !keepY && D.hp && ART === 3 && (D.s || 1) === 3) {
     // art scale: Scale3x the world-px figure (smooth diagonals, no new colours), then a 1 art px catch light on
     // every top edge and a darker 1 px underside, so the figure reads at the art resolution
@@ -1618,6 +1729,39 @@ function blit(D, sx, sy, f, rot, lift, pivotY, keepY, keep) {
 function clearBuf() {
   for (const i of touched) { bufC[i] = null; bufE[i] = 0; bufA[i] = 0; }
   touched = [];
+  if (AS > 1) { for (const i of aTouched) { aC[i] = null; aE[i] = 0; aA[i] = 0; aT[i] = -1; } aTouched = []; }
+}
+// Copy the art buffer to an art-scale layer: straight (flipped by facing) or rotated about a pivot, every destination
+// art px sampling the figure at its exact rotated position.
+function blitArt(D, sx, sy, f, rot, lift, pivotY, keepY) {
+  const glowAll = ENEMY_GLOW;
+  const write = (X, Y, i) => {
+    D.hp(X, Y, aC[i], aA[i]);
+    const em = Math.max(aE[i] || 0, glowAll);
+    if (em) D.haux(X, Y, 0, em);
+    if (D.keepHue) D.haux(X, Y, 1, 150);
+  };
+  if (!rot && !keepY) {
+    for (const i of aTouched) {
+      if (!aC[i]) continue;
+      const I = (i % ABW) - AOX, J = ((i / ABW) | 0) - AOY;
+      write(sx * AS + (f > 0 ? I : AS - 1 - I), sy * AS + J, i);
+    }
+    return;
+  }
+  let R = 0;
+  for (const i of aTouched) { const I = (i % ABW) - AOX, J = ((i / ABW) | 0) - AOY; if (!keepY || keepY(Math.floor(J / AS))) R = Math.max(R, Math.hypot(I / AS, J / AS - pivotY)); }
+  R = Math.ceil(R) + 1;
+  const c = Math.cos(rot), s = Math.sin(rot), cy = Math.round(sy - lift);
+  for (let dY = -R * AS; dY < R * AS; dY++) for (let dX = -R * AS; dX < R * AS; dX++) {
+    const dx = (dX + 0.5) / AS, dy = (dY + 0.5) / AS;
+    const ux = dx * c + dy * s, uy = -dx * s + dy * c;
+    const X0 = Math.floor(ux * f * AS) + AOX, Y0 = Math.floor((uy + pivotY) * AS) + AOY;
+    if (X0 < 0 || Y0 < 0 || X0 >= ABW || Y0 >= ABH) continue;
+    const i = Y0 * ABW + X0;
+    if (!aC[i] || (keepY && !keepY(Math.floor((Y0 - AOY) / AS)))) continue;
+    write(sx * AS + dX, cy * AS + dY, i);
+  }
 }
 
 function bang(D, x, y, time) {
@@ -1666,6 +1810,11 @@ function drawTurret(D, e, sx, sy, time) {
 
 // Turn the rows at the cut into a red stump on both halves.
 function paintStump(cutY) {
+  if (AS > 1) for (const i of aTouched) {
+    if (!aC[i] || aA[i] < 200) continue;
+    const J = ((i / ABW) | 0) - AOY, ly = Math.floor(J / AS);
+    if (ly === cutY || ly === cutY - 1) { const h = hash2(i % ABW, J); aC[i] = h < 0.3 ? PAL.meat : h < 0.65 ? PAL.stump : PAL.stumpHot; aE[i] = 150; }
+  }
   for (const i of touched) {
     if (!bufC[i] || bufA[i] < 200) continue;
     const ly = ((i / BW) | 0) - OY;
