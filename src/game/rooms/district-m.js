@@ -529,6 +529,12 @@ function commonDyn(room, api, dyn, cam, A) {
     if (sx < 0 || sy < 0 || sx >= W || sy >= H || dyn.getA(sx, sy) > 0) return;
     dyn.set(sx, sy, c, a); if (e >= 0) dyn.aux(sx, sy, 0, e);
   };
+  // one art px at a fractional world position (steam wisps, fan blades, drips, arcs): the fine-grain version of put
+  const S = dyn.s || 1, ap = S === 1 ? put : (x, y, c, a = 255, e = -1) => {
+    const X = Math.floor((x - cx) * S), Y = Math.floor((y - cy) * S);
+    if (X < 0 || Y < 0 || X >= dyn.bw || Y >= dyn.bh || dyn.hgetA(X, Y) > 0) return;
+    dyn.hset(X, Y, c, a); if (e >= 0) dyn.haux(X, Y, 0, e);
+  };
   // live wires: the one look reserved for "this kills you": a white-hot electric blue core that never goes dark,
   // a violet halo, crawling arcs that jump up off the cable and bright sparks. Nothing else in the district uses it.
   for (const z of room.hazards) {
@@ -542,6 +548,22 @@ function commonDyn(room, api, dyn, cam, A) {
           put(ax, z.y + j, hash2(ax, fr + j * 3) > 0.7 ? [255, 255, 255] : [130, 205, 255], 255, 255);
           if (hash2(ax + 3, fr + j) > 0.8) put(ax + 1, z.y + j, [90, 120, 255], 200, 160);
         }
+      }
+      continue;
+    }
+    if (S > 1) { // art res: a 1 art px white-hot core on a sagging, swaying curve, a blue sheath, a violet halo, arcs
+      for (let q = 0; q < z.w * S; q++) {
+        const wx = z.x + q / S, wy = z.y + 1.5 + Math.sin(wx * 0.45 + t * 2) * 0.8, hum = 0.7 + 0.3 * Math.sin(t * 40 + wx * 0.9);
+        ap(wx, wy, [200 + 55 * hum, 235 + 20 * hum, 255], 255, 255);
+        ap(wx, wy + 1 / S, [120, 160, 255], 230, 200); ap(wx, wy - 1 / S, [140, 180, 255], 220, 200);
+        ap(wx, wy + 2 / S, [70, 80, 200], 160, 120); ap(wx, wy - 2 / S, [110, 80, 220], 120, Math.floor(110 * hum));
+      }
+      for (let i = 0; i < z.w; i += 2) {
+        const wx = z.x + i, fr = Math.floor(t * 18), sv = hash2(wx, fr);
+        if (sv < 0.82) continue;
+        const hgt = (2 + hash2(wx, fr + 7) * 7) * S, wy = z.y + 1.5 + Math.sin(wx * 0.45 + t * 2) * 0.8;
+        let ax = wx;
+        for (let j = 1; j <= hgt; j++) { ax += (hash2(wx * 3 + j, Math.floor(t * 30)) - 0.5) * 0.9; ap(ax, wy - j / S, j > hgt - 2 ? [255, 250, 210] : [210, 235, 255], 255, 255); }
       }
       continue;
     }
@@ -571,27 +593,39 @@ function commonDyn(room, api, dyn, cam, A) {
   for (const ac of A.acs || []) {
     if (!vis(ac.fx, ac.fy)) continue;
     const a0 = t * 5 + ac.fx;
-    for (let b = 0; b < 3; b++) { const a = a0 + (b * Math.PI * 2) / 3; for (let rr = 1; rr <= 3; rr++) put(ac.fx + Math.cos(a + rr * 0.25) * rr, ac.fy + Math.sin(a + rr * 0.25) * rr, [92, 94, 102], 255, 0); }
+    if (S > 1) { // three curved blades in 1 art px strokes, a lit leading edge, a hub
+      for (let b = 0; b < 3; b++) { const a = a0 + (b * Math.PI * 2) / 3; for (let rr = 0.6; rr <= 3.4; rr += 0.5 / S) { ap(ac.fx + 0.5 + Math.cos(a + rr * 0.3) * rr, ac.fy + 0.5 + Math.sin(a + rr * 0.3) * rr, [118, 120, 130], 255, 0); ap(ac.fx + 0.5 + Math.cos(a + rr * 0.3 + 0.22) * rr, ac.fy + 0.5 + Math.sin(a + rr * 0.3 + 0.22) * rr, [78, 80, 88], 255, 0); } }
+      ap(ac.fx + 0.5, ac.fy + 0.5, [150, 150, 160], 255, 0);
+    } else for (let b = 0; b < 3; b++) { const a = a0 + (b * Math.PI * 2) / 3; for (let rr = 1; rr <= 3; rr++) put(ac.fx + Math.cos(a + rr * 0.25) * rr, ac.fy + Math.sin(a + rr * 0.25) * rr, [92, 94, 102], 255, 0); }
     const ph = (t * 0.7 + ac.fx * 0.13) % 1;
-    if (ph > 0.55) put(ac.dripX, ac.dripY + (ph - 0.55) * (ph - 0.55) * 300, [150, 160, 180], 110);
+    if (ph > 0.55) { const dy = ac.dripY + (ph - 0.55) * (ph - 0.55) * 300; ap(ac.dripX + 0.5, dy, [170, 180, 200], 150); ap(ac.dripX + 0.5, dy - 1 / S, [130, 140, 160], 90); }
   }
   // pipe outlets dribbling
   for (const d of A.drips || []) {
     if (!vis(d.x, d.y)) continue;
-    for (let k = 0; k < 3; k++) { const ph = (t * 1.6 + k / 3) % 1; put(d.x + 1 + ph * 2, d.y - 1 + ph * ph * 3, [140, 150, 170], 100); }
+    for (let k = 0; k < 3; k++) { const ph = (t * 1.6 + k / 3) % 1; ap(d.x + 1 + ph * 2, d.y - 1 + ph * ph * 3, [160, 170, 190], 140); ap(d.x + 1 + ph * 2, d.y - 1 + ph * ph * 3 - 1 / S, [120, 130, 150], 80); }
   }
   // falling water columns (gushers from pipes, run-off from roof edges)
   for (const g of A.gush || []) {
     if (!vis(g.x, g.y)) continue;
     for (let j = 0; j < g.len; j++) {
       const ph = hash2(g.x + Math.floor((j - t * 140) / 3), 5);
-      if (ph < 0.6) put(g.x + (ph < 0.2 ? 1 : 0), g.y + j, [120, 130, 150], 90 + ph * 60);
+      if (S > 1) { for (let q = 0; q < S; q++) { const hq = hash2(g.x * 7 + q, Math.floor((j * S + q - t * 140 * S) / 4)); if (hq < 0.7) ap(g.x + 0.3 + hq * 1.4, g.y + j + q / S, hq < 0.15 ? [200, 210, 230] : [120, 132, 152], 100 + hq * 90); } }
+      else if (ph < 0.6) put(g.x + (ph < 0.2 ? 1 : 0), g.y + j, [120, 130, 150], 90 + ph * 60);
     }
   }
   // steam
   for (const s of A.steam || []) {
     if (!vis(s.x, s.y)) continue;
-    for (let i = 0; i < (s.n || 22); i++) {
+    if (S > 1) { // art res: many small puffs that grow, spread, curl and thin out as they rise
+      const n = (s.n || 22) * 3, c = s.c || [190, 186, 182];
+      for (let i = 0; i < n; i++) {
+        const ph = (t * 0.22 + i / n) % 1, hs = hash2(i, s.x);
+        const x = s.x + hs * s.w + Math.sin(ph * 6 + i + t * 0.8) * (1 + ph * 5), y = s.y - ph * s.h;
+        const a = (1 - ph) * Math.min(1, ph * 5) * (s.a || 90), r = 0.4 + ph * 1.6;
+        for (let q = 0; q < 5; q++) { const qa = q * 1.2566 + i; ap(x + Math.cos(qa) * r * hash2(i, q), y + Math.sin(qa) * r * 0.6 * hash2(q, i), c, a * (0.55 + 0.45 * hash2(i + q, 3))); }
+      }
+    } else for (let i = 0; i < (s.n || 22); i++) {
       const ph = (t * 0.22 + i / (s.n || 22)) % 1;
       const x = s.x + ((i * 7) % s.w) + Math.sin(ph * 6 + i + t * 0.8) * (1 + ph * 4), y = s.y - ph * s.h;
       const a = (1 - ph) * Math.min(1, ph * 5) * (s.a || 90);

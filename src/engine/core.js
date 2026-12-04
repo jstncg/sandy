@@ -6,7 +6,10 @@ export const TILE = 8;
 // Art scale: art px per world px. The world, physics, levels and hitboxes stay in world px (W x H view); the renderer
 // and every hi-res layer draw ART x ART art px per world px (480x270 world view = 1440x810 art px at ART 3).
 // ?art=1 renders like the old 480x270 build (A/B shots).
-const artParam = typeof location !== 'undefined' ? +new URLSearchParams(location.search).get('art') : 0;
+// Step-driven tests (&test) default to art 1: game logic is all in world px, and SwiftShader renders 9x the pixels at
+// art 3 about 9x slower. Visual tools (snap, shots, light meter, zone smoke, maps) pass &art=3 explicitly.
+const qs = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
+const artParam = qs ? +qs.get('art') || (qs.has('test') ? 1 : 0) : 0;
 export const ART = artParam >= 1 && artParam <= 4 ? Math.round(artParam) : 3;
 
 export function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -36,6 +39,9 @@ export function startLoop(update, render, manual = false) {
   if (manual) { window.__step = (n = 1) => { for (let i = 0; i < n; i++) update(STEP); render(0); }; window.__tick = (n = 1) => { for (let i = 0; i < n; i++) update(STEP); }; render(0); return; } // __tick: no render (fast sweeps)
   let acc = 0, last = performance.now();
   const frameTimes = [];
+  // ?fps: a frame meter in the corner (frame interval over the last 240 frames: mean, p95, worst, and how many took
+  // longer than 18 ms, i.e. a missed 60 Hz vsync with jitter allowed). This is the number perf claims quote; read it on the real device.
+  const meter = new URLSearchParams(location.search).has('fps') ? { t: 0, el: Object.assign(document.body.appendChild(document.createElement('pre')), { style: 'position:fixed;left:6px;top:6px;margin:0;padding:4px 6px;font:12px monospace;color:#9f9;background:#000a;z-index:9;pointer-events:none' }) } : null;
   function frame(now) {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
@@ -48,9 +54,18 @@ export function startLoop(update, render, manual = false) {
     frameTimes.push(dt * 1000);
     if (frameTimes.length > 240) frameTimes.shift();
     window.__perf = { frameTimes, renderMs: performance.now() - t0 };
+    if (meter && now - meter.t > 500) showMeter(meter, frameTimes, now);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
+}
+
+function showMeter(m, ft, now) {
+  m.t = now;
+  const v = ft.slice(4).sort((a, b) => a - b); if (!v.length) return;
+  const mean = v.reduce((a, b) => a + b, 0) / v.length, p95 = v[Math.floor(v.length * 0.95)], worst = v[v.length - 1];
+  const over = v.filter((x) => x > 16.7 + 1.5).length;
+  m.el.textContent = `frame ${mean.toFixed(1)} ms  p95 ${p95.toFixed(1)}  worst ${worst.toFixed(1)}  over 18 ms: ${over}/${v.length}  art x${ART}`;
 }
 
 // Keyboard + mouse. Keys are tracked as held / pressed this step.

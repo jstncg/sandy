@@ -238,22 +238,48 @@ void main(){
 // Pass 0: one background layer per draw (uWhich 0 = far, 1 = mid premultiplied), same uniforms as the scene.
 const BG_FS = SCENE_FS.split('void main(){')[0] + `
 uniform float uWhich;
+float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(hash(i), hash(i + vec2(1., 0.)), f.x), mix(hash(i + vec2(0., 1.)), hash(i + vec2(1., 1.)), f.x), f.y); }
+// brightness factor for an emissive background pixel: red beacons blink, a few windows switch off for a while and
+// back on, TV-blue windows flicker. cell: the window's cell in layer px (so a window changes as one).
+float lifeK(vec3 c, vec2 cell){
+  float h = hash(cell + 3.7);
+  if (c.r > 0.75 && c.g < 0.3 && c.b < 0.3) return step(0.45, fract(uTime * 0.7 + h)) * 0.85 + 0.15;
+  bool warm = c.r > 0.42 && c.r > c.b * 1.3, cool = c.b > 0.55 && c.r > 0.38 && c.b > c.r;
+  if (!(warm || cool)) return 1.;
+  if (cool && h > 0.6) return 0.72 + 0.28 * hash(cell + floor(uTime * (6. + h * 8.)));
+  if (h < 0.14) { float ph = fract(uTime / (9. + h * 140.) + h * 7.); return ph < 0.35 ? 0.1 : 1.; }
+  return 1.;
+}
 void main(){
   vec2 sa = floor(vec2(gl_FragCoord.x, uScreen.y - gl_FragCoord.y)) + 0.5;
   vec2 s = sa / uS;
   vec2 wp = uCam + s;
   if (uWhich < 0.5) {
     // Far layer: sky and distant towers. Emissive windows only, plus faint sky tint.
-    vec4 far = tex(uFar, floor(uCam * uFarP) + s, uFarSize, uFarS);
+    vec2 fq = floor(uCam * uFarP) + s;
+    vec4 far = tex(uFar, fq, uFarSize, uFarS);
     bool femit = far.a > 0.975 && far.a < 0.985;
+    vec3 fc = far.rgb;
+    if (femit) {
+      // ambient life: windows in the far towers switch on and off over minutes, TV-blue ones flicker, red beacons blink
+      fc *= lifeK(fc, floor(fq / vec2(3., 2.)));
+      // slow cloud banks drifting across the sky (sky pixels only: dark and unsaturated)
+      if (max(fc.r, max(fc.g, fc.b)) < 0.4) {
+        float n = vnoise(vec2(fq.x * 0.018 - uTime * 0.35, fq.y * 0.07)) * vnoise(vec2(fq.x * 0.05 - uTime * 0.6, fq.y * 0.11 + 3.));
+        fc = mix(fc, fc * 1.35 + vec3(0.025, 0.018, 0.035), n);
+      }
+    }
     // emissive windows are boosted so they survive the blur as soft bokeh blobs (and feed the bloom)
-    o = vec4(mix(uSkyTint, femit ? far.rgb * 1.1 : far.rgb * 0.1, femit ? 1. : far.a), 1.);
+    o = vec4(mix(uSkyTint, femit ? fc * 1.1 : fc * 0.1, femit ? 1. : far.a), 1.);
     return;
   }
   // Mid layer: unshadowed, softer lights; alpha 250/255 marks an emissive pixel (lit windows)
-  vec4 mid = tex(uMid, floor(uCam * uMidP) + s, uMidSize, uMidS);
+  vec2 mq = floor(uCam * uMidP) + s;
+  vec4 mid = tex(uMid, mq, uMidSize, uMidS);
   if (mid.a <= 0.) { o = vec4(0.); return; }
   bool memit = mid.a > 0.975 && mid.a < 0.985;
+  if (memit) mid.rgb *= lifeK(mid.rgb, floor(mq / vec2(2., 2.)) + 71.);
   vec3 L = uAmbient * 0.8;
   for (int i = 0; i < ${MAX_LIGHTS}; i++) { if (i >= uNumLights) break; L += uLCol[i] * atten(i, wp) * 0.35; }
   vec3 m = memit ? mid.rgb * 1.1 : mid.rgb * L;
@@ -705,6 +731,7 @@ export function createRenderer(canvas) {
     gl.useProgram(pr.p);
     bindTex(pr, 'uFar', 0, room.farT); bindTex(pr, 'uMid', 1, room.midT);
     setLit(pr);
+    gl.uniform1f(pr.loc.uTime, worldTime);
     gl.uniform1f(pr.loc.uWhich, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, farA.fb); draw();
     gl.uniform1f(pr.loc.uWhich, 1); gl.bindFramebuffer(gl.FRAMEBUFFER, midA.fb); draw();
     pr = P.gauss; gl.useProgram(pr.p);

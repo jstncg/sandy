@@ -1,5 +1,5 @@
 // Gom Market shots: one headless browser, many rooms/spots. Usage: node tools/shots-m.mjs <outDir> [filter]
-// Each spot loads ?play&test&all&room=<id>&x=..&y=.., steps past the title card and saves <id>-<name>.png.
+// Each spot loads ?play&test&art=3&all&room=<id>&x=..&y=.., steps past the title card and saves <id>-<name>.png.
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)(process.env.PW || 'playwright');
 import http from 'node:http';
@@ -30,7 +30,7 @@ for (const [id, name, x, y] of SPOTS) {
   // a fresh page per spot: reusing one page let swiftshader hand back a stale frame from an earlier spot
   const page = await browser.newPage({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });
   page.on('pageerror', (e) => errs.push(e.message));
-  await page.goto(`http://localhost:${port}/?play&test&all&room=${id}&x=${x}&y=${y}`);
+  await page.goto(`http://localhost:${port}/?play&test&art=3&all&room=${id}&x=${x}&y=${y}`);
   await page.waitForFunction(() => window.__step);
   // a few frames only (guards would catch Kit in a long run), then drop the title card and hints and count lights
   const t0 = Date.now();

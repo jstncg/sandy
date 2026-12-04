@@ -1,4 +1,4 @@
-// Dev tool: load every zone of every floor (?play&test&zone=<id>), run 2 s, and report page errors, Kit's state and
+// Dev tool: load every zone of every floor (?play&test&art=3&zone=<id>), run 2 s, and report page errors, Kit's state and
 // whether Kit stands on something. Fails if any zone errors or kills Kit within its 1 s safe entry.
 import { createRequire } from 'node:module';
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
@@ -15,7 +15,7 @@ let bad = 0, n = 0;
   try { execSync('node tools/build.mjs', { cwd: root, stdio: 'pipe' }); } catch (e) { console.log('BAD  bundle build: ' + String(e.stderr || e.message).split('\n').find((l) => /Error/.test(l))); bad++; }
   const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`${base}dist/index.html?play&test&zone=1-1`);
+  await page.goto(`${base}dist/index.html?play&test&art=3&zone=1-1`);
   const ok = await page.waitForFunction(() => window.__game && window.__game.zone, null, { timeout: 8000 }).then(() => true, () => false);
   if (!ok || errors.length) { bad++; console.log('BAD  bundle boot: ' + errors.slice(0, 2).join(' | ')); } else console.log('ok   bundle (dist/index.html) builds and boots');
   await page.close();
@@ -24,7 +24,7 @@ for (const f of FLOORS) for (const z of f.zones) {
   n++;
   const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`${base}?play&test&zone=${z.id}`);
+  await page.goto(`${base}?play&test&art=3&zone=${z.id}`);
   try {
     await page.waitForFunction(() => window.__step && window.__game && window.__game.zone, null, { timeout: 8000 });
     const r = await page.evaluate(() => { const g = __game; __step(60); const a = { zone: g.zone.id, room: g.roomId, state: g.state, grounded: g.player.grounded, deaths: g.floor.deaths, enemies: g.enemies.filter((e) => e.zone === g.zone.id && !e.dead).length }; __step(60); a.deaths2 = g.floor.deaths; return a; });
