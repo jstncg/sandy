@@ -31,3 +31,15 @@ Retrospective
   checks lift it over the floor, but the floor should count per-stage checks, not a global total.
 - check-floors flood fill flies over an open room top, so a room with an open sky over the play area needs an unseen lid
   row; worth a note in DISTRICT-BUILD.md.
+
+## 2026-12-04 (later): Justin's review fixes
+
+- 1-1: 16 more tiles of open street between the box truck and the gate's live arcs (room now 166x45), dressed as a
+  noodle bar, a teal sign, a second streetlight and bikes. Every floor right of the gate (street, car park deck, tower
+  walkway, car park roof) now holds three thugs (15 in the room, was 8).
+- 1-2: the billboard walkway moved east (35..47) so there is a clear 6 tile gap from the fire escape; still an easy
+  jump (a 4 tile climb carries Kit about 10 tiles across).
+- 1-3: a service gantry (row 26, 11..98) under the street lip fills the empty top, reachable from the start ledge,
+  with a thug on it and a fire-escape ladder (100..105) back up from the canal floor.
+- Checks: check-floors 0 errors; check-reach --nowall and full: all 41 platforms and exits; e2e-solve 21/21 (1-1 roll
+  bots moved with the gate), e2e-zones 25/25; stage map unreachable 0.
