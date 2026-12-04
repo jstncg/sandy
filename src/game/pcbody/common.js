@@ -74,15 +74,16 @@ export const S_ACTOR_MARK = st(Z.ACTOR - 0.004);
 /**
  * Held steps (motion.md §8): a soft value (cloth flutter, breath, a dangling pouch) is shown as a whole px that
  * changes at most `hz` times a second, so it never boils at 60. The value is sampled from the sim, then held.
- * @param {number} [hz]
+ * @param {number} [hz] @param {number} [maxStep] whole px per step (no-pop: a spring kick never jumps)
  */
-export function createHeld(hz = 10) {
+export function createHeld(hz = 10, maxStep = Infinity) {
   const o = {
     v: 0, t: 0, init: false,
-    /** @param {number} target @param {number} dt @returns {number} the held whole-px value */
+    /** @param {number} target @param {number} dt @returns {number} the held whole-px value (moves ≤ maxStep a step: §13) */
     step(target, dt) {
       o.t += dt;
-      if (!o.init || o.t >= 1 / hz) { o.t = 0; o.v = Math.round(target); o.init = true; }
+      if (!o.init) { o.v = Math.round(target); o.init = true; o.t = 0; }
+      else if (o.t >= 1 / hz) { o.t = 0; o.v += Math.max(-maxStep, Math.min(maxStep, Math.round(target) - o.v)); }
       return o.v;
     },
   };

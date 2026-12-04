@@ -642,7 +642,12 @@ function head(/** @type {any} */ b, /** @type {Record<string, number>} */ P, /**
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-export function createEnemyBodies() {
+/**
+ * @param {{ lights?: boolean }} [o] lights false: the game already adds the tell and muzzle-flash lights (enemyLights in
+ * enemies.js, fed to pixelcore by the bridge), so the bodies add none and nothing is lit twice
+ */
+export function createEnemyBodies(o = {}) {
+  const LIGHTS = o.lights !== false;
   /** @type {WeakMap<object, any>} */
   const bodies = new WeakMap();
   /** @type {any[]} */ let live = [];
@@ -985,10 +990,10 @@ export function createEnemyBodies() {
     // the dropped weapon
     if (e.drop && b.drop) { bt.style(S_ACTOR); b.drop.draw(bt, Math.round(e.drop.x * A + ox), Math.round(e.drop.y * A + oy)); }
     // the lights: the tell (rate-limited, steady) and the muzzle flash (an event)
-    if (b.light.g > 0.01) {
+    if (LIGHTS && b.light.g > 0.01) {
       b.lightObj.x = rx + b.light.x; b.lightObj.y = ry + b.light.y; b.lightObj.intensity = b.light.g; r.addLight(b.lightObj);
     }
-    if (e.flashT > 0 && b.hasGun) {
+    if (LIGHTS && e.flashT > 0 && b.hasGun) {
       b.flashObj.x = rx + b.mz[0]; b.flashObj.y = ry + b.mz[1]; b.flashObj.intensity = 1.4; b.flashObj.radius = (b.kind === 'shotgunner' ? 110 : 90) * A;
       r.addLight(b.flashObj);
     }

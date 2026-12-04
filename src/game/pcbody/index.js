@@ -26,7 +26,7 @@ const DRAWN = new Set(), LIVE = /** @type {any[]} */ ([]);
  * @param {any} r renderer (inside begin / end) @param {any} game window.__game, read only @param {number} dt seconds
  */
 export function drawActorsPx(r, game, dt) {
-  if (!KITB) { KITB = makeKit(); GANG = makeGang(); }
+  if (!KITB) { KITB = makeKit(); GANG = makeGang({ lights: false }); }   // the game adds the enemies' lights itself
   DRAWN.clear(); LIVE.length = 0;
   const wk = game.slow && typeof game.slow.k === 'number' ? game.slow.k : 1, frozen = !!game.paused || game.hitstop > 0;
   for (const e of game.enemies || []) if (!e.hidden) LIVE.push(e);

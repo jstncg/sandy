@@ -22,7 +22,7 @@ export function makeKit(x, y) {
 /** @type {Seg[]} */
 export const KIT_TRACK = [
   { name: 'idle', dur: 1.2, fn: (p) => { p.vx = 0; } },
-  { name: 'run', dur: 1.0, start: (p) => { p.facing = 1; }, fn: (p, k) => { p.vx = Math.min(T.RUN, k * 30 * T.RUN); } },
+  { name: 'run', dur: 1.0, start: (p) => { p.facing = 1; }, fn: (p) => { p.vx = Math.min(T.RUN, p.vx + T.ACCEL * DT); } },   // the game's own acceleration
   { name: 'stop', dur: 0.25, fn: (p) => { p.vx = 0; } },
   { name: 'slash', dur: 0.36, start: (p) => { p.slash = { t: 0, dur: T.SLASH_TIME, dx: 1, dy: 0, flip: false }; }, fn: (p) => { p.vx = 0; } },
   { name: 'slash-up', dur: 0.36, start: (p) => { p.slash = { t: 0, dur: T.SLASH_TIME, dx: 0.5, dy: -0.87, flip: true }; }, fn: (p) => { p.vx = 0; } },
@@ -36,10 +36,10 @@ export const KIT_TRACK = [
   } },
   { name: 'land-roll', dur: 0.45, start: (p) => { p.slowmo = false; p.facing = -1; p.rollA0 = p.anim; p.roll = T.ROLL_TIME; p.rollDir = -1; p.vx = -T.ROLL_SPEED; p.h = T.SLIDE_H; },
     fn: (p) => { if (p.roll > 0) { p.roll -= DT; p.vx = -(T.ROLL_END_SPEED + (T.ROLL_SPEED - T.ROLL_END_SPEED) * (p.roll / T.ROLL_TIME)); if (p.roll <= 0) { p.roll = 0; p.h = T.HIT_H; } } else p.vx = 0; } },
-  { name: 'run-back', dur: 0.8, start: (p) => { p.facing = -1; }, fn: (p) => { p.vx = -T.RUN; } },
+  { name: 'run-back', dur: 0.8, start: (p) => { p.facing = -1; }, fn: (p) => { p.vx = Math.max(-T.RUN, p.vx - T.ACCEL * DT); } },
   { name: 'wall', dur: 0.6, start: (p) => { p.grounded = false; p.wallDir = -1; p.vx = 0; p.vy = 30; p.y -= 30; }, fn: (p) => { p.vy = T.WALL_SLIDE_MAX; } },
   { name: 'fall', dur: 0.5, start: (p) => { p.wallDir = 0; p.facing = 1; p.vx = 80; p.vy = 0; }, fn: () => {} },
-  { name: 'slow-run', dur: 1.0, start: (p) => { p.slowmo = true; p.facing = 1; }, fn: (p) => { p.vx = T.RUN; } },
+  { name: 'slow-run', dur: 1.0, start: (p) => { p.slowmo = true; p.facing = 1; }, fn: (p) => { p.vx = Math.min(T.RUN, p.vx + T.ACCEL * DT); } },
   { name: 'idle-out', dur: 0.8, start: (p) => { p.slowmo = false; }, fn: (p) => { p.vx = 0; } },
 ];
 export const KIT_TRACK_LEN = KIT_TRACK.reduce((a, s) => a + s.dur, 0);

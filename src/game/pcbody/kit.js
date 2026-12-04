@@ -76,7 +76,7 @@ export function createKitBody() {
   const P = fig.part;
   let hemBand = -1e9;                                                  // rest v of the hem band (pattern reads it)
   const turn = createTurn(1), tail = createSpring(0), pouch = createSpring(0), hood = createSpring(0);
-  const heldTail = createHeld(HOLD_HZ), heldPouchX = createHeld(HOLD_HZ), heldPouchY = createHeld(HOLD_HZ), heldHood = createHeld(HOLD_HZ);
+  const heldTail = createHeld(HOLD_HZ, 3), heldPouchX = createHeld(HOLD_HZ, 3), heldPouchY = createHeld(HOLD_HZ, 3), heldHood = createHeld(HOLD_HZ, 3);
   const light = createLightFollower({ rise: 0.12, fall: 0.05 });
   const POSE = { turn: 1, dx: 0, dy: 0, sy: 1, sx: 1, shear: 0, rot: 0 };
   const OUT = new Float64Array(2), BB = new Float64Array(4);
@@ -243,7 +243,7 @@ export function createKitBody() {
     if (!(dt > 0)) dt = 0;
     last = p; s.tick++; s.clock += dt; s.x = p.x * A; s.y = p.y * A;
     const urgent = !!(p.slash || p.roll > 0 || p.dashT > 0 || p.freeze > 0 || p.caught);
-    turnFacing(turn, kitDrawFacing(p), 0.34, 0.34, urgent);           // ~3 ticks through a narrowed view; urgent snaps
+    turnFacing(turn, kitDrawFacing(p), 0.34, 0.34, urgent);           // ~3 ticks (§12 says 7: measured, 0.22 cut the wall-turn pop 9 → 7 px but lags a 0.04 s game turn)
     const f = turn.f;
     // springs: the coat tail trails speed and whips on landings; the pouch swings on its string; the hood tip lags
     const run = Math.min(1, Math.abs(p.vx) / T.RUN);
