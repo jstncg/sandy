@@ -1,5 +1,5 @@
 // Sandy (was Small Change): boot, game state, camera, particles, HUD.
-import { W, H, startLoop, createInput, clamp, lerp, rng } from './engine/core.js';
+import { W, H, ART, startLoop, createInput, clamp, lerp, rng } from './engine/core.js';
 import { createRenderer, MAX_LIGHTS } from './engine/renderer.js';
 import { createLayer, drawText, textWidth, hex } from './engine/painter.js';
 import { ROOMS } from './game/rooms/index.js';
@@ -28,9 +28,9 @@ const params = new URLSearchParams(location.search);
 const renderer = createRenderer(canvas);
 const input = createInput(canvas);
 const audio = createAudio();
-const dyn = createLayer(W, H), hud = createLayer(W, H);
+const dyn = createLayer(W, H, ART), hud = createLayer(W, H);
 // dyn, but every pixel also marks keep-hue (aux G) so the time-slow green grade leaves it in its own colours
-const dynKeep = Object.create(dyn);
+const dynKeep = Object.create(dyn); dynKeep.keepHue = true;
 dynKeep.px = (x, y, c, a = 255) => { dyn.px(x, y, c, a); if (a > 120) dyn.aux(x, y, 1, 150); };
 dynKeep.rect = (x, y, rw, rh, c, a = 255) => { for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) dynKeep.px(x + i, y + j, c, a); };
 const R = rng(99);
@@ -119,17 +119,16 @@ const api = {
 function lipOneWays(room) {
   if (room._lipped || !room.play || !room.tiles) return;
   room._lipped = true;
-  const L = room.play, A = L.albedo, X = L.auxBuf, tw = room.tw;
+  const L = room.play, tw = room.tw;
+  // through the layer's accessors, so an art-scale layer gets the same lip over the whole world px row (buffer
+  // indexing by world px hit the wrong art px: lips vanished and stray pixels appeared, Dec 4)
+  const lift = (q) => (q[3] < 40 ? [120, 110, 100, 200] : [Math.min(255, q[0] * 1.35 + 30), Math.min(255, q[1] * 1.35 + 30), Math.min(255, q[2] * 1.35 + 30)]);
   for (let ty = 1; ty < room.th; ty++) for (let tx = 0; tx < tw; tx++) {
     if (room.tiles[ty * tw + tx] !== 2 || room.tiles[(ty - 1) * tw + tx] !== 0) continue;
     const y = ty * 8;
-    for (let x = tx * 8; x < tx * 8 + 8; x++) {
-      if (x >= L.w || y >= L.h) continue;
-      const i = (y * L.w + x) * 4;
-      if (A[i + 3] < 40) { A[i] = 120; A[i + 1] = 110; A[i + 2] = 100; A[i + 3] = 200; }
-      else { A[i] = Math.min(255, A[i] * 1.35 + 30); A[i + 1] = Math.min(255, A[i + 1] * 1.35 + 30); A[i + 2] = Math.min(255, A[i + 2] * 1.35 + 30); }
-      X[i] = Math.max(X[i], 46);
-    }
+    if (y >= L.h) continue;
+    L.remap(tx * 8, y, Math.min(L.w, tx * 8 + 8), y + 1, lift);
+    for (let x = tx * 8; x < Math.min(L.w, tx * 8 + 8); x++) L.auxMax(x, y, 0, 46);
   }
 }
 function loadRoom(room, entry, opts = {}) {
@@ -1907,6 +1906,22 @@ function drawSwings(cam) {
   const cx = p.x - cam.x, cy = p.y - 7 - cam.y;
   for (const w of game.whiffs) {
     const k = w.t / SWING_T, sweep = 1 - k; // the edge runs from the back of the arc to the front
+    if (dyn.s > 1) {
+      // art res: a crescent, thick and white-hot at the leading edge, tapering to a 1 art px blue hairline behind it
+      const S = dyn.s, R0 = T.SLASH_RANGE - 1.5, n = Math.ceil(2.3 * R0 * S * 1.3);
+      for (let i = 0; i <= n; i++) {
+        const u = i / n; if (u > sweep + 0.12) continue;
+        const ang = w.a - 1.15 + 2.3 * u, lead = Math.max(0, 1 - Math.abs(u - sweep) * 3.2), ca = Math.cos(ang), sa = Math.sin(ang);
+        const th = (1 / S + 4.6 * lead * lead + 0.5 * (u / Math.max(sweep, 0.05))) * Math.max(0.35, k);
+        for (let r = 0; r < th; r += 1 / S) {
+          const t = r / Math.max(th, 1e-3), rr = R0 - r, X = Math.floor((cx + ca * rr) * S), Y = Math.floor((cy + sa * rr * 0.8) * S);
+          const col = t < 0.3 && lead > 0.4 ? [255, 255, 255] : [Math.round(255 - 95 * t), Math.round(255 - 60 * t), 255];
+          dyn.hp(X, Y, col, Math.round(255 * (1 - t * 0.55) * Math.max(0.6, k) * (0.55 + 0.45 * lead)));
+          if (lead > 0.25) dyn.haux(X, Y, 0, Math.round(220 * lead * k));
+        }
+      }
+      continue;
+    }
     for (let i = 0; i <= 28; i++) {
       const u = i / 28; if (u > sweep + 0.25) continue;
       const ang = w.a - 1.15 + 2.3 * u, lead = Math.max(0, 1 - Math.abs(u - sweep) * 3);
@@ -1958,19 +1973,21 @@ function drawKitDeath(cam) {
 }
 function drawKit(cam) {
   if (game.kitDeath) { drawKitDeath(cam); return; }
-  const p = game.player, sx = p.x - cam.x, sy = p.y - cam.y, rx = Math.round(sx), ry = Math.round(sy);
+  const p = game.player, sx = p.x - cam.x, sy = p.y - cam.y, rx = Math.round(sx) * ART, ry = Math.round(sy) * ART;
+  // Kit's mask in ART px, for a 1 art px ink outline (Dec 4 cold play: "hard to tell which one is Kit")
   kitMask.clear();
-  const rec = { px: (x, y, c, a = 255) => { x |= 0; y |= 0; if (a >= 160 && Math.abs(x - rx) <= 14 && y >= ry - 32 && y <= ry + 3) kitMask.add(y * 4096 + x); },
-    aux() {}, set() {}, getA: (x, y) => (kitMask.has((y | 0) * 4096 + (x | 0)) ? 255 : 0), rect() {}, line() {}, noGhosts: true };
+  const inBox = (X, Y) => Math.abs(X - rx) <= 14 * ART && Y >= ry - 32 * ART && Y <= ry + 3 * ART;
+  const rec = { s: ART, hp: (X, Y, c, a = 255) => { X = Math.floor(X); Y = Math.floor(Y); if (a >= 160 && inBox(X, Y)) kitMask.add((Y + 1024) * 8192 + X + 1024); },
+    haux() {}, px() {}, aux() {}, set() {}, hgetA: (X, Y) => (kitMask.has((Math.floor(Y) + 1024) * 8192 + Math.floor(X) + 1024) ? 255 : 0), getA: () => 0, rect() {}, line() {}, noGhosts: true };
   drawPlayer(rec, p, sx, sy, game.time);
-  const ink = [8, 6, 14], slowInk = game.slow.vis > 0.3; // in the green of slow time he gets a full outline (fun check: 'nearly invisible')
+  const ink = [8, 6, 14];
   for (const k of kitMask) {
-    const x = k % 4096, y = (k - x) / 4096;
+    const X = k % 8192 - 1024, Y = Math.floor(k / 8192) - 1024;
     for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const nx = x + ox, ny = y + oy;
-      if (!kitMask.has(ny * 4096 + nx)) { dyn.set(nx, ny, ink, 255); for (let ch = 0; ch < 4; ch++) dyn.aux(nx, ny, ch, 0); } // Dec 4 cold play ("hard to tell which one is Kit"): always a full ink outline
+      const nx = X + ox, ny = Y + oy;
+      if (!kitMask.has((ny + 1024) * 8192 + nx + 1024)) { dyn.hset(nx, ny, ink, 255); for (let ch = 0; ch < 4; ch++) dyn.haux(nx, ny, ch, 0); }
     }
-    for (let ch = 0; ch < 4; ch++) dyn.aux(x, y, ch, 0); // an enemy's glow or keep-hue under Kit must not tint him
+    for (let ch = 0; ch < 4; ch++) dyn.haux(X, Y, ch, 0); // an enemy's glow or keep-hue under Kit must not tint him
   }
   drawPlayer(dyn, p, sx, sy, game.time);
 }
@@ -1992,7 +2009,12 @@ function render() {
   if (game.floor && game.state !== 'replay') drawGate(cam);
   if (game.state !== 'title') { drawGuides(cam); drawLanterns(cam); }
   drawBlood(blood, dyn, cam);
-  for (const q of game.particles) { dyn.px(q.x - cam.x, q.y - cam.y, q.c, 200); if (q.glow) dyn.aux(Math.round(q.x - cam.x), Math.round(q.y - cam.y), 0, 200); }
+  if (dyn.s > 1) for (const q of game.particles) { // art res: a 2 art px bead with a 1 art px trail along its motion
+    const S = dyn.s, X = Math.floor((q.x - cam.x) * S), Y = Math.floor((q.y - cam.y) * S);
+    const sp = Math.hypot(q.vx || 0, q.vy || 0), tx = sp > 1 ? -(q.vx / sp) : 0, ty = sp > 1 ? -(q.vy / sp) : 0;
+    for (const [ox, oy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { dyn.hp(X + ox, Y + oy, q.c, 220); if (q.glow) dyn.haux(X + ox, Y + oy, 0, 200); }
+    if (sp > 40) for (let j = 2; j < 2 + Math.min(4, sp / 60); j++) dyn.hp(Math.round(X + tx * j), Math.round(Y + ty * j), q.c, 140 - j * 20);
+  } else for (const q of game.particles) { dyn.px(q.x - cam.x, q.y - cam.y, q.c, 200); if (q.glow) dyn.aux(Math.round(q.x - cam.x), Math.round(q.y - cam.y), 0, 200); }
   if (game.state !== 'title') { drawSwings(cam); drawKit(cam); }
   drawBullets(dyn, game.bullets, cam);
   for (const r of game.rings) { // impact ring: expands fast, thins, white-blue

@@ -16,3 +16,14 @@ The full history is in git (`git log`, and this file's own history: `git log -p 
   code access) passes. Deploys run only from Justin's Mac (`bash tools/deploy.sh`) on his go.
 - Checks: `node tools/test.mjs` (lint, build, core suites; `--all` for every suite). Known flaky: `e2e-stages` times
   out under heavy CPU load (seen Dec 4 during the doc audit), so rerun it alone before calling it a failure.
+
+## Dec 4, 10:00 UTC: art scale, 3x pixel density (branch `claude/project-thread-e2b34f`, not merged yet)
+
+- The frame is 1440x810 art px over the unchanged 480x270 world (`ART=3`; `?art=1` for A/B). Hitboxes, tiles and
+  timing are untouched. `&test` runs default to art 1; visual tools pass `&art=3`. `?fps` shows a frame meter.
+- Art-res materials and actors: stages 1-2 by hand (`src/game/rooms/hires.js` plus per-district hi paths), sewer
+  brick, stage 3 tenements, stage 4 cladding; Kit, enemies (shaded capsule limbs, per-art-px torsos, 3 art px rim),
+  the Collector, ??? (Justin's frames Scale3x'd and outlined), rain, blood, slashes. Other rooms: `refineLegacy`.
+- Stages 3, 4 and the sewer render brighter (`LIFT` in `src/game/rooms/index.js`; look only, enemy sight unchanged).
+- Lights and the background blur run at world res and filter up (art px ran 24 lights x 28 shadow steps).
+- Rule: on a layer made with ART, use the accessors (get/getAux/auxMax/remap/fill), never index albedo/auxBuf by world px.

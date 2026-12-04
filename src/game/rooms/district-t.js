@@ -3,7 +3,7 @@
 // Look: the approved moody, low-key rainy neon pixel art. Red and jade neon, interior lamps, 1-3 key lights per
 // screen, everything else falls to near-black, every walkable top has a lit lip. Lights are culled to the camera in
 // hooks.lights so tall rooms can carry many sources without passing the renderer's 24-light limit.
-import { TILE, W, H, rng, hash2 } from '../../engine/core.js';
+import { TILE, W, H, ART, rng, hash2 } from '../../engine/core.js';
 import { createLayer, hex, shade, mix, bayer, drawText } from '../../engine/painter.js';
 import { C, hanzi, hangulSyllable, scribble, window_, acBox, drainPipe, meterBox, poster, laundry, streak, crate, sign as bladeSign, plasticCrate, cardboard, plant, slatCrate, awning } from './market.js';
 
@@ -47,7 +47,7 @@ function setup(room, farP, midP) {
   const mw = Math.ceil(W + (w - W) * midP) + 2, mh = Math.ceil(H + (h - H) * midP) + 4;
   const T = (x, y) => (x < 0 || y < 0 || x >= room.tw || y >= room.th) ? 1 : room.tiles[y * room.tw + x];
   const solidPx = (x, y) => T(Math.floor(x / TILE), Math.floor(y / TILE)) === 1;
-  return { play: createLayer(w, h), front: createLayer(w, h), farP, midP, fw, fh, mw, mh, T, solidPx };
+  return { play: createLayer(w, h, ART), front: createLayer(w, h, ART), farP, midP, fw, fh, mw, mh, T, solidPx };
 }
 
 // Fill every solid tile with poured concrete (formwork lines, tie holes, grime), darker deeper into the mass.
@@ -110,7 +110,7 @@ function edges(room, S, opts = {}) {
 // Parallax: hazy city with fog bands that get paler with depth (far), dark mid towers with a few lit windows (mid).
 
 function cityFar(w, h, seed, glow = hex('#7a3040')) {
-  const L = createLayer(w, h), r = rng(seed);
+  const L = createLayer(w, h, ART), r = rng(seed);
   const top = hex('#161220'), band = mix(hex('#5a4658'), glow, 0.45), fog = hex('#6a5a68');
   const haze = (y) => { const t = y / h; return t < 0.6 ? mix(top, band, Math.pow(t / 0.6, 1.3)) : mix(band, fog, Math.min(1, (t - 0.6) / 0.4)); };
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -155,7 +155,7 @@ function cityFar(w, h, seed, glow = hex('#7a3040')) {
 }
 
 function cityMid(w, h, seed, opts = {}) {
-  const L = createLayer(w, h), r = rng(seed);
+  const L = createLayer(w, h, ART), r = rng(seed);
   const E = (xx, yy, ww, hh, cc) => { for (let j = 0; j < hh; j++) for (let i = 0; i < ww; i++) L.set(xx + i, yy + j, cc, 250); };
   // back row: hazier slabs packed with tiny windows (the 2nd depth between the far haze and the near towers)
   let bx = -6; const rb = rng(seed * 3 + 1);
@@ -220,7 +220,21 @@ function cityMid(w, h, seed, opts = {}) {
 // Tower cladding: maroon ceramic tiles, concrete floor bands, a window per bay (mostly dark), AC boxes, pipes.
 function towerFacade(L, x0, y0, x1, y1, seed, skip = () => false) {
   const r = rng(seed);
-  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+  if (L.s > 1) { // art res: 4 x 3 glazed cladding, 1 art px grout, a glossy top-left catch light per tile, bevelled bands
+    const Q = 1 / L.s, fl = Math.floor;
+    L.fill(x0, y0, x1, y1, (u, v) => {
+      const g = 0.75 + grime(u, v, seed) * 0.35, fy = (v - y0) % 36;
+      if (fy < 3) { const k = fy < Q ? 1.6 : fy < 1 ? 1.3 : fy > 3 - Q ? 0.5 : fy > 2 ? 0.7 : 1 - (fy - 1) * 0.15; return shade(P.band, k * g * (0.96 + hash2(fl(u * 3), fl(v)) * 0.08)); }
+      const tu = u % 4, tv = v % 3, tid = hash2(fl(u / 4) + seed, fl(v / 3));
+      if (tu > 4 - Q || tv > 3 - Q) return shade(P.grout, g * (0.95 + hash2(fl(u * 3), fl(v * 3)) * 0.2));
+      if (tid > 0.985) return shade(P.grout, 0.8);
+      let k = g * (0.9 + tid * 0.15) * (1.07 - tv / 3 * 0.14);
+      if (tv < Q) k *= 1.2; else if (tu < Q) k *= 1.08;
+      if (tv < 2 * Q && tu > Q && tu < 3 * Q) k *= 1.3; // the glaze catches the street light
+      if (tv > 3 - 2 * Q || tu > 4 - 2 * Q) k *= 0.86;
+      return shade(tid < 0.4 ? P.clad : tid < 0.8 ? P.cladB : P.cladC, k * (1 + (hash2(fl(u * 1.5), fl(v * 1.5) + seed) - 0.5) * 0.06));
+    });
+  } else for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
     const g = 0.75 + grime(x, y, seed) * 0.35;
     const fy = (y - y0) % 36;
     let c;
@@ -301,7 +315,18 @@ function bigSign(L, x, y, n, seed, tube = P.redTube, glow = P.redGlow) {
 // Background building face (not solid): darker plaster/tile with windows, AC units, stains. Lit at back-wall strength.
 function bgFacade(L, x0, y0, x1, y1, seed, opts = {}) {
   const r = rng(seed), base = opts.base || hex('#262329');
-  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+  if (L.s > 1) { // art res: mottled render, a bevelled slab edge every floor, patched squares with a 1 art px seam
+    const Q = 1 / L.s, fl = Math.floor;
+    L.fill(x0, y0, x1, y1, (u, v) => {
+      const g = 0.7 + grime(u, v, seed) * 0.35, fy = (v - y0) % 30;
+      let k = g * (0.92 + grime(u * 4, v * 4, seed + 5) * 0.1) * (1 + (hash2(fl(u * 1.5), fl(v * 1.5)) - 0.5) * 0.07);
+      if (fy < Q) k *= 1.45; else if (fy < 1) k *= 1.18; else if (fy < 1 + Q) k *= 0.55; else if (fy < 2) k *= 0.8;
+      if (u - x0 < 1) k *= u - x0 < Q ? 1.4 : 1.15; else if (x1 - u < 1) k *= 0.6;
+      const pu = (u % 14) / 14, pv = (v % 11) / 11;
+      if (hash2(fl(u / 14) + seed, fl(v / 11)) > 0.93) { k *= 1.1; if (pu < Q / 14 || pv < Q / 11) k *= 0.75; }
+      return shade(base, k);
+    });
+  } else for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
     const g = 0.7 + grime(x, y, seed) * 0.35;
     let k = g * (0.9 + hash2(x, y) * 0.1);
     if ((y - y0) % 30 === 0) k *= 1.3; else if ((y - y0) % 30 === 1) k *= 0.6;
@@ -355,7 +380,7 @@ function exitSign(L, x, y) {
   L.rect(x - 1, y - 1, 22, 10, P.steelD);
   L.rect(x, y, 20, 8, P.greenBox);
   drawText(L, 'EXIT', x + 3, y + 2, P.green);
-  for (let j = 0; j < 8; j++) for (let i = 0; i < 20; i++) L.aux(x + i, y + j, 0, L.albedo[((y + j) * L.w + x + i) * 4 + 1] > 150 ? 220 : 50);
+  for (let j = 0; j < 8; j++) for (let i = 0; i < 20; i++) L.aux(x + i, y + j, 0, L.get(x + i, y + j)[1] > 150 ? 220 : 50);
   L.rect(x + 9, y - 6, 2, 5, P.steelD);
   return { x: x + 10, y: y + 4 };
 }
@@ -532,7 +557,7 @@ const K = {
 // Marks painted pixels as props (aux G = 4) so the lighting treats them as standing objects, not back wall.
 function prop(L) {
   const Q = Object.create(L);
-  const mark = (x, y) => { x |= 0; y |= 0; if (x < 0 || y < 0 || x >= L.w || y >= L.h) return; const k = (y * L.w + x) * 4 + 1; if (L.auxBuf[k] < 4) L.auxBuf[k] = 4; };
+  const mark = (x, y) => { x |= 0; y |= 0; if (x < 0 || y < 0 || x >= L.w || y >= L.h) return; L.auxMax(x, y, 1, 4); };
   Q.px = (x, y, c, a = 255) => { L.px(x, y, c, a); if (a > 128) mark(x, y); };
   Q.rect = (x, y, w, h, c, a = 255) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) Q.px(x + i, y + j, c, a); };
   Q.line = (x0, y0, x1, y1, c, a = 255) => { const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1); for (let k = 0; k <= n; k++) Q.px(Math.round(x0 + (x1 - x0) * k / n), Math.round(y0 + (y1 - y0) * k / n), c, a); };
@@ -1780,22 +1805,18 @@ function dish(L, x, base) {
 // around its source a little (tint + emissive falloff). The renderer only keeps about 23 dynamic lights minus the
 // enemies on screen, so in a crowded section most lamps would otherwise light nothing. Sky (alpha 0) is left alone.
 function bakeLights(L, lights, k = 1, reach = 0.6) {
-  const { w, h, albedo, auxBuf } = L;
+  const { w, h } = L;
   for (const l of lights) {
     const R = Math.round(l.radius * reach), m = Math.max(l.r, l.g, l.b) || 1, cr = l.r / m, cg = l.g / m, cb = l.b / m;
     const strength = Math.min(0.6, 0.3 * k * m);
     const x0 = Math.max(0, Math.round(l.x - R)), x1 = Math.min(w - 1, Math.round(l.x + R)), y0 = Math.max(0, Math.round(l.y - R)), y1 = Math.min(h - 1, Math.round(l.y + R));
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-      let d = Math.hypot(x - l.x, y - l.y) / R; if (d >= 1) continue;
-      if (l.cone && l.dirY > 0 && y < l.y - 4) d = Math.min(1, d * 1.8); // a shaded lamp spills mostly downward
-      const f = (1 - d) * (1 - d), i = (y * w + x) * 4;
-      if (albedo[i + 3] < 128) continue;
+    const fall = (x, y) => { let d = Math.hypot(x - l.x, y - l.y) / R; if (l.cone && l.dirY > 0 && y < l.y - 4) d = Math.min(1, d * 1.8); return d >= 1 ? 0 : (1 - d) * (1 - d); }; // a shaded lamp spills mostly downward
+    L.remap(x0, y0, x1 + 1, y1 + 1, (q, u, v) => { // per art px, so the spill is a smooth gradient at art scale
+      const f = fall(u - 0.5, v - 0.5); if (!f || q[3] < 128) return null;
       const t = f * 0.35;
-      albedo[i] += (Math.min(255, albedo[i] * 1.6 + 40) * cr - albedo[i]) * t;
-      albedo[i + 1] += (Math.min(255, albedo[i + 1] * 1.6 + 40) * cg - albedo[i + 1]) * t;
-      albedo[i + 2] += (Math.min(255, albedo[i + 2] * 1.6 + 40) * cb - albedo[i + 2]) * t;
-      const e = Math.round(f * strength * 255); if (auxBuf[i] < e) auxBuf[i] = e;
-    }
+      return [q[0] + (Math.min(255, q[0] * 1.6 + 40) * cr - q[0]) * t, q[1] + (Math.min(255, q[1] * 1.6 + 40) * cg - q[1]) * t, q[2] + (Math.min(255, q[2] * 1.6 + 40) * cb - q[2]) * t];
+    });
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const f = fall(x, y); if (f && L.getA(x, y) >= 128) L.auxMax(x, y, 0, Math.round(f * strength * 255)); }
   }
 }
 // Lit windows across a block face (on its own window grid), each with a faint spill of its own.

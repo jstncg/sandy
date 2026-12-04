@@ -3,7 +3,7 @@
 // at mid height, a steel door in an alcove on each side (door waves), a lantern by each wall, rain through a broken
 // skylight, lit mostly by one hard red sign. Triad Tower look: poured concrete, red and jade neon, near-black.
 // In ?room=boss free roam (no zone system) the room's hooks run the fight itself, so main.js needs no change.
-import { TILE, W, H, rng, hash2 } from '../../engine/core.js';
+import { TILE, W, H, ART, rng, hash2 } from '../../engine/core.js';
 import { createLayer, hex, shade, mix, bayer, drawText } from '../../engine/painter.js';
 import { hanzi, scribble, poster, streak, drainPipe } from './market.js';
 import { slashActive, slashHit } from '../player.js';
@@ -67,7 +67,7 @@ function layoutRows() {
 
 function farLayer(w, h) {
   // only seen through the broken skylight: low cloud lit red by the city, two tower tops, a crane light
-  const L = createLayer(w, h), r = rng(7);
+  const L = createLayer(w, h, ART), r = rng(7);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const t = y / h, yq = Math.floor(y / 4) * 4 + (bayer(x, y) < (y % 4) / 4 ? 4 : 0);
     L.set(x, y, mix(hex('#140f1c'), hex('#4a2630'), Math.min(1, yq / h * 1.4) * (0.8 + t * 0.2)), 250);
@@ -80,7 +80,7 @@ function farLayer(w, h) {
   return L;
 }
 function midLayer(w, h) { // hidden behind the opaque back wall except a sliver of roof truss in the skylight
-  const L = createLayer(w, h);
+  const L = createLayer(w, h, ART);
   for (let x = 0; x < w; x += 22) L.line(x, 0, x + 11, 20, hex('#0a090d'));
   return L;
 }
@@ -163,7 +163,7 @@ function redSign(L, x, y, n) {
 
 function paint(room) {
   const { w, h } = room;
-  const play = createLayer(w, h), front = createLayer(w, h);
+  const play = createLayer(w, h, ART), front = createLayer(w, h, ART);
   const T = (x, y) => (x < 0 || y < 0 || x >= room.tw || y >= room.th) ? 1 : room.tiles[y * room.tw + x];
   const r = rng(77);
   const SX0 = A.sky0 * TILE, SX1 = A.sky1 * TILE, FL = FLOOR_Y;

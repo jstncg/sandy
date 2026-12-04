@@ -24,7 +24,7 @@ for (const [id, spots] of Object.entries(SPOTS)) {
   for (const [name, kx, ky] of spots) {
     const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
     const errors = []; page.on('pageerror', (e) => errors.push(e.message));
-    await page.goto(base + `?play&test&all&room=${id}&x=${kx}&y=${ky}`);
+    await page.goto(base + `?play&test&art=3&all&room=${id}&x=${kx}&y=${ky}`);
     await page.waitForFunction(() => window.__step && window.__game && window.__game.room);
     await page.evaluate(([x, y]) => {
       const g = __game; g.enemies.forEach((e) => { e.x += 0; });

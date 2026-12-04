@@ -43,7 +43,7 @@ const page = await browser.newPage({ viewport: { width: 960, height: 540 }, devi
 page.on('pageerror', (e) => console.log('[pageerror]', e.message));
 for (const [name, room, x, y] of SPOTS) {
   if (only && !name.startsWith(only)) continue;
-  await page.goto(`http://localhost:${port}/?play&test&all&room=${room}&x=${x}&y=${y}`);
+  await page.goto(`http://localhost:${port}/?play&test&art=3&all&room=${room}&x=${x}&y=${y}`);
   await page.waitForFunction(() => window.__step && window.__game && window.__game.room);
   await page.evaluate(() => { window.__step(2); __game.titleCard = null; __game.msg = null; __game.msgT = 0; window.__step(1); });
   await page.screenshot({ path: path.join(out, name + '.png') });

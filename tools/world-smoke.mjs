@@ -14,7 +14,7 @@ let fails = 0;
 for (const id of ids) {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(base + `?play&test&all&room=${id}`);
+  await page.goto(base + `?play&test&art=3&all&room=${id}`);
   await page.waitForFunction(() => window.__step && window.__game && window.__game.room).catch((e) => errors.push(String(e)));
   const info = await page.evaluate(async () => {
     const R = await import('/src/game/rooms/index.js');
@@ -34,11 +34,11 @@ for (const id of ids) {
 for (const id of ids) {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(base + `?play&test&all&room=${id}`);
+  await page.goto(base + `?play&test&art=3&all&room=${id}`);
   await page.waitForFunction(() => window.__step && window.__game && window.__game.room);
   const entries = await page.evaluate(() => Object.keys(__game.room.entries));
   for (const en of entries) {
-    await page.goto(base + `?play&test&all&room=${id}&entry=${en}`);
+    await page.goto(base + `?play&test&art=3&all&room=${id}&entry=${en}`);
     await page.waitForFunction(() => window.__step && window.__game && window.__game.room);
     const r = await page.evaluate(async () => {
       const W = await import('/src/game/world.js');
@@ -55,17 +55,17 @@ for (const id of ids) {
 // every exit can be reached with real movement: stand just inside it, then move into it (run, or jump/dash up, or drop)
 for (const id of ids) {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
-  await page.goto(base + `?play&test&room=${id}`);
+  await page.goto(base + `?play&test&art=3&room=${id}`);
   await page.waitForFunction(() => window.__step && window.__game && window.__game.room);
   const exits = await page.evaluate(() => __game.room.exits.map((e) => ({ ...e })));
   for (const ex of exits) {
-    await page.goto(base + `?play&test&room=${id}`);
+    await page.goto(base + `?play&test&art=3&room=${id}`);
     await page.waitForFunction(() => window.__step && window.__game && window.__game.room);
     // a top exit gets several honest tries (straight jump + up-dash, or climbing either wall); a bottom exit walks into the hole
     const plans = ex.edge === 'top' ? ['straight', 'climbL', 'climbR'] : ['walk'];
     let r;
     for (const plan of plans) {
-      await page.goto(base + `?play&test&room=${id}`);
+      await page.goto(base + `?play&test&art=3&room=${id}`);
       await page.waitForFunction(() => window.__step && window.__game && window.__game.room);
       r = await page.evaluate(async ({ ex, id, plan }) => {
         const g = __game, p = g.player; g.enemies.length = 0;

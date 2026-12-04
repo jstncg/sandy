@@ -15,10 +15,10 @@
 // much faster", more shockwaves, not more mines): every number below shrank; the shortest tell is 0.28 s.
 // Every attack has the same tell every time; the order inside a phase cycles a fixed shuffled list. Each phase is a
 // checkpoint (resetBossPhase). All updates take WORLD dt, so time slow slows him. No Math.random anywhere.
-import { clamp, sign, hash2 } from '../engine/core.js';
+import { clamp, sign, hash2, ART } from '../engine/core.js';
 import { solidAtPx, tileAt, ONEWAY } from './world.js';
 import { killEnemy } from './enemies.js';
-import { drawText, textWidth } from '../engine/painter.js';
+import { drawText, textWidth, scale3x, shade } from '../engine/painter.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Tuning (world seconds, px)
@@ -634,11 +634,35 @@ const C = {
 };
 let buf = new Map();
 const key = (x, y) => (x + 64) * 256 + (y + 128);
-function put(x, y, c, em = 0) { buf.set(key(Math.round(x), Math.round(y)), [c, em]); }
+// Art res (ART > 1): an art px map beside the world one. Limbs and the coat are rasterised per art px (shaded round);
+// stamped world px (head, box, plates, gun) land as tagged blocks that compose() swaps for their Scale3x'd shapes.
+const AS = ART;
+let abuf = new Map(), PM = 0;
+const akey = (I, J) => (I + 256) * 1024 + (J + 512);
+function aput(I, J, c, em = 0, tag = -1) { abuf.set(akey(I, J), [c, em, tag]); }
+function put(x, y, c, em = 0) {
+  x = Math.round(x); y = Math.round(y);
+  buf.set(key(x, y), [c, em]);
+  if (AS > 1 && PM === 0) { const tg = key(x, y); for (let b = 0; b < AS; b++) for (let a = 0; a < AS; a++) aput(x * AS + a, y * AS + b, c, em, tg); }
+}
 function rect(x, y, w, h, c, em = 0) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) put(x + i, y + j, c, em); }
 function seg(x0, y0, x1, y1, w, c, em = 0) {
+  if (AS > 1 && PM === 0) { PM = 1; seg(x0, y0, x1, y1, w, c, em); PM = 0; segArt(x0, y0, x1, y1, w, c, em); return; }
   const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 2)), o = Math.floor((w - 1) / 2);
   for (let k = 0; k <= n; k++) { const t = k / n, x = Math.round(x0 + (x1 - x0) * t) - o, y = Math.round(y0 + (y1 - y0) * t) - o; rect(x, y, w, w, c, em); }
+}
+function segArt(x0, y0, x1, y1, w, c, em) { // a capsule per art px, lit toward the upper front, shaded on the far side
+  const off = 0.5 + (w % 2 === 0 ? 0.5 : 0);
+  const ax = x0 + off, ay = y0 + off, bx = x1 + off, by = y1 + off, r = w === 1 ? 0.36 : w / 2, dx = bx - ax, dy = by - ay, dd = dx * dx + dy * dy || 1e-9;
+  const lit = shade(c, 1.2), dark = shade(c, 0.74);
+  for (let J = Math.floor((Math.min(ay, by) - r) * AS); J <= Math.ceil((Math.max(ay, by) + r) * AS); J++)
+    for (let I = Math.floor((Math.min(ax, bx) - r) * AS); I <= Math.ceil((Math.max(ax, bx) + r) * AS); I++) {
+      const cx = (I + 0.5) / AS, cy = (J + 0.5) / AS, t = Math.max(0, Math.min(1, ((cx - ax) * dx + (cy - ay) * dy) / dd));
+      const ex = cx - (ax + dx * t), ey = cy - (ay + dy * t);
+      if (ex * ex + ey * ey > r * r) continue;
+      const sd = (ex * 0.45 - ey * 0.89) / r;
+      aput(I, J, w >= 2 ? (sd > 0.5 ? lit : sd < -0.45 ? dark : c) : c, em);
+    }
 }
 
 function pose(b) {
@@ -667,7 +691,7 @@ function pose(b) {
 }
 
 function paint(b, time) {
-  buf = new Map();
+  buf = new Map(); abuf = new Map();
   const P = pose(b), armour = b.phase === 2 && b.state !== 'dead';
   const breathe = b.state === 'idle' ? Math.round(Math.sin(b.clock * 2.2) * 0.6) : 0;
   const hipY = -24 + P.crouch + P.kneel * 8, shY = -47 + P.crouch + P.hunch * 0.6 + breathe + P.kneel * 9;
@@ -688,7 +712,26 @@ function paint(b, time) {
   }
   // coat: shoulders to a long hem, flaring back in the charge
   const hemY = Math.min(-8 + P.kneel * 4, hipY + 14), topY = shY;
-  for (let y = topY; y <= hemY; y++) {
+  if (AS > 1) { // the coat per art px: smooth flare, a lit fold on the front, heavy wool falling off to the back
+    PM = 1;
+    for (let J = topY * AS; J < (hemY + 1) * AS; J++) {
+      const y = (J + 0.5) / AS - 0.5, yi = Math.floor((J + 0.5) / AS), u = Math.max(0, (y - topY) / (hemY - topY));
+      const cx = shX + (hipX - shX) * Math.min(1, u * 1.6), half = 11 + u * 3 + (y > hipY ? 1 : 0);
+      const back = -half - P.flare * u * 7, fwd = half - (y > hipY + 2 ? 4 : 0);
+      for (let I = Math.floor((cx + back) * AS); I < Math.ceil((cx + fwd + 1) * AS); I++) {
+        const x = (I + 0.5) / AS - 0.5, xi = Math.round(x);
+        let c = C.coat;
+        if (x > cx + fwd - 1.7) c = C.lapel; else if (x < cx + back + 1.7) c = C.coatD; else if ((xi + yi) % 7 === 0 && u > 0.5) c = C.coatD;
+        if (y > hipY + 2 && Math.abs(x - (cx + fwd - 4)) < 0.5) c = C.coatD;
+        const fold = Math.sin((x - cx) * 0.9 + u * 2.2) * 0.06; // wool folds running down the coat
+        let k = 1 + fold + (x - cx) / Math.max(1, fwd - back) * 0.16;
+        if (J < topY * AS + 2) k *= 1.25; // lit shoulder line
+        aput(I, J, shade(c, k));
+      }
+      for (let x = Math.round(cx + back); x <= Math.round(cx + fwd); x++) put(x, yi, C.coat); // world map for the fallback
+    }
+    PM = 0;
+  } else for (let y = topY; y <= hemY; y++) {
     const u = (y - topY) / (hemY - topY);
     const cx = shX + (hipX - shX) * Math.min(1, u * 1.6);
     const half = 11 + u * 3 + (y > hipY ? 1 : 0);
@@ -714,6 +757,7 @@ function paint(b, time) {
   }
   // head: thick neck, bald under a flat cap, shades with a glint, stubble
   const hx = shX + 2 + P.hunch * 0.5, hy = topY - 1 + P.hunch * 0.3;
+  HEADB = [hx + 0.5, hy - 6, 6.5];
   rect(hx - 3, hy - 3, 7, 4, C.skinD);
   rect(hx - 4, hy - 11, 9, 9, C.skin); rect(hx - 4, hy - 11, 2, 9, C.skinD);
   rect(hx - 2, hy - 4, 7, 2, C.stub); put(hx + 4, hy - 6, C.skinD);
@@ -753,6 +797,7 @@ function paint(b, time) {
 
 function outlineAndBlit(D, b, sx, sy, white) {
   const f = b.facing || 1;
+  if (AS > 1 && D.hp && (D.s || 1) === AS) { blitArt(D, b, sx, sy, white, f); return; }
   const ink = [];
   for (const k of buf.keys()) {
     const x = Math.floor(k / 256) - 64, y = (k % 256) - 128;
@@ -766,6 +811,41 @@ function outlineAndBlit(D, b, sx, sy, white) {
     const x = Math.floor(k / 256) - 64, y = (k % 256) - 128, X = sx + x * f, Y = sy + y;
     D.px(X, Y, white ? [255, 240, 235] : c);
     if (em || white) D.aux(X, Y, 0, white ? 200 : em);
+  }
+}
+
+let HEADB = null;
+function blitArt(D, b, sx, sy, white, f) {
+  // stamped blocks -> Scale3x shapes sampled from the world figure
+  const get = (x, y) => { const v = buf.get(key(x, y)); return v ? v[0] : null; };
+  const cache = new Map(), o9 = new Array(9);
+  for (const [k, v] of abuf) {
+    if (v[2] < 0) continue;
+    let blk = cache.get(v[2]);
+    if (!blk) { const tx = Math.floor(v[2] / 256) - 64, ty = (v[2] % 256) - 128; blk = scale3x(get, tx, ty, o9).slice(); cache.set(v[2], blk); }
+    const I = Math.floor(k / 1024) - 256, J = (k % 1024) - 512, q = (((J % AS) + AS) % AS) * 3 + (((I % AS) + AS) % AS);
+    if (AS === 3 && blk[q]) v[0] = blk[q];
+    if (HEADB) { const u = ((I + 0.5) / AS - HEADB[0]) / HEADB[2], w = ((J + 0.5) / AS - HEADB[1]) / HEADB[2], d = u * u + w * w; if (d < 1) v[0] = shade(v[0], 1 + (u * 0.5 - w * 0.85) * 0.18 - d * 0.1); }
+  }
+  const has = (I, J) => abuf.has(akey(I, J));
+  const lift = [], drop = [];
+  for (const [k, v] of abuf) { const I = Math.floor(k / 1024) - 256, J = (k % 1024) - 512; if (!has(I, J - 1)) lift.push(v); else if (!has(I, J + 1)) drop.push(v); }
+  for (const v of lift) v[0] = shade(v[0], 1.3);
+  for (const v of drop) v[0] = shade(v[0], 0.72);
+  // 3 art px outline: a 2 px dusky rim on the upper back, ink under it and everywhere else
+  for (let ring = 0; ring < 3; ring++) {
+    const cand = new Map();
+    for (const k of abuf.keys()) { const I = Math.floor(k / 1024) - 256, J = (k % 1024) - 512; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!has(I + dx, J + dy)) cand.set(akey(I + dx, J + dy), [I + dx, J + dy]); }
+    for (const [I, J] of cand.values()) {
+      let c = INK, em = 0;
+      if (ring < 2 && J < -20 * AS) { let vx = 0, vy = 0; for (let bb = -2; bb <= 2; bb++) for (let a = -2; a <= 2; a++) if (has(I + a, J + bb)) { vx += a; vy += bb; } if (vx * 0.8 + vy > 0.5) { c = ring ? [80, 52, 104] : [126, 82, 160]; em = ring ? 30 : 70; } }
+      abuf.set(akey(I, J), [c, em, -2]);
+    }
+  }
+  for (const [k, [c, em]] of abuf) {
+    const I = Math.floor(k / 1024) - 256, J = (k % 1024) - 512, X = sx * AS + (f > 0 ? I : AS - 1 - I), Y = sy * AS + J;
+    D.hp(X, Y, white ? [255, 240, 235] : c, 255);
+    if (em || white) D.haux(X, Y, 0, white ? 200 : em);
   }
 }
 

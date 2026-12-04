@@ -11,7 +11,7 @@ const server = http.createServer((req, res) => { const p = path.join(root, decod
 const base = `http://localhost:${server.address().port}/`;
 const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const list = await (async () => {
-  const page = await b.newPage(); await page.goto(base + '?test');
+  const page = await b.newPage(); await page.goto(base + '?test&art=3');
   const r = await page.evaluate(async () => {
     const { FLOORS } = await import('/src/game/floors/index.js'), found = [];
     FLOORS.forEach((f, fi) => (f.zones || []).forEach((z) => (z.props || []).forEach((p, i) => { if (p.kind === 'breaker') found.push({ floor: fi + 1, zone: z.id, i, x: p.x, y: p.y }); })));
@@ -23,7 +23,7 @@ const list = await (async () => {
 async function shoot(L, bare, file) {
   const page = await b.newPage({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-  await page.goto(`${base}?play&test&zone=${L.zone}`);
+  await page.goto(`${base}?play&test&art=3&zone=${L.zone}`);
   await page.waitForFunction(() => window.__game && window.__step && __game.props, null, { timeout: 30000 });
   const info = await page.evaluate(({ L, bare }) => {
     const g = __game, br = g.props.list.filter((q) => q.kind === 'breaker')[0];
