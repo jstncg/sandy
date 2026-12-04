@@ -1,4 +1,4 @@
-// Gom Market district art (m1 Gom Market Gate, m2 Night Stalls, m3 Gutter Run). Owned by the Gom Market builder
+// Gom Market district art (m1 Gom Market Gate, m2 Night Stalls, m3 Gutter Run; stage 1 rooms m4-m6 from Justin's drawings). Owned by the Gom Market builder
 // (docs/DISTRICT-BUILD.md). Collision comes from docs/blockouts/m*.txt and is never changed here: this file only
 // paints what each tile already is (street, building mass, fire escape, awning, drain) and adds lights and life.
 // Look: the approved market detail pass. 1 to 3 key lights per screen, everything else falls to near-black, every
@@ -90,6 +90,7 @@ function paintSolids(room, L, matAt) {
   for (let ty = 0; ty < th; ty++) for (let tx = 0; tx < tw; tx++) {
     if (T(tx, ty) !== 1 || isDoor.has(tx + ',' + ty)) continue;
     const m = matAt(tx, ty);
+    if (m === 'skip') continue; // an unseen collision tile (m6's lid over the canal): the sky shows through
     const x0 = tx * TILE, y0 = ty * TILE;
     // distance in tiles to open air (for falloff into the mass)
     let depth = 4;
@@ -104,7 +105,7 @@ function paintSolids(room, L, matAt) {
   for (let ty = 0; ty < th; ty++) for (let tx = 0; tx < tw; tx++) {
     if (T(tx, ty) !== 1 || isDoor.has(tx + ',' + ty)) continue;
     const m = matAt(tx, ty), x0 = tx * TILE, y0 = ty * TILE;
-    if (m === 'void' || m === 'sky') continue;
+    if (m === 'void' || m === 'sky' || m === 'skip') continue;
     if (!T(tx, ty - 1) && m !== 'street') {
       const lip = LIP[m] || hex('#6a6672');
       L.rect(x0, y0, TILE, 1, shade(lip, 1.25)); L.rect(x0, y0 + 1, TILE, 1, shade(lip, 0.75)); L.rect(x0, y0 + 2, TILE, 1, shade(lip, 0.45));
@@ -541,7 +542,19 @@ function commonDyn(room, api, dyn, cam, A) {
   // live wires: the one look reserved for "this kills you": a white-hot electric blue core that never goes dark,
   // a violet halo, crawling arcs that jump up off the cable and bright sparks. Nothing else in the district uses it.
   for (const z of room.hazards) {
-    if (!vis(z.x, z.y)) continue;
+    if (!vis(z.x, z.y) || z.off) continue;
+    if (z.arc) { // live arcs (Justin's z, Dec 4): jagged white-blue bolts jumping top to bottom of the tile; a roll gets through
+      for (let k = 0; k < 2; k++) {
+        const fr = Math.floor(t * 24) + k * 7; let ax = z.x + 1 + Math.floor(hash2(z.x + k + z.y, fr) * (z.w - 2));
+        for (let j = 0; j < z.h; j++) {
+          ax += hash2(z.x + j, fr + j + z.y) < 0.33 ? -1 : hash2(z.x + j, fr + j + z.y) > 0.66 ? 1 : 0;
+          ax = Math.max(z.x, Math.min(z.x + z.w - 1, ax));
+          put(ax, z.y + j, hash2(ax, fr + j * 3) > 0.7 ? [255, 255, 255] : [130, 205, 255], 255, 255);
+          if (hash2(ax + 3, fr + j) > 0.8) put(ax + 1, z.y + j, [90, 120, 255], 200, 160);
+        }
+      }
+      continue;
+    }
     for (let i = 0; i < z.w; i++) {
       const wx = z.x + i, wy = z.y + 1 + Math.round(Math.sin(wx * 0.45 + t * 2) * 0.8);
       const hum = 0.7 + 0.3 * Math.sin(t * 40 + wx * 0.9);
@@ -632,8 +645,14 @@ function finish(room, layers, lights, A, extra = {}) {
   // Lights are culled to the ones that can reach the screen (every light costs a shadowed pass per pixel). Same flicker
   // rule as main.js allLights().
   // one buzzing electric light over each run of live wire, so the danger lights itself
-  const runs = [];
-  for (const z of room.hazards) { const r = runs[runs.length - 1]; if (r && Math.abs(r.y - z.y) < 1 && z.x <= r.x1 + 1) r.x1 = z.x + z.w; else runs.push({ x0: z.x, x1: z.x + z.w, y: z.y }); }
+  const runs = [], arcs = [];
+  for (const z of room.hazards.filter((q) => q.arc)) { // cluster touching arc tiles into boxes: one light per column of arcs
+    const b = arcs.find((q) => z.x <= q.x1 && z.x + z.w >= q.x0 && z.y <= q.y1 && z.y + z.h >= q.y0);
+    if (b) { b.x0 = Math.min(b.x0, z.x); b.x1 = Math.max(b.x1, z.x + z.w); b.y0 = Math.min(b.y0, z.y); b.y1 = Math.max(b.y1, z.y + z.h); }
+    else arcs.push({ x0: z.x, x1: z.x + z.w, y0: z.y, y1: z.y + z.h });
+  }
+  for (const b of arcs) lights.push({ id: 'arcs', x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2, radius: 46 + Math.max(b.x1 - b.x0, b.y1 - b.y0) * 0.7, r: 0.55, g: 0.85, b: 1.7, haze: 1.0, flicker: 0.3 });
+  for (const z of room.hazards.filter((q) => !q.arc)) { const r = runs[runs.length - 1]; if (r && Math.abs(r.y - z.y) < 1 && z.x <= r.x1 + 1) r.x1 = z.x + z.w; else runs.push({ x0: z.x, x1: z.x + z.w, y: z.y }); }
   for (const r of runs) lights.push({ id: 'wire', x: (r.x0 + r.x1) / 2, y: r.y - 6, radius: 40 + (r.x1 - r.x0) * 0.6, r: 0.7, g: 0.9, b: 1.6, haze: 1.0, flicker: 0.25 });
   const cull = (api) => {
     const g = api.game, cx = g.cam.x, cy = g.cam.y, out = [];
@@ -1338,7 +1357,613 @@ function drawStencil(L, x, y, s) {
     for (let j = 0; j < 5; j++) for (let i = 0; i < 3; i++) if (g[j * 3 + i] === '1') L.rect(x + k * 9 + i * 2, y + j * 2, 2, 2, hex('#8a8670'), 150);
   }
 }
-const STENCIL = { M: '101111111101101', S: '011100010001110', 1: '010110010010111', 3: '110001010001110' };
+const STENCIL = { M: '101111111101101', S: '011100010001110', P: '110101110100100', 1: '010110010010111', 2: '110001010100111', 3: '110001010001110' };
+
+// ---------------------------------------------------------------------------------------------------------------
+// Stage 1 rebuild (Dec 4, Justin's drawings, wide pass): m4 Gom Market Gate, m5 Gom Market Roofs, m6 Gom Market Shaft.
+// Collision comes from docs/blockouts/m4..m6.txt; every solid here is painted as the real thing it is (stall canopies,
+// a box truck, the gate tower and its jammed shutter, pallets, a scaffold, a car park, a billboard, fire escapes,
+// transformer cages, a pump house, a light well). Floor data: src/game/floors/floor1.js.
+
+// A steel walkway one solid tile thick (Kit stands on its top): lit wet lip, grating, a railing behind the walk line,
+// knee braces back to the wall at wallX, or posts down to postY.
+function catwalk(L, x0, x1, y, opts = {}) {
+  for (let x = x0; x < x1; x++) {
+    L.px(x, y, shade(D.metal, 1.55)); L.px(x, y + 1, shade(D.metal, 1.0)); L.px(x, y + 2, x % 2 ? D.metalDark : shade(D.metal, 0.75));
+    for (let j = 3; j < 7; j++) L.px(x, y + j, (x + j) % 3 === 0 ? hex('#0e0e12') : shade(D.metalDark, 0.85));
+    L.px(x, y + 7, shade(D.metal, 0.8));
+  }
+  for (let x = x0 + 6; x < x1; x += 16) L.rect(x, y + 3, 1, 4, shade(D.metal, 0.6)); // cross beams seen through the grating
+  L.wet(x0, y, x1 - x0, 2, 130);
+  if (opts.rail !== false) {
+    const ry = y - 11;
+    L.rect(x0, ry, x1 - x0, 1, shade(C.pole, 1.7)); L.rect(x0, ry + 5, x1 - x0, 1, shade(C.pole, 1.15));
+    for (let x = x0 + 1; x < x1; x += 12) L.rect(x, ry, 1, 11, shade(C.pole, 1.35));
+    L.wet(x0, ry, x1 - x0, 1, 60);
+  }
+  if (opts.wallX !== undefined) { // knee braces under the deck back to a wall face
+    const dir = opts.wallX < x0 + 4 ? 1 : -1;
+    for (let k = 0; k < 3; k++) { const bx = opts.wallX + dir * (14 + k * 40); if (bx < x0 || bx > x1) continue; L.line(bx, y + 8, opts.wallX, y + 8 + Math.abs(bx - opts.wallX) * 0.55, shade(C.pole, 1.2)); }
+  }
+  for (const px of opts.posts || []) { L.rect(px, y + 8, 2, opts.postY - y - 8, shade(C.pole, 1.2)); L.px(px, y + 8, shade(D.metal, 1.2)); }
+  pop(L, x0, y - 11, x1 - x0, 19);
+}
+
+// Corrugated steel canopy over a market stall (one solid tile Kit and thugs stand on): ridged edge with a lit wet lip,
+// a striped scalloped valance, steel poles to the street, a bulb on a cord. The stall itself goes on a street strip.
+function stallCanopy(L, x0, x1, y, gy, colA, colB) {
+  for (let x = x0; x < x1; x++) {
+    const ridge = (x - x0) % 4, k = ridge === 0 ? 0.78 : ridge === 2 ? 1.12 : 1;
+    for (let j = 0; j < 8; j++) L.px(x, y + j, shade(hex('#4c5058'), (j === 0 ? 1.65 : j === 1 ? 1.2 : 0.95 - j * 0.05) * k * (0.92 + hash2(x >> 2, j) * 0.12)));
+    if (hash2(x >> 3, y) < 0.3) for (let j = 2; j < 7; j++) if (hash2(x, j) < 0.5) L.px(x, y + j, C.rust, 150);
+  }
+  L.wet(x0, y, x1 - x0, 2, 150);
+  for (let x = x0 - 1; x < x1 + 1; x++) {
+    const c = Math.floor((x - x0 + 6) / 6) % 2 ? colA : colB, hh = 5 + ((x - x0 + 60) % 6 < 3 ? 1 : 0);
+    for (let j = 0; j < hh; j++) L.px(x, y + 8 + j, shade(c, (1 - j * 0.07) * ((x - x0) % 6 === 0 ? 0.8 : 1)));
+  }
+  for (const px of [x0 + 2, x1 - 4]) { L.rect(px, y + 13, 2, gy - y - 13, shade(C.pole, 1.4)); L.px(px, y + 13, shade(D.metal, 1.3)); L.rect(px - 1, gy - 2, 4, 2, D.metalDark); }
+  pop(L, x0 - 1, y, x1 - x0 + 2, 14);
+}
+
+// A parked box truck, side on, facing right (solid tiles x0..x1, y0..gy): cargo box with ribs and a faded board, a cab
+// with a dark windscreen, wheels, tail and marker lights, a lit wet roof edge (Kit can stand on it).
+function boxTruck(L, x0, x1, y0, gy, seed, col = hex('#5a5a62')) {
+  const cab = 22, bx1 = x1 - cab, by1 = gy - 8;
+  for (let y = y0; y < by1; y++) for (let x = x0; x < bx1; x++) {
+    let k = 0.82 + grime(x, y, seed) * 0.25; if ((x - x0) % 9 === 0) k *= 1.25; else if ((x - x0) % 9 === 1) k *= 0.7;
+    L.px(x, y, shade(col, k));
+  }
+  L.rect(x0, y0, bx1 - x0, 1, shade(col, 1.7)); L.rect(x0, y0 + 1, bx1 - x0, 1, shade(col, 1.25)); L.wet(x0, y0, bx1 - x0, 2, 150);
+  hanziBoard(L, x0 + 10, y0 + 7, Math.min(40, bx1 - x0 - 20), 10, seed, shade(hex('#2a3a52'), 1.1), shade(D.ink, 0.8));
+  for (let x = x0 + 2; x < bx1 - 2; x += 5 + Math.floor(hash2(x, seed) * 5)) streak(L, x, y0 + 2, 6 + Math.floor(hash2(x, 3) * 14), 70);
+  L.rect(x0, y0 + 4, 2, 4, hex('#ff3a30')); L.emit(x0, y0 + 4, 2, 4, 200); // tail light
+  L.rect(x0, by1, x1 - x0, 2, shade(D.metalDark, 0.9)); // chassis rail
+  // cab
+  for (let y = y0 + 6; y < by1; y++) for (let x = bx1; x < x1; x++) {
+    const slope = x > x1 - 6 && y < y0 + 6 + (x - (x1 - 6)) * 2;
+    if (slope) continue;
+    L.px(x, y, shade(hex('#6a2a2e'), 0.8 + grime(x, y, seed + 1) * 0.3));
+  }
+  L.rect(bx1 + 3, y0 + 9, 12, 7, hex('#121820')); L.rect(bx1 + 4, y0 + 10, 4, 1, hex('#5a6a80')); // windscreen + glint
+  L.rect(bx1, y0 + 6, x1 - bx1 - 5, 1, shade(hex('#6a2a2e'), 1.6)); L.wet(bx1, y0 + 6, x1 - bx1 - 5, 1, 120);
+  L.rect(x1 - 2, by1 - 7, 2, 3, hex('#ffd08a')); L.emit(x1 - 2, by1 - 7, 2, 3, 220); // headlight
+  L.rect(bx1 + 1, y0 + 18, 10, 1, shade(D.metal, 1.1)); L.px(bx1 + 13, y0 + 19, shade(D.metal, 1.4)); // door line + handle
+  // under the chassis: dark, then wheels
+  for (let y = by1 + 2; y < gy; y++) for (let x = x0; x < x1; x++) L.px(x, y, hex('#08080b'));
+  for (const wx of [x0 + 12, bx1 - 10, x1 - 9]) {
+    for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) { const d = Math.hypot(i, j); if (d <= 5 && gy - 5 + j < gy) L.px(wx + i, gy - 5 + j, d > 3.6 ? hex('#16161a') : d > 1.6 ? hex('#3a3a40') : hex('#6a6a70')); }
+  }
+  pop(L, x0, y0, x1 - x0, gy - y0);
+}
+
+// Shrink-wrapped goods on pallets (solid stack): pallet slats, cardboard cases with tape and labels, a plastic sheen.
+function palletStack(L, x0, x1, y0, gy, seed) {
+  const r = rng(seed);
+  for (let y = gy; y > y0; y -= 10) {
+    const py = y - 3; // pallet
+    for (let x = x0; x < x1; x++) { L.px(x, py, shade(C.wood, 1.2)); L.px(x, py + 1, (x - x0) % 9 < 3 ? shade(C.wood, 0.8) : hex('#0c0a0a')); L.px(x, py + 2, shade(C.wood, 0.9)); }
+    const top = Math.max(y0, y - 10);
+    for (let bx = x0; bx < x1; bx += 12) {
+      const bw = Math.min(12, x1 - bx), c = r.pick([hex('#5a4630'), hex('#4e3e2c'), hex('#62503a')]);
+      for (let j = top; j < py; j++) for (let i = 0; i < bw; i++) L.px(bx + i, j, shade(c, (i === 0 ? 0.7 : 1) * (0.9 + hash2(bx + i, j) * 0.15)));
+      L.rect(bx + 4, top, 3, py - top, shade(hex('#8a7a5a'), 0.9)); // tape
+      if (r() < 0.5) L.rect(bx + 2, top + 2, 4, 3, shade(D.paper, 0.9));
+    }
+    for (let x = x0; x < x1; x += 2) if (hash2(x, y) < 0.35) L.px(x, top + 1 + Math.floor(hash2(x, 1) * 5), hex('#9aa4b0'), 90); // wrap sheen
+  }
+  L.rect(x0, y0, x1 - x0, 1, shade(hex('#8a7a5a'), 1.4)); L.wet(x0, y0, x1 - x0, 2, 120);
+  pop(L, x0, y0, x1 - x0, gy - y0);
+}
+
+// Tube-and-clamp scaffold against a wall, carrying a plank deck at y (a one-way platform): standards, ledgers, braces,
+// toe board, a green debris net on one bay, a clamp lamp.
+function scaffold(L, x0, x1, y, gy, opts = {}) {
+  const tube = shade(hex('#6a6c70'), 1.0);
+  for (let x = x0; x <= x1 - 2; x += 18) { L.rect(x, y - 22, 2, gy - y + 22, tube); L.px(x, y - 22, shade(tube, 1.5)); L.rect(x - 1, gy - 2, 4, 2, D.metalDark); }
+  for (let ly = y + 24; ly < gy - 6; ly += 24) { L.rect(x0, ly, x1 - x0, 1, tube); for (let x = x0; x < x1 - 18; x += 18) L.line(x + 1, ly, x + 17, ly + 23 > gy ? gy : ly + 23, shade(tube, 0.8)); }
+  L.rect(x0, y - 22, x1 - x0, 1, shade(tube, 1.4)); L.rect(x0, y - 11, x1 - x0, 1, tube); // guard rails
+  // the deck: planks with a lit wet lip, a toe board, the ends of the boards
+  for (let x = x0 - 2; x < x1 + 2; x++) { L.px(x, y, shade(hex('#8a6a44'), 1.35)); L.px(x, y + 1, shade(hex('#6a4e34'), (x % 11 === 0) ? 0.6 : 1)); L.px(x, y + 2, hex('#2a2018')); }
+  L.rect(x0, y - 4, x1 - x0, 3, shade(hex('#5a4630'), 0.9)); L.wet(x0 - 2, y, x1 - x0 + 4, 2, 130);
+  if (opts.net) for (let j = y + 4; j < gy - 4; j++) for (let x = opts.net[0]; x < opts.net[1]; x++) if ((x + j) % 3 === 0 || (x - j) % 3 === 0) L.px(x, j, hex('#2a5a3a'), 120);
+  pop(L, x0 - 2, y - 22, x1 - x0 + 4, gy - y + 22);
+}
+
+// A big lit billboard panel with a bulb rim, giant invented glyphs and a sub line; emissive (light comes from the room
+// light list). Frame and a short service ladder.
+function billboard(L, x, y, w, h, seed, tube, panel) {
+  L.rect(x - 3, y - 3, w + 6, h + 6, hex('#141218')); L.rect(x - 3, y - 3, w + 6, 1, hex('#3a3640'));
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { L.px(x + i, y + j, shade(panel, 0.75 + 0.25 * bayer(x + i, y + j) + (j < 2 ? 0.3 : 0))); L.aux(x + i, y + j, 0, 70); }
+  const n = Math.max(1, Math.floor((w - 8) / 22)), gw = Math.floor((w - 8) / n);
+  for (let k = 0; k < n; k++) hangulSyllable((qx, qy) => { for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const px = x + 4 + (qx - (x + 4 + k * gw)) * 2 + k * gw + dx, py = y + 5 + (qy - (y + 5)) * 2 + dy; if (px < x + w - 2 && py < y + h - 8) { L.px(px, py, tube); L.aux(px, py, 0, 255); } } }, x + 4 + k * gw, y + 5, Math.floor(gw / 2) - 1, Math.floor((h - 14) / 2), seed + k * 5);
+  for (let i = 4; i < w - 4; i += 3) { L.px(x + i, y + h - 5, shade(tube, 0.75)); L.aux(x + i, y + h - 5, 0, 180); }
+  for (let i = -2; i < w + 2; i += 4) { L.px(x + i, y - 2, hex('#fff0d0')); L.aux(x + i, y - 2, 0, 230); L.px(x + i, y + h + 1, hex('#fff0d0')); L.aux(x + i, y + h + 1, 0, 160); }
+}
+
+// A yellow high-voltage triangle with a black bolt.
+function voltSign(L, x, y) {
+  for (let j = 0; j < 8; j++) for (let i = -j / 2 - 0.5; i <= j / 2 + 0.5; i++) L.px(x + Math.round(i), y + j, j === 7 ? shade(D.hazard, 0.8) : shade(D.hazard, 1.35));
+  for (const [dx, dy] of [[0, 2], [0, 3], [-1, 4], [0, 4], [0, 5], [1, 5]]) L.px(x + dx, y + dy, hex('#121010'));
+  pop(L, x - 4, y, 9, 8);
+}
+
+// A side-on parked car in shadow (car park): body, glasshouse, wheels, a glint on the roofline, a tail light.
+function parkedCar(L, x, gy, col, faceLeft = true) {
+  const w = 44;
+  for (let i = 0; i < w; i++) {
+    const roof = i > 10 && i < 32 ? gy - 15 : gy - 9 + (i < 4 || i > w - 4 ? 2 : 0);
+    for (let y = roof; y < gy - 3; y++) L.px(x + i, y, shade(col, (y === roof ? 1.5 : 0.85) * (0.9 + hash2(x + i, y) * 0.1)));
+  }
+  L.rect(x + 13, gy - 13, 8, 4, hex('#101822')); L.rect(x + 22, gy - 13, 8, 4, hex('#101822')); L.px(x + 14, gy - 13, hex('#6a7a90'));
+  for (const wx of [x + 8, x + w - 9]) for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) if (Math.hypot(i, j) <= 3.2) L.px(wx + i, gy - 3 + j, Math.hypot(i, j) > 1.6 ? hex('#121216') : hex('#4a4a50'));
+  const tx = faceLeft ? x + w - 2 : x; L.rect(tx, gy - 9, 2, 2, hex('#a02028')); L.emit(tx, gy - 9, 2, 2, 120);
+  pop(L, x, gy - 15, w, 15);
+}
+
+// Chain-link fence panel (see-through diagonal mesh) with a top rail.
+function chainLink(L, x0, x1, y0, y1, a = 130) {
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if ((x + y) % 4 === 0 || (x - y + 400) % 4 === 0) L.px(x, y, hex('#7a7e86'), a);
+  L.rect(x0, y0, x1 - x0, 1, shade(D.metal, 1.2));
+}
+
+// A transformer cage in the canal: a steel roof deck (one solid tile: Kit stands on it), corner posts, mesh panels,
+// porcelain insulators and a transformer body behind the live arcs (the arcs themselves are drawn live), warning signs.
+function transformerCage(L, x0, x1, y, gy, ax0, ax1, seed) {
+  for (let x = x0 - 2; x < x1 + 2; x++) for (let j = 0; j < 8; j++) L.px(x, y + j, shade(hex('#55585e'), (j === 0 ? 1.7 : j === 1 ? 1.2 : j === 7 ? 0.55 : 0.85) * ((x - x0) % 6 === 0 ? 0.8 : 1)));
+  L.wet(x0 - 2, y, x1 - x0 + 4, 2, 150);
+  for (let x = x0; x < x1; x += 8) { L.px(x, y + 3, hex('#d8c040')); L.px(x + 1, y + 3, hex('#141210')); } // hazard edge
+  // back: the transformer tank with cooling fins and three insulator stacks over the arcs
+  for (let yy = y + 8; yy < gy; yy++) for (let x = ax0 - 6; x < ax1 + 6; x++) L.px(x, yy, shade(hex('#2a2c32'), (x - ax0 + 6) % 3 === 0 ? 1.3 : 0.85));
+  for (let k = 0; k < 3; k++) { const ix = ax0 + 4 + k * Math.floor((ax1 - ax0 - 8) / 2); for (let j = 0; j < 10; j++) L.rect(ix - (j % 3 === 1 ? 2 : 1), y + 9 + j, j % 3 === 1 ? 5 : 3, 1, shade(hex('#c8c4b8'), j % 3 === 1 ? 1 : 0.7)); }
+  L.rect(ax0 - 6, gy - 4, ax1 - ax0 + 12, 4, shade(C.concrete, 0.8)); // plinth
+  // mesh over the parts without arcs, posts at the corners and both sides of the arc bay
+  chainLink(L, x0 + 2, ax0 - 1, y + 8, gy); chainLink(L, ax1 + 1, x1 - 2, y + 8, gy);
+  for (const px of [x0, ax0 - 2, ax1, x1 - 2]) { L.rect(px, y + 8, 2, gy - y - 8, shade(C.pole, 1.4)); L.px(px, y + 8, shade(D.metal, 1.5)); }
+  voltSign(L, x0 + 10, y + 22); voltSign(L, x1 - 10, y + 22);
+  hanziBoard(L, x0 + 4, gy - 22, 16, 8, seed, shade(D.hazard, 0.6), hex('#141210'));
+  pop(L, x0 - 2, y, x1 - x0 + 4, gy - y);
+}
+
+// Paint a puddle strip on a floor line (reflective, recorded as a room puddle for splashes).
+function puddles(room, L, gy, spans) {
+  for (const [a, b] of spans) {
+    room.puddles.push([a, b]);
+    for (let x = a; x <= b; x++) { const e = Math.min(x - a, b - x) < 3; for (let y = gy; y < gy + (e ? 2 : 4); y++) { L.px(x, y, C.puddle); L.aux(x, y, 1, 255); L.aux(x, y, 2, y - gy); } }
+  }
+}
+
+// m4 Gom Market Gate (150x45, Justin's drawing 1): the market street at night. Stall canopies, a box truck, the gate
+// tower over the street with its shutter jammed two tiles open and a torn cable arcing under it, then the climb east:
+// pallets, a scaffold, the car park (two decks), the gate tower walkway, a billboard catwalk, the stair hut door.
+function buildM4(room) {
+  const { w, h } = room, gy = 41 * TILE; // 328
+  const play = createLayer(w, h), front = createLayer(w, h);
+  const layers = parallax(room, 0.22, 0.5, { fogAt: 0.42, seed: 404 });
+  const A = { acs: [], drips: [], steam: [], gush: [], flags: [], flick: [], beacons: [], fish: [] };
+
+  // back facades along the street (the car park and the gate tower are solid and painted over them below)
+  const fx = facades(play, [
+    { x0: 8, x1: 150, kind: 'brick', roof: 36 },
+    { x0: 150, x1: 318, kind: 'plaster', roof: 92 },
+    { x0: 318, x1: 470, kind: 'tile', roof: 28 },
+    { x0: 470, x1: 576, kind: 'brick', roof: 128, bare: true },
+    { x0: 640, x1: 790, kind: 'brick', roof: 22 },
+    { x0: 790, x1: 896, kind: 'plaster', roof: 70 },
+  ], gy, {
+    lit: [[44, 100], [240, 170], [398, 66], [700, 96], [830, 120]], tv: [356, 168],
+    noWin: [[88, 190, 130, 270], [590, 0, 640, 330], [640, 180, 900, 215], [876, 90, 960, 175]],
+  });
+  A.acs.push(...fx.acs); A.beacons.push(...fx.beacons); A.tv = fx.tv;
+  // cables strung across the street high up
+  const cr = rng(404);
+  for (let k = 0; k < 7; k++) { const x0 = cr.int(0, 520), x1 = x0 + cr.int(90, 200); play.cable(x0, cr.int(120, 200), x1, cr.int(120, 200), cr.int(6, 16), C.cable); }
+  for (let k = 0; k < 3; k++) { const x0 = cr.int(640, 900), x1 = x0 + cr.int(60, 140); play.cable(x0, cr.int(40, 90), x1, cr.int(40, 90), cr.int(6, 12), C.cable); }
+  laundry(play, 160, 300, 150, 41); A.flags.push({ x: 200, y: 152, w: 5, h: 7, c: hex('#5a3a4a') });
+
+  // ---- street level shops (strip painters draw against y = 224) ----
+  const S = strip(w);
+  shutterFront(S, 14, 70, 182, 1); awning(S, 12, 88, 172, C.awnRed, C.awnCream);
+  stool(S, 40, C.stoolRed); stool(S, 58, C.stoolBlue); bucket(S, 10, D.crateBlue); plant(S, 92, GY0, 5, 1);
+  shutterFront(S, 136, 76, 176, 2);
+  stall(S, 134, 202, { fruit: true }); plasticCrate(S, 112, GY0 - 8, 12, 8, D.crateRed);
+  shutterFront(S, 226, 66, 178, 3); hanziBoard(S, 228, 160, 62, 12, 33, D.boardGreen, D.ink);
+  binBag(S, 296, 12, 9, 7); wheelieBin(S, 308);
+  shutterFront(S, 330, 70, 176, 4);
+  stall(S, 326, 402, { cloth: [330, 360] }); styroBox(S, 404, GY0 - 7, 12, 7, 9);
+  scooter(S, 420); bicycle(S, 444);
+  poster(S, 542, 170, 10, 14, 5); poster(S, 554, 176, 8, 10, 6); gasCan(S, 548);
+  shutterFront(S, 650, 50, 174, 5); shutterFront(S, 712, 46, 178, 6);
+  hanziBoard(S, 652, 156, 46, 12, 61, D.boardRed, D.ink, true);
+  binBag(S, 760, 12, 8, 8); bottleCrate(S, 774, GY0 - 7); cardboard(S, 786, GY0 - 10, 14, 10, 4);
+  blit(play, S, gy - GY0);
+  { const L2 = strip(w); const p = streetlight(L2, 262, 92); blit(play, L2, gy - GY0); play.cable(p.topX + 9, p.topY - 3 + gy - GY0, 470, 150, 14, C.cable); }
+
+  // neon: the start shop's magenta blade sign, a small amber one at the tile block
+  const sg1 = sign(play, 96, 196, 12, 52, 3, NEON.magenta.tube, NEON.magenta.glow);
+  A.flick.push({ x: 100, y: 220, px: sg1[sg1.length - 1], seed: 4 });
+  sign(play, 452, 160, 10, 40, 8, NEON.amber.tube, NEON.amber.glow);
+  A.drips.push(drainPipe(play, 146, 40, gy - 2));
+
+  // ---- solids ----
+  paintSolids(room, play, (tx, ty) => {
+    if (tx === 0 && ty < 41) return 'skip';
+    if (tx === 149 && ty < 14) return 'skip';
+    if (ty >= 41) return 'street';
+    if (tx >= 72 && tx <= 79) return 'concrete';
+    if (tx >= 112) return 'concrete';
+    return 'brick';
+  });
+  streetGround(play, 8, w - 8, gy, h);
+  puddles(room, play, gy, [[236, 280], [540, 568], [660, 700], [1010, 1060]]);
+
+  // stall canopies (rows 38) and the box truck (58..66, rows 37..40)
+  stallCanopy(play, 128, 208, 304, gy, C.awnGreen, C.awnCream);
+  stallCanopy(play, 320, 408, 304, gy, C.awnRed, C.awnCream);
+  cageLamp(play, 168, 320, 6); cageLamp(play, 364, 320, 6, hex('#ffc890'));
+  boxTruck(play, 464, 536, 296, gy, 7);
+
+  // ---- the gate tower (72..79, y 0..312): concrete piers, the name board, the giant GOM blade sign, the shutter jammed
+  // 16 px off the street, the torn cable under it (the live arcs are drawn live), hazard plates ----
+  {
+    const x0 = 576, x1 = 640, yb = 312;
+    for (let y = 0; y < yb; y++) for (let x = x0; x < x1; x++) {
+      const pier = x - x0 < 8 || x1 - x < 8;
+      let c = shade(pier ? hex('#3c3a44') : hex('#34323c'), (0.8 + grime(x, y, 72) * 0.3) * (0.92 + hash2(x, y) * 0.1));
+      if (!pier && y % 32 === 0) c = shade(c, 0.6);
+      if (pier && (x - x0 === 7 || x1 - x === 8)) c = shade(c, 0.55);
+      play.px(x, y, c);
+    }
+    for (let x = x0 + 2; x < x1 - 2; x += 3) streak(play, x, 4 + Math.floor(hash2(x, 1) * 40), 20 + Math.floor(hash2(x, 2) * 60), 60);
+    for (let y = 0; y < yb; y++) { play.px(x0 - 1, y, hex('#0a090d')); play.px(x1, y, hex('#0a090d')); play.px(x0, y, shade(hex('#7a7886'), 0.9 + hash2(1, y >> 1) * 0.2)); play.px(x1 - 1, y, shade(hex('#5a5866'), 0.9)); }
+    play.wet(x0, 0, 1, yb, 110); play.wet(x1 - 1, 0, 1, yb, 80);
+    for (let y = 40; y < yb - 60; y += 52) { play.rect(x0, y, 8, 2, shade(hex('#5a5866'), 1.1)); play.rect(x1 - 8, y, 8, 2, shade(hex('#4a4856'), 1.0)); } // pier bands
+    for (let y = 24; y < 200; y += 48) { play.rect(x0 + 10, y, x1 - x0 - 20, 14, hex('#121118')); window_(play, x0 + 14, y + 1, y === 72, 70 + y); window_(play, x0 + 40, y + 1, false, 71 + y); }
+    // the GOM blade sign hangs off the tower's west pier (magenta, the district landmark)
+    const gs = sign(play, x0 - 14, 112, 14, 76, 61, NEON.magenta.tube, NEON.magenta.glow);
+    A.flick.push({ x: x0 - 8, y: 150, px: gs[1], seed: 9 });
+    hanziBoard(play, x0 + 6, 222, x1 - x0 - 12, 14, 72, D.boardRed, hex('#e8d0a0'), true);
+    // shutter housing and the jammed roll shutter
+    play.rect(x0 + 2, 244, x1 - x0 - 4, 8, shade(C.shutter, 0.7)); play.rect(x0 + 2, 244, x1 - x0 - 4, 1, shade(C.shutter, 1.2));
+    for (let y = 252; y < yb; y++) for (let x = x0 + 4; x < x1 - 4; x++) {
+      const s = (y - 252) % 4; let c = shade(C.shutter, s === 0 ? 1.25 : s === 3 ? 0.55 : 0.9);
+      if (hash2(x >> 2, y >> 2) < 0.08) c = shade(C.rust, 1.1);
+      play.px(x, y, c);
+    }
+    tag(play, x0 + 8, 266, 77, hex('#4a8a8a'), 170);
+    play.rect(x0 + 4, yb - 2, x1 - x0 - 8, 2, shade(D.metal, 1.4)); // bottom bar, bent
+    play.line(x0 + 20, yb - 1, x0 + 34, yb - 3, shade(D.metal, 0.8));
+    voltSign(play, x0 - 6, 286); voltSign(play, x1 + 5, 286);
+    // the torn cable: hangs out of the housing on the east pier and lies across the street under the shutter
+    play.line(x1 - 6, 252, x1 - 2, 300, C.cable); play.line(x1 - 2, 300, x1 - 10, gy - 1, C.cable);
+    for (let x = x0 + 2; x < x1 - 4; x++) play.px(x, gy - 1 - Math.round(Math.abs(Math.sin(x * 0.2)) * 1.2), hex('#1a1820'));
+    play.rect(x0 - 2, yb, 4, 2, shade(D.metal, 0.9)); play.rect(x1 - 2, yb, 4, 2, shade(D.metal, 0.9));
+    // the tower walkway (row 25, x 640..864): steel catwalk with knee braces back to the east pier
+    catwalk(play, 640, 864, 200, { wallX: 640 });
+    bulkhead(play, 652, 176, hex('#ffe2b0'));
+  }
+
+  // ---- east of the gate: pallets (88..93, rows 37..40), scaffold deck (100..106, row 33) ----
+  palletStack(play, 704, 752, 296, gy, 88);
+  scaffold(play, 800, 856, 264, gy, { net: [820, 838] });
+  cageLamp(play, 846, 282, 8, hex('#ffd890'));
+
+  // ---- the car park (112..148): deck 1 (rows 29..30), the roof (rows 17..18), the stair hut (rows 10..13) ----
+  {
+    const cx0 = 896, cx1 = 1192;
+    const band = (x0, y0, y1, n) => { // one storey's back wall: dark concrete, a painted band, the level number
+      for (let y = y0; y < y1; y++) for (let x = x0; x < cx1; x++) play.px(x, y, shade(hex('#26262e'), (0.85 + grime(x, y, n) * 0.25) * (y > y1 - 10 ? 0.75 : 1)));
+      play.rect(x0, y0 + 16, cx1 - x0, 3, shade(D.hazard, 0.55));
+      drawStencil(play, x0 + 26, y0 + 26, 'P' + n);
+      for (let x = x0 + 4; x < cx1 - 8; x += 80) { // columns in front of the back wall
+        play.rect(x, y0, 10, y1 - y0, shade(hex('#3a3a44'), 1.0)); play.rect(x, y0, 1, y1 - y0, shade(hex('#5a5a66'), 1)); play.rect(x + 9, y0, 1, y1 - y0, hex('#1c1c22'));
+        for (let y = y1 - 18; y < y1 - 2; y += 4) play.rect(x, y, 10, 2, (y >> 2) % 2 ? shade(D.hazard, 0.8) : hex('#141414'));
+        pop(play, x, y0, 10, y1 - y0);
+      }
+      for (let x = x0 + 30; x < cx1 - 20; x += 40) { play.rect(x, y0 + 2, 18, 2, hex('#cfefff')); play.emit(x, y0 + 2, 18, 2, x % 80 < 40 ? 255 : 90); } // strip lights
+    };
+    band(cx0, 248, gy, 1);
+    band(960, 152, 232, 2);
+    parkedCar(play, 1030, gy, hex('#3a4a5a')); parkedCar(play, 1120, gy, hex('#5a2a2e'), false);
+    parkedCar(play, 1080, 232, hex('#4a4a52'));
+    play.line(1140, 232, 1192, 200, shade(C.concrete, 0.9)); play.line(1140, 231, 1192, 199, shade(C.concrete, 1.3)); // ramp up the back
+    // slab faces: a hazard-striped edge and a dripping underside
+    for (const [a, b, y] of [[cx0, 1192, 232], [960, 1192, 136]]) {
+      for (let x = a; x < b; x++) if (Math.floor(x / 6) % 2) play.px(x, y + 9, shade(D.hazard, 0.9));
+      for (let x = a + 6; x < b; x += 23) A.drips.push({ x, y: y + 16 });
+    }
+    hanziBoard(play, 1010, 236, 44, 10, 91, D.boardBlue, D.ink);
+    // the stair hut (rows 10..13 solid) and its door at the east edge (rows 14..16)
+    for (let y = 112; y < 136; y++) for (let x = 1144; x < 1192; x++) play.px(x, y, shade(hex('#34323a'), 0.85 + grime(x, y, 5) * 0.25));
+    play.rect(1180, 112, 12, 24, hex('#d8b070')); play.emit(1180, 112, 12, 24, 120); play.rect(1182, 116, 8, 20, hex('#f0d8a0')); // lit stairwell through the door
+    play.rect(1178, 112, 2, 24, D.frame);
+    play.rect(1158, 116, 12, 6, hex('#0a1a12')); for (let i = 0; i < 10; i++) for (let j = 0; j < 4; j++) if ((i + j) % 3) { play.px(1159 + i, 117 + j, hex('#3ac878')); play.emit(1159 + i, 117 + j, 1, 1, 120); }
+    waterTank(play, 976, 136, 18, 13); acBox(play, 1036, 125, 4, true); acBox(play, 1054, 125, 5, false);
+    play.rect(1120, 96, 1, 40, shade(C.pole, 1.3)); A.beacons.push([1120, 95]);
+    play.line(1120, 96, 1104, 135, hex('#202024')); play.line(1120, 96, 1134, 135, hex('#202024'));
+  }
+  // the billboard on the car park's west corner and its catwalk (row 21, one-way)
+  billboard(play, 884, 98, 64, 58, 31, hex('#9ff8ee'), shade(C.teal, 0.32));
+  for (const lx of [896, 936]) { play.rect(lx, 176, 2, 56, shade(C.pole, 1.1)); play.line(lx, 176, lx + 14, 230, shade(C.pole, 0.8)); }
+  catwalk(play, 880, 936, 168, { rail: false });
+  play.rect(880, 157, 56, 1, shade(C.pole, 1.6)); for (let x = 881; x < 936; x += 9) play.rect(x, 157, 1, 11, shade(C.pole, 1.3));
+
+  // ---- foreground and life ----
+  tag(play, 18, gy - 30, 21, hex('#7a4a8a')); tag(play, 232, gy - 34, 22, hex('#3a7a8a')); tag(play, 652, gy - 30, 23, hex('#8a4a4a'));
+  foreClutter(front, [[60, 'crates', 2], [430, 'bin', 3], [770, 'crates', 4], [1090, 'bin', 5]], h);
+  front.cable(150, 3, 470, 10, 16, hex('#0c0c10')); front.cable(660, 2, 880, 12, 12, hex('#0c0c10'));
+  A.steam.push({ x: 540, y: gy - 2, w: 12, h: 40, n: 16 }, { x: 1130, y: 248, w: 10, h: 30, n: 12 });
+  A.gush.push({ x: 1190, y: 248, len: 80 });
+
+  const lights = [
+    { id: 'sign1', x: 102, y: 222, radius: 120, r: 1.5, g: 0.3, b: 1.05, haze: 0.9, flicker: 0.04 },
+    { id: 'canopy1', x: 168, y: 324, radius: 72, r: 1.5, g: 1.0, b: 0.55, haze: 0.5 },
+    { id: 'street1', x: 250, y: gy - 128, radius: 200, r: 1.7, g: 0.95, b: 0.42, haze: 0.5, cone: 0.62, dirX: 0.05, dirY: 1 },
+    { id: 'canopy2', x: 364, y: 324, radius: 72, r: 1.5, g: 0.9, b: 0.5, haze: 0.5 },
+    { id: 'amber', x: 457, y: 180, radius: 90, r: 1.5, g: 0.9, b: 0.35, haze: 0.8 },
+    { id: 'gom', x: 568, y: 150, radius: 175, r: 1.5, g: 0.3, b: 1.05, haze: 0.9 },
+    { id: 'walk', x: 652, y: 180, radius: 120, r: 1.45, g: 1.05, b: 0.7, haze: 0.6 },
+    { id: 'scaffold', x: 846, y: 284, radius: 90, r: 1.5, g: 1.0, b: 0.5, haze: 0.6 },
+    { id: 'p1', x: 1040, y: 256, radius: 140, r: 0.8, g: 1.1, b: 1.3, haze: 0.4, flicker: 0.02 },
+    { id: 'billboard', x: 916, y: 128, radius: 165, r: 0.25, g: 1.15, b: 1.05, haze: 0.9 },
+    { id: 'p2', x: 1080, y: 160, radius: 110, r: 0.8, g: 1.1, b: 1.3, haze: 0.4 },
+    { id: 'door', x: 1184, y: 122, radius: 80, r: 1.5, g: 1.05, b: 0.6, haze: 0.6 },
+  ];
+  return finish(room, { ...layers, play, front }, lights, A, {
+    ambient: [0.15, 0.13, 0.2],
+    drips: [[128, 208, 312, gy], [320, 408, 312, gy], [896, 1192, 248, gy]],
+  });
+}
+
+// Rooftop clutter on a roof line ry between x0 and x1 (behind the walk line): parapet rail, a tank, vents, an antenna
+// with a beacon, a satellite dish, a stair hut. Returns beacon points.
+function roofTop(L, x0, x1, ry, seed, opts = {}) {
+  const r = rng(seed), out = [];
+  for (let x = x0 + 2; x < x1 - 2; x += 5) L.rect(x, ry - 5, 1, 5, C.pole);
+  L.rect(x0 + 2, ry - 6, x1 - x0 - 4, 1, shade(C.pole, 1.4));
+  if (opts.hut) { const [hx, hw] = opts.hut; L.rect(hx, ry - 22, hw, 22, shade(C.concrete, 0.75)); L.rect(hx - 1, ry - 23, hw + 2, 2, shade(C.concrete, 1.15)); L.rect(hx + 4, ry - 16, 7, 16, D.frame); L.rect(hx + 5, ry - 15, 5, 15, hex('#2a2c32')); pop(L, hx, ry - 23, hw, 23); }
+  if (opts.tank) waterTank(L, opts.tank, ry, 18, 13);
+  for (let k = 0; k < (opts.vents ?? 2); k++) { const vx = r.int(x0 + 6, x1 - 16); L.rect(vx, ry - 7, 8, 7, shade(C.concrete, 0.8)); L.rect(vx - 1, ry - 8, 10, 1, D.metal); pop(L, vx - 1, ry - 8, 10, 8); }
+  if (opts.antenna) { const ax = opts.antenna; L.rect(ax, ry - 40, 1, 40, shade(C.pole, 1.2)); for (let j = ry - 38; j < ry - 8; j += 6) L.rect(ax - 3, j, 7, 1, shade(C.pole, 1.2)); L.line(ax, ry - 40, ax - 14, ry - 1, hex('#202024')); L.line(ax, ry - 40, ax + 12, ry - 1, hex('#202024')); out.push([ax, ry - 41]); }
+  if (opts.dish) { const dx = opts.dish; for (let k = 0; k < 9; k++) L.px(dx + k, ry - 6 - Math.round(Math.abs(k - 4) * 0.8), hex('#7a7a80')); L.rect(dx + 4, ry - 5, 1, 5, C.pole); }
+  return out;
+}
+
+// m5 Gom Market Roofs (150x40, Justin's drawing 2): the tenement roof start, its fire escape, the billboard walkway on a
+// steel truss, the market tower (roof, arcade passage at street level, the wall laser on its east face), a van, the
+// right block's fire escape landing and roof, out east over the roof.
+function buildM5(room) {
+  const { w, h } = room, gy = 34 * TILE; // 272
+  const play = createLayer(w, h), front = createLayer(w, h);
+  const layers = parallax(room, 0.25, 0.55, { fogAt: 0.4, seed: 505 });
+  const A = { acs: [], drips: [], steam: [], gush: [], flags: [], flick: [], beacons: [], fish: [] };
+
+  // back facades between the masses
+  const fx = facades(play, [
+    { x0: 192, x1: 424, kind: 'brick', roof: 18 },
+    { x0: 648, x1: 780, kind: 'plaster', roof: 60 },
+    { x0: 780, x1: 896, kind: 'tile', roof: 96 },
+  ], gy, { lit: [[214, 60], [700, 120], [820, 160]], tv: [740, 196], noWin: [[240, 80, 384, 280], [396, 170, 424, 240]] });
+  A.acs.push(...fx.acs); A.beacons.push(...fx.beacons); A.tv = fx.tv;
+  const cr = rng(505);
+  for (let k = 0; k < 5; k++) { const x0 = cr.int(640, 1000), x1 = x0 + cr.int(80, 180); play.cable(x0, cr.int(60, 150), x1, cr.int(60, 150), cr.int(6, 14), C.cable); }
+
+  // street level shops in the gaps
+  const S = strip(w);
+  shutterFront(S, 652, 56, 176, 11); hanziBoard(S, 654, 158, 52, 12, 71, D.boardBlue, D.ink);
+  shutterFront(S, 790, 44, 180, 12); binBag(S, 838, 12, 9, 3); plasticCrate(S, 852, GY0 - 8, 12, 8, D.crateBlue);
+  meterBox(S, 708, 186, 2); poster(S, 724, 178, 9, 13, 8);
+  binBag(S, 200, 12, 9, 4); wheelieBin(S, 214); cardboard(S, 384, GY0 - 10, 14, 10, 6); bucket(S, 402, D.crateRed);
+  blit(play, S, gy - GY0);
+  { const L2 = strip(w); streetlight(L2, 712, 96); blit(play, L2, gy - GY0); }
+
+  // ---- solids ----
+  paintSolids(room, play, (tx, ty) => {
+    if (tx === 0 && ty < 16) return 'skip';
+    if (ty >= 34) return 'street';
+    if (tx <= 23) return 'brick';
+    if (tx >= 53 && tx <= 80) return 'tile';
+    return 'plaster';
+  });
+  streetGround(play, 0, w, gy, h);
+  puddles(room, play, gy, [[300, 340], [690, 730], [820, 846]]);
+
+  // ---- the tenement (0..23, roof y 128): window rows, a shop at street level, roof clutter, the fire escape ----
+  blockFace(play, 0, 128, 192, 236, 501, { lit: [[30, 146], [118, 206]], off: 2 });
+  { const T2 = strip(w); shutterFront(T2, 20, 64, 190, 13); awning(T2, 18, 92, 180, C.awnGreen, C.awnCream); shutterFront(T2, 110, 60, 186, 14); blit(play, T2, gy - GY0); }
+  A.beacons.push(...roofTop(play, 0, 192, 128, 51, { tank: 26, hut: [120, 30], antenna: 170, dish: 80 }));
+  laundry(play, 52, 110, 108, 52); A.flags.push({ x: 70, y: 110, w: 5, h: 7, c: hex('#4a5a7a') });
+  for (const [y, lad] of [[240, 0], [208, 222], [176, 200]]) fireEscape(play, 192, 232, y, { ladder: lad || undefined, pots: y === 208 ? [198] : undefined, laundry: y === 176 });
+  for (const [ax, ay, bx, by] of [[196, 240, 228, 208], [228, 208, 196, 176]]) { play.line(ax, ay - 1, bx, by - 1, shade(C.pole, 1.3)); play.line(ax, ay - 8, bx, by - 8, shade(C.pole, 1.0)); }
+  cageLamp(play, 212, 190, 10);
+
+  // ---- the billboard walkway (31..46, row 20 solid) on its truss, the giant lit ad above it ----
+  billboard(play, 252, 86, 120, 60, 77, C.magentaTube, shade(C.magenta, 0.3));
+  for (const lx of [258, 298, 338, 366]) { play.rect(lx, 168, 2, gy - 168, shade(C.pole, 1.25)); play.rect(lx - 1, gy - 2, 4, 2, D.metalDark); }
+  for (let y = 176; y < gy - 8; y += 20) { play.rect(258, y, 110, 1, shade(C.pole, 1.0)); for (let x = 258; x < 366; x += 40) play.line(x + 1, y, x + 39, y + 19, shade(C.pole, 0.8)); }
+  catwalk(play, 248, 376, 160, {});
+  A.flick.push({ x: 300, y: 100, px: [[300, 100], [301, 100], [302, 100], [300, 101]], seed: 5 });
+
+  // ---- the market tower (53..80): window rows, a teal blade sign off its west face, the arcade passage (rows 30..33)
+  // with a lit noodle counter, the laser mount on its east face, roof clutter and a dead roof sign ----
+  blockFace(play, 424, 128, 648, 236, 531, { lit: [[468, 150], [590, 180]], step: 24 });
+  const bs = sign(play, 404, 180, 12, 46, 17, NEON.teal.tube, NEON.teal.glow); A.flick.push({ x: 408, y: 200, px: bs[0], seed: 6 });
+  for (let y = 240; y < gy; y++) for (let x = 424; x < 648; x++) { const t = (x & 7) === 7 || y % 6 === 5; play.px(x, y, t ? hex('#24222a') : shade(hex('#3a3640'), 0.85 + hash2(x >> 3, (y / 6) | 0) * 0.2)); }
+  play.rect(424, 240, 224, 3, shade(C.concrete, 0.55));
+  play.rect(424, 226, 224, 14, shade(C.concrete, 0.85)); play.rect(424, 226, 224, 1, shade(D.concreteHi, 1.3)); play.rect(424, 239, 224, 1, hex('#121016'));
+  hanziBoard(play, 470, 228, 130, 9, 54, D.boardGreen, hex('#e8d8a8'), true);
+  for (const mx of [424, 640]) { play.rect(mx, 226, 8, 46, shade(C.concrete, 0.7)); play.rect(mx + (mx < 500 ? 7 : 0), 226, 1, 46, mx < 500 ? hex('#7a7886') : hex('#121016')); }
+  for (let x = 440; x < 640; x += 48) { play.rect(x, 243, 14, 1, hex('#ffe8c0')); play.emit(x, 243, 14, 1, 200); }
+  { const P = strip(w); shutterFront(P, 440, 60, 196, 21); stall(P, 520, 584, { cloth: [522, 548] }); shutterFront(P, 594, 46, 198, 22); blit(play, P, gy - GY0); }
+  hanziBoard(play, 520, 248, 64, 10, 53, D.boardRed, hex('#ffe0a0'), true);
+  play.rect(648, 188, 4, 16, shade(D.metal, 0.8)); play.rect(648, 188, 4, 1, shade(D.metal, 1.3)); play.px(650, 196, hex('#a03030')); // laser mount plate
+  play.line(650, 204, 650, 236, C.cable);
+  A.beacons.push(...roofTop(play, 424, 648, 128, 53, { tank: 440, antenna: 626, vents: 2 }));
+  { // a dead rooftop sign frame: lattice, a few amber letters still lit
+    const bx = 480, by = 70, bw = 110, bh = 30;
+    for (let x = bx; x < bx + bw; x += 22) play.rect(x, by + bh, 1, 128 - by - bh, C.pole);
+    play.rect(bx, by, bw, bh, hex('#141218'));
+    for (let k = 0; k < 4; k++) hangulSyllable((qx, qy) => { const lit = k === 1 || k === 3; play.px(qx, qy, lit ? NEON.amber.tube : D.deadTube); if (lit) play.aux(qx, qy, 0, 230); }, bx + 6 + k * 26, by + 5, 18, 20, 91 + k);
+  }
+
+  // ---- the van (92..100, rows 31..33), the right block's fire escape landing (106..111, row 27) ----
+  boxTruck(play, 736, 808, 248, gy, 9, hex('#4a5a6a'));
+  fireEscape(play, 848, 896, 216, { ladder: 856, pots: [884] });
+  cageLamp(play, 872, 232, 8);
+
+  // ---- the right block (112..149, roof y 184): window rows, a shop, roof clutter, an amber roof sign ----
+  blockFace(play, 896, 184, 1200, 236, 561, { lit: [[960, 196], [1120, 196]] });
+  { const R2 = strip(w); shutterFront(R2, 908, 70, 188, 23); awning(R2, 906, 980, 178, C.awnRed, C.awnCream); shutterFront(R2, 1000, 60, 190, 24); shutterFront(R2, 1080, 90, 188, 25); blit(play, R2, gy - GY0); }
+  A.beacons.push(...roofTop(play, 896, 1200, 184, 56, { tank: 920, vents: 3, dish: 1010 }));
+  const rs = sign(play, 1040, 128, 44, 14, 33, NEON.amber.tube, NEON.amber.glow); void rs;
+  for (const lx of [1046, 1076]) play.rect(lx, 144, 1, 40, C.pole);
+  for (let x = 1170; x < 1200; x += 6) { play.px(x, 176, hex('#ffd890')); play.emit(x, 176, 1, 1, 200); } // a string of bulbs over the way out
+  play.cable(1140, 170, 1200, 172, 4, C.cable);
+
+  tag(play, 40, gy - 30, 31, hex('#7a4a8a')); tag(play, 660, gy - 34, 32, hex('#3a7a8a')); tag(play, 1004, gy - 30, 33, hex('#5a8a4a'));
+  foreClutter(front, [[150, 'bin', 11], [700, 'crates', 12], [1000, 'bin', 13]], h);
+  front.cable(380, 2, 640, 14, 16, hex('#0c0c10')); front.cable(900, 4, 1160, 10, 14, hex('#0c0c10'));
+  A.steam.push({ x: 560, y: 236, w: 14, h: 30, n: 14 }, { x: 140, y: 122, w: 10, h: 40, n: 14 });
+
+  const lights = [
+    { id: 'fe', x: 212, y: 196, radius: 80, r: 1.45, g: 1.0, b: 0.6, haze: 0.5 },
+    { id: 'billboard', x: 312, y: 120, radius: 195, r: 1.5, g: 0.3, b: 1.05, haze: 0.9 },
+    { id: 'blade', x: 410, y: 204, radius: 110, r: 0.22, g: 1.15, b: 1.02, haze: 0.9, flicker: 0.03 },
+    { id: 'passage', x: 552, y: 250, radius: 115, r: 1.5, g: 1.0, b: 0.55, haze: 0.5 },
+    { id: 'street', x: 700, y: gy - 124, radius: 190, r: 1.7, g: 0.95, b: 0.42, haze: 0.5, cone: 0.62, dirX: 0.05, dirY: 1 },
+    { id: 'fe2', x: 872, y: 236, radius: 80, r: 1.45, g: 1.0, b: 0.6, haze: 0.5 },
+    { id: 'roofsign', x: 1062, y: 140, radius: 150, r: 1.5, g: 0.9, b: 0.35, haze: 0.8 },
+  ];
+  return finish(room, { ...layers, play, front }, lights, A, {
+    ambient: [0.15, 0.13, 0.2],
+    drips: [[192, 232, 176, gy], [248, 376, 168, gy]],
+  });
+}
+
+// m6 Gom Market Shaft (132x48, Justin's drawing 3), the stage finale: the stepped canal bank, the canal (a back
+// retaining wall with outfalls under the city), two transformer cages on columns of live arcs, the pump house, the
+// building hanging over the canal with a culvert under it, the light well (wall-hop shaft) out to the sky.
+function buildM6(room) {
+  const { w, h } = room, gy = 44 * TILE; // 352
+  const play = createLayer(w, h), front = createLayer(w, h);
+  const layers = parallax(room, 0.2, 0.5, { fogAt: 0.35, seed: 606 });
+  const A = { acs: [], drips: [], steam: [], gush: [], flags: [], flick: [], beacons: [], fish: [] };
+  const wy = 200; // top of the canal's back retaining wall (the street above it)
+
+  // the city above the canal
+  const fx = facades(play, [
+    { x0: 0, x1: 160, kind: 'brick', roof: 30 },
+    { x0: 160, x1: 330, kind: 'tile', roof: 8 },
+    { x0: 330, x1: 520, kind: 'plaster', roof: 52 },
+    { x0: 520, x1: 700, kind: 'brick', roof: 18 },
+    { x0: 700, x1: 896, kind: 'plaster', roof: 70 },
+  ], wy, { lit: [[60, 80], [250, 40], [420, 120], [610, 60], [790, 110]], tv: [470, 150], noWin: [[214, 70, 262, 150], [740, 100, 790, 170]] });
+  A.acs.push(...fx.acs); A.beacons.push(...fx.beacons); A.tv = fx.tv;
+  const s1 = sign(play, 226, 76, 14, 62, 13, NEON.magenta.tube, NEON.magenta.glow); A.flick.push({ x: 230, y: 100, px: s1[0], seed: 3 });
+  sign(play, 752, 104, 12, 50, 29, NEON.amber.tube, NEON.amber.glow);
+  // the street above the canal: railing, lamp posts (their light is low and warm), parked scooter silhouettes
+  { const T2 = strip(w); streetlight(T2, 420, 120); scooter(T2, 300); bicycle(T2, 610); binBag(T2, 680, 12, 9, 2); blit(play, T2, wy - GY0); }
+  // the retaining wall: concrete panels with seams, a slime line, outfalls that dribble, graffiti
+  for (let y = wy; y < gy; y++) for (let x = 0; x < 896; x++) {
+    let c = shade(D.concrete, (0.72 + grime(x, y, 66) * 0.3) * (0.92 + hash2(x, y) * 0.1) * (1 - (y - wy) / (gy - wy) * 0.25));
+    if (x % 64 === 0 || (y - wy) % 48 === 0) c = shade(c, 0.6);
+    if (y > gy - 30) c = mix(c, D.slime, Math.min(0.6, (y - gy + 30) / 40));
+    play.px(x, y, c);
+  }
+  play.rect(0, wy, 896, 2, shade(C.curb, 1.5)); play.wet(0, wy, 896, 1, 120);
+  for (let x = 0; x < 896; x += 4) play.rect(x, wy - 10, 1, 10, shade(C.pole, 1.1)); play.rect(0, wy - 10, 896, 1, shade(C.pole, 1.5)); play.rect(0, wy - 5, 896, 1, C.pole);
+  for (const ox of [300, 600, 840]) {
+    for (let j = -10; j <= 10; j++) for (let i = -10; i <= 10; i++) { const d = Math.hypot(i, j); if (d < 10) play.px(ox + i, 300 + j, d > 8 ? shade(D.concreteHi, 0.8) : shade(hex('#08090a'), 1 + hash2(i, j) * 0.4)); }
+    for (let i = -7; i <= 7; i += 3) play.rect(ox + i, 291, 1, 18, shade(D.metal, 0.6));
+    A.gush.push({ x: ox, y: 308, len: gy - 308 });
+  }
+  for (let x = 20; x < 880; x += 140) streak(play, x, wy + 4, 60, 90, C.rust);
+  tag(play, 380, 260, 41, hex('#6a4a7a'), 150); tag(play, 690, 250, 42, hex('#4a7a6a'), 150); tag(play, 160, 270, 43, hex('#7a6a3a'), 150);
+  drawStencil(play, 520, 240, 'M3');
+  for (const [cy, col] of [[244, hex('#3a4248')], [250, hex('#4a3a30')]]) { play.rect(176, cy, 720, 4, col); play.rect(176, cy, 720, 1, shade(col, 1.45)); play.rect(176, cy + 4, 720, 1, hex('#0e0e12')); for (let x = 190; x < 896; x += 48) { play.rect(x, cy - 1, 3, 6, D.metalDark); streak(play, x + 1, cy + 5, 14 + (x % 30), 90, C.rust); } pop(play, 176, cy - 1, 720, 7); }
+  for (const vx of [270, 520, 760]) { for (let a = 0; a < 16; a++) { const t = a / 16 * Math.PI * 2; play.px(vx + Math.round(Math.cos(t) * 4), 246 + Math.round(Math.sin(t) * 4), hex('#8a3030')); } play.line(vx - 3, 246, vx + 3, 246, hex('#5a2626')); play.line(vx, 243, vx, 249, hex('#5a2626')); }
+  for (const lx of [200, 470, 700]) { play.rect(lx, wy, 1, gy - wy, shade(C.pole, 1.3)); play.rect(lx + 7, wy, 1, gy - wy, shade(C.pole, 1.3)); for (let y = wy + 4; y < gy; y += 6) play.rect(lx, y, 8, 1, shade(C.pole, 1.5)); pop(play, lx, wy, 8, gy - wy); }
+  for (let x = 0; x < 896; x++) { const n = Math.floor(hash2(x, 77) * 7) + (hash2(x >> 3, 5) < 0.3 ? 8 : 0); for (let j = 0; j < n; j++) play.px(x, wy + 2 + j, shade(D.slimeHi, 1.1 - j * 0.08), 200 - j * 12); } // moss off the lip
+  for (let x = 180; x < 880; x += 150) { for (let y = 286; y < 330; y += 8) { play.rect(x, y, 6, 1, hex('#8a8670'), 140); } drawText(play, 'H-1', x + 8, 300, hex('#8a8670'), 140); }
+  bulkhead(play, 330, 272, hex('#ffd8a0')); bulkhead(play, 820, 272, hex('#c8fff4'));
+  for (const [px, py, pw] of [[440, 268, 24], [580, 262, 30]]) { poster(play, px, py, 10, 13, px); poster(play, px + 12, py + 3, 9, 11, px + 1); hanziBoard(play, px - 6, py - 14, pw, 9, px, D.boardRed, D.ink); }
+
+  // ---- solids ----
+  paintSolids(room, play, (tx, ty) => {
+    if (ty === 0 && tx >= 1 && tx <= 111) return 'skip';
+    if (tx === 0 && ty < 30) return 'skip';
+    if (ty >= 44) return 'concrete';
+    if (tx <= 21) return 'concrete';
+    if (tx >= 60 && tx <= 72) return 'brick';
+    if (tx >= 112 && tx <= 121) return 'plaster';
+    return 'brick';
+  });
+  // the canal floor: a shallow stream channel, puddles
+  for (let x = 176; x < 1024; x++) for (let y = gy; y < gy + 5; y++) { play.px(x, y, shade(hex('#1a2228'), 0.9 + hash2(x, y) * 0.2)); play.aux(x, y, 1, 230); play.aux(x, y, 2, y - gy); }
+  play.rect(176, gy, 848, 1, shade(C.curb, 1.3));
+  puddles(room, play, gy, [[230, 300], [600, 640], [760, 820]]);
+
+  // the canal bank steps: a railing along the top ledge, a lamp post at the start, moss on each riser
+  for (let k = 0; k < 7; k++) { const sx = (10 + k * 2) * TILE, sy = (30 + k * 2) * TILE; for (let y = sy; y < sy + 16; y++) for (let x = 0; x < sx; x++) if (hash2(x, y) < 0.05 && y > sy + 3) play.px(x, y, D.slimeHi, 120); play.rect(sx - 1, sy, 1, 16, shade(D.concreteHi, 1.1)); }
+  for (let k = 0; k < 7; k++) { const sx = (10 + k * 2) * TILE, sy = (30 + k * 2) * TILE; play.rect(sx - 10, sy, 10, 1, shade(D.hazard, 1.1)); play.rect(sx - 10, sy + 1, 10, 1, shade(D.hazard, 0.6)); }
+  play.line(84, 228, 180, 324, shade(C.pole, 1.5)); play.line(84, 232, 180, 328, C.pole); for (let k = 0; k < 7; k++) play.rect(84 + k * 16, 228 + k * 16, 1, 12, shade(C.pole, 1.3)); // handrail down the steps
+  for (let x = 4; x < 76; x += 4) play.rect(x, 228, 1, 12, shade(C.pole, 1.3)); play.rect(2, 228, 76, 1, shade(C.pole, 1.6)); play.rect(2, 233, 76, 1, C.pole);
+  play.rect(60, 196, 2, 44, shade(C.pole, 1.3)); play.rect(54, 194, 10, 3, shade(C.pole, 1.5)); play.rect(55, 197, 8, 1, hex('#ffd8a0')); play.emit(55, 197, 8, 1, 255);
+  hanziBoard(play, 12, 290, 40, 12, 15, D.boardGreen, D.ink); drawStencil(play, 30, 320, 'S1');
+  A.drips.push(drainPipe(play, 150, 270, 330));
+
+  // transformer cages (roof row 36, arcs 47..51 and 81..85) and the pump house (60..72, rows 40..43)
+  transformerCage(play, 352, 440, 288, gy, 384, 416, 7);
+  transformerCage(play, 624, 712, 288, gy, 656, 688, 8);
+  {
+    const x0 = 480, x1 = 584, y0 = 320;
+    play.rect(x0 + 40, y0 + 6, 16, 26, D.frame); play.rect(x0 + 41, y0 + 7, 14, 25, hex('#3a3c42')); for (let y = y0 + 9; y < gy; y += 4) play.rect(x0 + 41, y, 14, 1, hex('#30323a'));
+    play.rect(x0 + 52, y0 + 18, 2, 3, D.metal);
+    play.rect(x0 + 10, y0 + 10, 12, 8, hex('#c8a060')); play.emit(x0 + 10, y0 + 10, 12, 8, 160); play.rect(x0 + 15, y0 + 10, 1, 8, D.frame); // lit window
+    for (const px of [x0 + 66, x0 + 80]) { play.rect(px, y0 + 4, 6, gy - y0 - 4, shade(hex('#3a4a4a'), 1)); play.rect(px, y0 + 4, 1, gy - y0 - 4, shade(hex('#5a6a6a'), 1.2)); }
+    for (let a = 0; a < 16; a++) { const t = a / 16 * Math.PI * 2; play.px(x0 + 92 + Math.round(Math.cos(t) * 4), y0 + 16 + Math.round(Math.sin(t) * 4), hex('#8a3030')); }
+    bulkhead(play, x0 + 48, y0 + 2, hex('#ffe2b0'));
+    voltSign(play, x0 + 30, y0 + 8);
+    A.steam.push({ x: x0 + 70, y: y0, w: 10, h: 40, n: 14 });
+  }
+
+  // the building over the canal (112..121, bottom row 40): window rows, a culvert lintel; the laser mount on its west face
+  blockFace(play, 896, 0, 976, 300, 611, { lit: [[920, 60], [940, 180]], step: 26 });
+  play.rect(896, 320, 80, 8, shade(D.concrete, 0.9)); play.rect(896, 327, 80, 1, shade(D.concreteHi, 1.2));
+  for (let x = 900; x < 976; x += 9) A.drips.push({ x, y: 329 });
+  for (let y = 328; y < gy; y++) for (let x = 896; x < 976; x++) play.px(x, y, shade(hex('#101418'), 0.8 + (x - 896) / 80 * 0.6 + hash2(x, y) * 0.1)); // the culvert, lit from the well
+  play.rect(890, 292, 6, 16, shade(D.metal, 0.8)); play.rect(890, 292, 6, 1, shade(D.metal, 1.3)); // laser mount
+  hanziBoard(play, 902, 262, 40, 10, 66, D.boardRed, D.ink);
+  // the light well: wet brick back wall, kick walls on both faces, teal tubes, pipes, AC boxes; the sky at the top
+  wallBrick(play, 976, 1024, 0, gy, 77);
+  for (let y = 0; y < gy; y++) for (let x = 976; x < 1024; x++) { const i = (y * w + x) * 4; play.px(x, y, shade([play.albedo[i], play.albedo[i + 1], play.albedo[i + 2]], 0.7)); }
+  drainPipe(play, 1004, 0, gy, hex('#3e4446')); drainPipe(play, 986, 40, gy, hex('#3e4446'));
+  wallTube(play, 996, 60, 110, hex('#9ff8ee')); wallTube(play, 1014, 230, 280, hex('#9ff8ee'));
+  for (let y = 30; y < gy - 20; y += 70) { A.acs.push(acBox(play, 990 + (y % 140 ? 12 : 0), y + 10, y, true)); }
+  kickWall(play, 976, 0, 328, 1); kickWall(play, 1024, 0, gy, -1);
+  A.gush.push({ x: 1006, y: gy - 1, len: 1 });
+  laundry(play, 978, 1022, 150, 61);
+
+  front.cable(100, 4, 400, 14, 18, hex('#0c0c10')); front.cable(500, 2, 860, 12, 20, hex('#0c0c10'));
+  foreClutter(front, [[250, 'crates', 21], [780, 'bin', 22]], h);
+
+  const lights = [
+    { id: 'start', x: 58, y: 200, radius: 110, r: 1.5, g: 1.0, b: 0.55, haze: 0.6, cone: 0.7, dirX: 0, dirY: 1 },
+    { id: 'sign1', x: 233, y: 108, radius: 165, r: 1.5, g: 0.3, b: 1.05, haze: 0.9 },
+    { id: 'street', x: 408, y: wy - 124, radius: 170, r: 1.7, g: 0.95, b: 0.42, haze: 0.5, cone: 0.6, dirX: 0.05, dirY: 1 },
+    { id: 'wall1', x: 330, y: 276, radius: 120, r: 1.45, g: 1.0, b: 0.6, haze: 0.6 },
+    { id: 'pump', x: 528, y: 326, radius: 100, r: 1.45, g: 1.05, b: 0.7, haze: 0.6 },
+    { id: 'wall2', x: 820, y: 276, radius: 110, r: 0.3, g: 1.1, b: 1.0, haze: 0.6 },
+    { id: 'sign2', x: 758, y: 130, radius: 150, r: 1.5, g: 0.9, b: 0.35, haze: 0.8 },
+    { id: 'culvert', x: 960, y: 342, radius: 80, r: 0.22, g: 1.1, b: 1.0, haze: 0.6 },
+    { id: 'well1', x: 1000, y: 270, radius: 130, r: 0.22, g: 1.15, b: 1.02, haze: 0.8 },
+    { id: 'well2', x: 1000, y: 90, radius: 130, r: 0.22, g: 1.15, b: 1.02, haze: 0.8, flicker: 0.03 },
+  ];
+  return finish(room, { ...layers, play, front }, lights, A, {
+    ambient: [0.15, 0.13, 0.2],
+    drips: [[976, 1024, 0, gy]],
+  });
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -1346,8 +1971,11 @@ export function dress(room, id) {
   if (id === 'm1') return buildM1(room);
   if (id === 'm2') return buildM2(room);
   if (id === 'm3') return buildM3(room);
+  if (id === 'm4') return buildM4(room);
+  if (id === 'm5') return buildM5(room);
+  if (id === 'm6') return buildM6(room);
   return dressFallback(room, id);
 }
 
 import { dressRoom } from './dress.js';
-function dressFallback(room, id) { return dressRoom(room, ['m4', 'm5', 'm6'].includes(id) ? 'gom' : 'market', { seed: id.charCodeAt(1) * 13 + id.charCodeAt(0) }); }
+function dressFallback(room, id) { return dressRoom(room, 'market', { seed: id.charCodeAt(1) * 13 + id.charCodeAt(0) }); }

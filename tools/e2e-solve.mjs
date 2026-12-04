@@ -286,6 +286,74 @@ if (false) { // 3-7: falling into the electric pit below the walkway ends the tr
   check('5-1: a volley shot slashed back at him bounces off (no hit)', r.deflected && r.hits === 0, r);
   await page.close();
 }
+// Stage 1 (Justin's Gom Market, wide rebuild Dec 4). Bots for its lessons: roll under the gate's live arcs, kill
+// everything (the wall laser holds the gate too), wall-hop up the light well out of the finale.
+// Rolls through live arcs: [zone, start x, floor y, roll at x (null = walk in, the control), x to reach past the arcs]
+for (const [zone, x0, y0, rollAt, past, what] of [
+  ['1-1', 542, 328, 586, 632, 'at the last moment before the gate\'s live arcs'], ['1-1', 542, 328, 556, 632, 'four tiles early (human slack)'], ['1-1', 542, 328, null, 632, 'the gate\'s live arcs'],
+  ['1-3', 330, 352, 378, 424, 'at the last moment before cage 1\'s arcs'], ['1-3', 330, 352, 356, 424, 'three tiles early into cage 1\'s arcs'], ['1-3', 330, 352, null, 424, 'transformer cage 1\'s arcs'],
+]) {
+  const { page, ev } = await open(zone);
+  const r = await ev(([x0, y0, rollAt, past]) => {
+    const g = __game, p = g.player;
+    for (const q of g.enemies) { q.dead = true; q.x = -999; }
+    p.x = x0; p.y = y0; __step(2); __key('KeyD', true); let f = 0, rolledAt = -1;
+    for (; f < 150 && !p.caught && p.x < past + 20; f++) {
+      if (rollAt !== null && rolledAt < 0 && p.x >= rollAt) { __key('KeyS', true); __step(1); __key('KeyS', false); rolledAt = Math.round(p.x); continue; }
+      __step(1);
+    }
+    __key('KeyD', false);
+    return { rolledAt, x: Math.round(p.x), alive: !p.caught, deaths: g.floor.deaths };
+  }, [x0, y0, rollAt, past]);
+  if (rollAt !== null) check(`${zone}: holding D and rolling (S) ${what} carries Kit through alive`, r.alive && r.deaths === 0 && r.x >= past, r);
+  else check(`${zone} control: walking into ${what} without a roll kills Kit`, !r.alive || r.deaths > 0, r);
+  await page.close();
+}
+for (const [zone, kx, ky] of [['1-2', 662, 272], ['1-3', 884, 352]]) { // the wall lasers are fair: a plain jump-slash from the floor below cuts them
+  const { page, ev } = await open(zone);
+  const r = await ev(([kx, ky]) => {
+    const g = __game, p = g.player, zid = g.zone.id, t = g.enemies.find((q) => q.zone === zid && q.kind === 'turret');
+    for (const q of g.enemies) if (q !== t) { q.dead = true; q.x = -999; }
+    p.x = kx; p.y = ky; __step(2); __key('KeyW', true); __step(1); let f = 0;
+    for (; f < 40 && p.vy < 0; f++) __step(1);
+    __click(t.x, t.y); __step(1); __key('KeyW', false); __step(30);
+    return { apexY: Math.round(p.y), dead: t.dead, alive: !p.caught, cleared: !!g.zone.cleared };
+  }, [kx, ky]);
+  check(`${zone}: a plain jump from the floor under the wall laser and one slash at its apex cuts it (and opens the gate)`, r.dead && r.alive && r.cleared, r);
+  await page.close();
+}
+{ // 1-2: every thug down is not enough while the wall laser stands (mustKill); cutting it opens the gate
+  const { page, ev } = await open('1-2');
+  const r = await ev(() => {
+    const g = __game, zid = g.zone.id;
+    for (const q of g.enemies) if (q.zone === zid && q.kind !== 'turret') { q.dead = true; q.x = -999; }
+    __step(5); const heldByLaser = !g.zone.cleared;
+    for (const q of g.enemies) if (q.zone === zid && q.kind === 'turret') q.dead = true;
+    __step(5);
+    return { heldByLaser, clearedAfter: !!g.zone.cleared, thugs: g.enemies.filter((q) => q.zone === zid && q.kind === 'thug').length };
+  });
+  check('1-2: with all 7 thugs down the gate stays shut until the wall laser is cut too', r.heldByLaser && r.clearedAfter && r.thugs === 7, r);
+  await page.close();
+}
+{ // 1-3: zone cleared, walk under the hanging wall into the light well and wall-hop up and out: the stage ends
+  const { page, ev } = await open('1-3');
+  const r = await ev(() => {
+    const g = __game, p = g.player;
+    for (const q of g.enemies) { q.dead = true; q.x = -999; }
+    __step(3); const cleared = !!g.zone.cleared;
+    p.x = 870; p.y = 352; __step(2);
+    __key('KeyD', true); let f = 0, hops = 0, wasWall = false, topY = 999;
+    for (; f < 1500 && !p.caught && g.state === 'play' && g.zone && g.zone.id === '1-3'; f++) {
+      const wall = !p.grounded && !!p.wallDir;
+      if ((wall && !wasWall) || (p.grounded && p.x > 976)) { __key('KeyW', true); __step(1); __key('KeyW', false); hops++; wasWall = wall; continue; }
+      wasWall = wall; topY = Math.min(topY, p.y); __step(1);
+    }
+    __key('KeyD', false);
+    return { cleared, hops, secs: +(f / 60).toFixed(1), state: g.state, topY: Math.round(topY), alive: !p.caught, deaths: g.floor.deaths };
+  });
+  check('1-3: under the hanging wall and up the light well on wall hops (D held, W on each wall touch) clears stage 1', r.cleared && r.state === 'results' && r.alive && r.deaths === 0, r);
+  await page.close();
+}
 if (checks < MIN_CHECKS) { fails++; console.log(`FAIL  vacuous run: ${checks} checks < ${MIN_CHECKS}`); }
 console.log(fails ? `${fails} FAILED` : `ALL PASS (${checks} checks)`);
 await browser.close(); server.close(); process.exit(fails ? 1 : 0);
