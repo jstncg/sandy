@@ -20,3 +20,20 @@ Thread "Make realistic blade, gun and gore sounds". Branch `claude/project-threa
 - **Tests:** `e2e-combat` 20/20 pass; `zone-smoke` ALL 20 ZONES OK (built bundle). Listen clip:
   `/mnt/project-files/small-change-maps/sfx/sandy-sfx-before-after.mp3` (old synth, a gap, then the new set).
 - **Unverified:** nobody has listened yet; the takes were picked from download counts, spectrograms and envelopes.
+
+## Second pass (Dec 4, ~03:50Z): every sound recorded, no words in play
+
+- Justin: "replace all the sounds in the game with this ... literally all the sounds", and "pretty much nothing needs
+  text in this game".
+- 47 more CC0 takes (66 files, 916 KB in `sfx/`), every licence checked: steps (wet adds a squelch and splash), jump,
+  land, roll (own take via `audio.dash(ev.type)`, a one-line `main.js` change), dash, splash, coin, pickup, CRT on/off,
+  clear, alert, lock-on beeps, missile, explosion, zap, deflect, Sandevistan in/out, Ronin tell, meter empty, caught,
+  death, rewind, glitch, plus a 20 s city-rain loop, a neon-tube hum loop and two water drops for the ambience.
+  Still procedural: the unused synth music loop and the chase drone.
+- Levels matched to the old ones within about 2 dB (`tools/sfx-check.mjs`, old vs new), except slash +2 to +5 dB and
+  kill +3 to +8 dB on purpose. Ambience RMS 0.046 vs 0.047 before.
+- Words: `const WORDS = false` in `main.js` stops drawing popups (RETURNED, PARRIED, ZAPPED, SMASH...), say() hints and
+  callouts (CHECKPOINT, CRASH!, ALARM, boss lines, DEAD), key prompts, area title cards, the combo tag and the
+  SANDEVISTAN label. State is still set, so tests that read it pass. Kept: menus, pause, controls card, results,
+  replay chrome, LEFT CLICK TO RESTART, the end screen, score digits, the boss bar.
+- Tests: e2e-combat 20/20, zone-smoke ALL 20 ZONES OK. Clip: `/mnt/project-files/small-change-maps/sfx/sandy-all-sfx-before-after.mp3`.
