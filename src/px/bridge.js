@@ -22,6 +22,7 @@ import { createWeather, defineEmitters } from './engine/fxkit/emitters.js';
 import { W, H, ART } from '../engine/core.js';
 
 const VW = W * ART, VH = H * ART;
+const PTS = typeof location !== 'undefined' && new URLSearchParams(location.search).has('pts') ? +new URLSearchParams(location.search).get('pts') : 99;
 const zb = (z) => Math.max(1, Math.min(254, Math.round(z * 255)));
 const ZB = { far: zb(Z.BG2), mid: zb(Z.BG1), wall: zb(Z.WALL), surface: zb(Z.SURFACE), front: zb(Z.FORE), actor: zb(Z.ACTOR) };
 const qs = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
@@ -189,7 +190,10 @@ export function createPxRenderer(canvas) {
     for (let i = 0; i < ls.length; i++) {
       const l = ls[i], m = Math.max(l.r || 0, l.g || 0, l.b || 0, 1e-3);
       light.x = l.x * ART; light.y = l.y * ART; light.color = [l.r / m, l.g / m, l.b / m];
-      light.intensity = m * (l.flash ? 0.6 : 1); light.radius = (l.radius || 60) * ART; light.kind = 'point';
+      light.intensity = m * (l.flash ? 0.6 : 1); light.radius = (l.radius || 60) * ART;
+      // ?pts=N: only the first N lights (Kit's, then the room's nearest) are analytic shadowed 'point' lights; the rest
+      // are 'plain' pools (GI only), which cost almost nothing per px (Air: each point light ~0.9 ms at 1440x810)
+      light.kind = i < PTS ? 'point' : 'plain';
       r.addLight(light);
     }
     for (const l of staticLights) r.addLight(l);
