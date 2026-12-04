@@ -67,7 +67,7 @@ export function bakeBlockout(text) {
     else if (c === 'S') room.grapplePoints.push({ x: px, y: y * TILE + TILE / 2, w: 10, h: 10 });
     else if (c === '^') { /* live wire strips: gone (Justin, Dec 4 pm: no hazards but the blue electric arcs) */ }
     else if (c === 'z') room.hazards.push({ x: x * TILE, y: y * TILE, w: TILE, h: TILE, arc: true }); // live arcs (Dec 4): a roll gets through
-    else if (c === 'Z') room.hazards.push({ x: x * TILE, y: y * TILE, w: TILE, h: TILE, arc: true, fence: 'fence' }); // an electric wall (Dec 4): off only when its breaker is slashed
+    else if (c === 'Z') { /* the big electric walls and their levers: gone (Justin, Dec 4 pm: "way too hard") */ }
     else if (c === '~') room.puddles.push([x * TILE, (x + 1) * TILE]);
     else if (c === 'D' && !seen.has(x + ',' + y)) {
       // one door = one connected block of D tiles

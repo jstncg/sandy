@@ -23,8 +23,10 @@ The full history is in git (`git log`, and this file's own history: `git log -p 
   load (white, then cyan, emissive), a dark seam above it, a deep shadow under each overhang and off each open side,
   and the open background is pushed back 30% (`markStandable` in `src/main.js`, from collision tiles only).
   `tools/e2e-ledges.mjs`: every zone, every top lit. Closed gates and doors keep their own art.
-- Hazards: only the blue arcs (z) and blue electric walls (Z) hurt Kit. Gone: live wire strips (`^`, 3-2 and 4-3),
-  the 1-2/1-3 hanging cables and puddles, the 4-1 red beams. `tools/e2e-hazards.mjs` checks every zone.
+- Hazards: only the small blue arcs (z) hurt Kit. Gone: the big electric wall (Z) and its lever in 2-2 (Justin: "way
+  too hard"; 2-2's east end is just open now), live wire strips (`^`, the 3-2 and 4-3 pits are plain dips now), the
+  1-2/1-3 hanging cables and puddles, the 4-1 red beams. `tools/e2e-hazards.mjs` checks every zone. check-reach still
+  fails any lever reachable only through a live wall, if one ever comes back.
 - 1-1 deflect lesson: past the first thug a gunman fires slow shots that can't kill; a mouse icon over Kit flashes
   the left button; Kit can't pass x 236 until one shot is slashed back (`lesson` on the zone, `tools/e2e-lesson.mjs`).
   Done once per session (`game.hints`), not saved across reloads.

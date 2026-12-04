@@ -23,14 +23,14 @@ export const T_GEO = {
       ['#', 98, 98, 50, 53, 'lintel'], // shutter lintel in the arcade (the door prop hangs under it, rows 54..57)
       ['=', 56, 83, 18, 18, 'gantry'], // steel sign gantry across the top of the light-well (one-way)
       ['=', 118, 125, 54, 54, 'awning'], // newsstand awning on the street
-      ['z', 30, 31, 1, 17, 'mast'], // live arcs hanging off the dead sign mast: only a roll gets under
+      ['.', 30, 31, 1, 17, 'mast'], // the dead sign mast, art only: its live arcs are gone (Justin, Dec 4 pm), walk straight on
     ],
     notes: [
       "Justin's stage 4 drawing 1 (Dec 4): climb up 3 flights with wall hop, then the flat part. Built 2.5 screens wide",
       'and 2 tall. Street row 58 (Kit starts right). Arcade under the neighbour (rows 50..57), shutter at 98. Light-well',
       'x 72..83: wall-hop the annex face up to setback B (64..71, row 44), again to setback A (56..63, row 30), again to',
       'the roof (row 18). Gantry 56..83 row 18 (one-way) joins the roof to the neighbour; its roof (84..105 row 14) is 4 up.',
-      'Roof: live arcs (30..31, rows 1..17) to roll under, the service door in the tower wall at 0..3 rows 14..17.',
+      'Roof: open to the service door in the tower wall at 0..3 rows 14..17 (the mast arcs were removed Dec 4 pm).',
     ],
   },
   // t6 "Counting House" (his section 2): the building interior, four storeys zig-zagging up. In at the top of the

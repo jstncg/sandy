@@ -15,7 +15,8 @@ export const FLOOR = {
     // arcade), the shutter under the neighbour with a brute right behind it (slash it into him), a parry thug at the
     // foot of the light-well. Wall-hop up three flights: a thug on setback B, a gunman on setback A covering the well.
     // Over the gantry (a thug) with a gunman up on the neighbour's roof, then the flat annex roof: a thug, a brute,
-    // the live arcs to roll under, a shotgunner and a thug at the service door. Every man down, then in the door.
+    // a shotgunner and a thug at the service door (the mast's live arcs were removed, Justin Dec 4 pm). Every man down,
+    // then in the door.
     {
       id: '4-1', room: 't5', wallHop: true,
       box: { x0: 0, y0: 0, x1: 1200, y1: 512 },
