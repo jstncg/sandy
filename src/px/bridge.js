@@ -22,7 +22,7 @@ import { createWeather, defineEmitters } from './engine/fxkit/emitters.js';
 import { W, H, ART } from '../engine/core.js';
 
 const VW = W * ART, VH = H * ART;
-const PTS = typeof location !== 'undefined' && new URLSearchParams(location.search).has('pts') ? +new URLSearchParams(location.search).get('pts') : 99;
+const PTS = typeof location !== 'undefined' && new URLSearchParams(location.search).has('pts') ? +new URLSearchParams(location.search).get('pts') : 3;
 const zb = (z) => Math.max(1, Math.min(254, Math.round(z * 255)));
 const ZB = { far: zb(Z.BG2), mid: zb(Z.BG1), wall: zb(Z.WALL), surface: zb(Z.SURFACE), front: zb(Z.FORE), actor: zb(Z.ACTOR) };
 const qs = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
@@ -72,8 +72,10 @@ function legacyEnv(room) {
 }
 
 export function createPxRenderer(canvas) {
-  const r = createRenderer(canvas, { width: VW, height: VH, autoResize: false, quality: qs.get('q') || 'high', nopasses: qs.get('nopasses') || undefined });
-  if (qs.get('q') === 'auto') r.setAutoQuality(true);
+  const r = createRenderer(canvas, { width: VW, height: VH, autoResize: false, quality: qs.get('q') && qs.get('q') !== 'auto' ? qs.get('q') : 'med', nopasses: qs.get('nopasses') || undefined });
+  // frame-time budget (Dec 4, measured): 1440x810 with 3 shadowed lamps holds 60 fps on the Air at q=low (11.3 ms,
+  // 0 frames over 18 ms) and on the Pro at q=med (7.6 ms). AUTO picks the tier per machine; ?q=high|med|low pins one.
+  if (!qs.get('q') || qs.get('q') === 'auto') r.setAutoQuality(true);
   let room = null, env = null, staticLights = [], actors = null, roomMod = null, baseGrade = null;
   // actor layer: tiles touched last frame, so they are cleared and re-uploaded
   const TS = 96; let dirty = new Set(), prevDirty = new Set();
