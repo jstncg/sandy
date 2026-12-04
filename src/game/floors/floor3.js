@@ -30,7 +30,9 @@ export const FLOOR = {
         T(200, 192, 1, [184, 264]), G(308, 160, 1, 4), SG(440, 192, -1, 3.5),
         T(620, 160, 1, [580, 680]), BR(744, 160, 1),
         T(590, 216, -1, [540, 656]), SG(800, 216, -1, 3.5),
-        T(1030, 320, 1, [1000, 1100]), BR(1180, 320, 1), SG(1270, 320, -1, 3),
+        // S10 (Dec 4 slow-time pass): the street brute now FACES Kit with the shotgunner behind him. A blade can't get
+        // past his guard, but the shotgunner's pellets hit his back (crossfire): stand so he's in the line, roll.
+        T(1030, 320, 1, [1000, 1100]), BR(1180, 320, -1), SG(1270, 320, -1, 3),
       ],
       items: [], props: [],
     },
@@ -48,7 +50,7 @@ export const FLOOR = {
         T(220, 320, 1, [150, 340]),
         T(440, 256, 1), SG(548, 288, -1, 4), T(590, 288, 1),
         T(650, 320, 1, [616, 684]), G(900, 256, -1, 3),
-        BR(1015, 288, 1), T(1056, 288, -1), BR(1120, 320, 1), SG(1260, 320, -1, 3),
+        BR(1015, 288, 1), T(1056, 288, -1), SG(1260, 320, -1, 3), // Dec 4: the second brute (1120) is gone: two brutes together was a wall
         SG(820, 160, 1, 3), SG(1200, 160, -1),
       ],
       items: [], props: [],
@@ -64,13 +66,20 @@ export const FLOOR = {
       gate: { tx: 0, ty: 20, tw: 1, th: 6 },
       next: { x0: -8, y0: 160, x1: 8, y1: 208 },
       enemies: [
-        T(252, 384, -1), T(296, 384, 1), SG(416, 352, 1, 3),
+        T(252, 384, -1), SG(416, 352, 1, 3),
         BR(540, 368, -1), T(580, 368, 1), SG(724, 336, -1, 3),
         G(860, 304, -1, 4), SG(1060, 208, -1),
-        BR(700, 240, 1), G(820, 240, 1, 3), laser('laser-3-3b', 612, 252, -1),
-        BR(240, 208, -1), SG(84, 208, 1), laser('laser-3-3a', 420, 220, 1),
+        // S12 (Dec 4 slow-time pass): the two wall lasers face each other across the floating platform, the second a
+        // beat after the first: stand between and send each shot home in slow time.
+        BR(700, 240, 1), G(820, 240, 1, 3), { ...laser('laser-3-3b', 612, 252, -1), firstShot: 0.85 },
+        laser('laser-3-3a', 420, 220, 1),
+        // B3: the skybridge is the stage's brawl. Two men wait by the exit door and the whole bridge notices together.
+        // A neon sign hangs over the brute (drop it on him), and the shotgunner behind him can do the rest.
+        { ...BR(240, 208, -1), group: 'bridge' }, { ...SG(84, 208, 1), group: 'bridge' },
+        { ...T(28, 208, 1), group: 'bridge' }, { ...T(52, 208, 1), group: 'bridge' },
       ],
-      items: [], props: [],
+      items: [],
+      props: [{ kind: 'sign', x: 216, y: 146, w: 48, h: 14, color: 'amber' }],
     },
   ],
 };
