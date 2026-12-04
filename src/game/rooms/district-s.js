@@ -12,6 +12,7 @@ import {
   laundry, plant, cardboard, styroBox, bottleCrate, plasticCrate, slatCrate, shutterFront, awning, streetlight,
   wheelieBin, scooter, bicycle, stool, hanzi, scribble, binBag, gasCan,
 } from './market.js';
+import { concreteAt } from './hires.js';
 
 const MGY = 224; // the market's ground line, which some shared props draw against
 const SOLIDK = 0.6; // solids read as dark masses against the hazier back wall
@@ -107,7 +108,8 @@ function ladder(L, x, y0, y1, c = SP.rail) {
 }
 // Concrete panel wall with joints, form-tie holes and rain streaks.
 function wallConcrete(L, x0, x1, y0, y1, seed, base = SP.concrete) {
-  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+  if ((L.s || 1) > 1) L.fill(x0, y0, x1, y1, (u, v) => concreteAt(u - x0, v - y0, seed, base));
+  else for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
     const g = 0.8 + smooth(x, y * 1.5, seed) * 0.3, n = hash2(x, y);
     let c = shade(base, g * (0.9 + n * 0.14));
     if ((x - x0) % 40 === 0 || (y - y0) % 24 === 0) c = shade(base, 0.62);
@@ -289,7 +291,21 @@ function material(L, kind, x0, x1, y0, y1, seed) {
   if (kind === 'brick') wallBrick(L, x0, x1, y0, y1, seed);
   else if (kind === 'tile') {
     // small teal-grey mosaic tiles, the Stacks' signature facade
-    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    if ((L.s || 1) > 1) {
+      // art res: 3 x 3 world px tiles, 1 art px grout, a lit top-left edge and a shaded bottom-right on each tile,
+      // a faint glaze glint, missing tiles as dark pits
+      const P = 1 / L.s;
+      L.fill(x0, y0, x1, y1, (u, v) => {
+        const tx = Math.floor(u / 3), ty = Math.floor(v / 3), tu = u - tx * 3, tv = v - ty * 3;
+        const g = 0.8 + smooth(u, v, seed) * 0.28, tid = hash2(tx + seed * 5, ty);
+        if (tu > 3 - P || tv > 3 - P) return shade(SP.tileTB, g * 0.62);
+        if (tid > 0.985) return shade(SP.dark, tv < P ? 0.9 : 1.3);
+        let k = g * (0.9 + tid * 0.15);
+        if (tv < P) k *= 1.25; else if (tu < P) k *= 1.1; else if (tv > 3 - 2 * P || tu > 3 - 2 * P) k *= 0.82;
+        if (tv < 2 * P && tu > P && tu < 2 * P && tid > 0.4) k *= 1.3;
+        return shade(tid < 0.5 ? SP.tileT : SP.tileTB, k);
+      });
+    } else for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
       const g = 0.8 + smooth(x, y, seed) * 0.28, tid = hash2(Math.floor(x / 3) + seed * 5, Math.floor(y / 3));
       let c = (x % 3 === 2 || y % 3 === 2) ? shade(SP.tileTB, g * 0.8) : shade(tid < 0.5 ? SP.tileT : SP.tileTB, g * (0.9 + tid * 0.15));
       if (tid > 0.985) c = shade(SP.dark, 1.3);
@@ -1282,20 +1298,25 @@ const nz = (x, y, s) => smooth(x, y, s);
 
 // Paint rect only on air (and one-way) tiles; solids get painted later.
 function airRect(L, T, x0, y0, x1, y1, fn) {
+  const S = L.s || 1;
+  if (S > 1) { // art res: fn(u, v, P, n) gets the art px centre in world px, one art px (P) and 2 art px cluster noise
+    L.fill(Math.max(0, x0), Math.max(0, y0), Math.min(L.w, x1), Math.min(L.h, y1), (u, v, X, Y) => (T(Math.floor(u) >> 3, Math.floor(v) >> 3) === 1 ? null : fn(u, v, 1 / S, hash2(X >> 1, (Y >> 1) + 7))));
+    return;
+  }
   for (let y = Math.max(0, y0); y < Math.min(L.h, y1); y++) for (let x = Math.max(0, x0); x < Math.min(L.w, x1); x++) {
     if (T(x >> 3, y >> 3) === 1) continue;
-    const c = fn(x, y); if (c) L.px(x, y, c);
+    const c = fn(x, y, 1, hash2(x, y)); if (c) L.px(x, y, c);
   }
 }
 
 // Interior back walls. floorY = floor top of that space (for the dado), ceilY = ceiling underside.
 function wallHK(L, T, x0, x1, ceilY, floorY, seed, o = {}) {
   const dadoTop = floorY - (o.dado ?? 34), up = o.up || S2.cream, low = o.low || S2.green;
-  airRect(L, T, x0, ceilY, x1, floorY, (x, y) => {
-    const g = 0.78 + nz(x, y * 1.4, seed) * 0.34, n = hash2(x, y);
-    if (y >= floorY - 3) return shade(S2.dado, 0.9 + n * 0.2); // skirting
-    if (y === dadoTop) return shade(S2.ink, 1.6);
-    if (y === dadoTop - 1) return shade(up, 1.12);
+  airRect(L, T, x0, ceilY, x1, floorY, (x, y, P, n) => {
+    const g = 0.78 + nz(x, y * 1.4, seed) * 0.34;
+    if (y >= floorY - 3) return shade(S2.dado, (0.9 + n * 0.2) * (P < 1 && y < floorY - 3 + P ? 1.45 : P < 1 && y < floorY - 3 + 2 * P ? 1.15 : 1)); // skirting, a lit top edge
+    if (y >= dadoTop && y < dadoTop + 1) return shade(S2.ink, P < 1 && y >= dadoTop + 1 - P ? 1.2 : 1.6);
+    if (y >= dadoTop - 1 && y < dadoTop) return shade(up, P < 1 && y < dadoTop - 1 + P ? 1.4 : 1.12);
     let c = y > dadoTop ? shade(low, g * (0.9 + n * 0.12)) : shade(up, g * (0.9 + n * 0.12));
     const damp = nz(x * 0.5, y * 0.25, seed + 3); // rising damp and soot
     if (damp > 0.62) c = shade(c, 1 - (damp - 0.62) * 1.2);
@@ -1306,22 +1327,24 @@ function wallHK(L, T, x0, x1, ceilY, floorY, seed, o = {}) {
   for (let k = 0; k < Math.floor((x1 - x0) / 16); k++) { const sx = r.int(x0, x1 - 1); if (T(sx >> 3, (ceilY + 2) >> 3) !== 1) streak(L, sx, ceilY + 1, r.int(8, Math.max(9, floorY - ceilY - 20)), 60); }
 }
 function wallTiled(L, T, x0, x1, ceilY, floorY, seed, tileTop) {
-  airRect(L, T, x0, ceilY, x1, floorY, (x, y) => {
-    const g = 0.8 + nz(x, y, seed) * 0.3, n = hash2(x, y);
+  airRect(L, T, x0, ceilY, x1, floorY, (x, y, P, n) => {
+    const g = 0.8 + nz(x, y, seed) * 0.3;
     if (y >= floorY - 2) return shade(S2.dado, 0.9);
     if (y < tileTop) { let c = shade(S2.creamB, g * (0.9 + n * 0.12)); if (y < ceilY + 6) c = shade(c, 0.55 + (y - ceilY) * 0.075); return c; }
-    if (y === tileTop) return shade(S2.tileW, 1.2);
-    const tid = hash2(Math.floor(x / 6) + seed, Math.floor(y / 6));
-    if (x % 6 === 5 || y % 6 === 5) return shade(S2.grout, g);
+    if (y < tileTop + 1) return shade(S2.tileW, 1.2);
+    const tid = hash2(Math.floor(x / 6) + seed, Math.floor(y / 6)), tu = x - Math.floor(x / 6) * 6, tv = y - Math.floor(y / 6) * 6;
+    if (tu >= 6 - P || tv >= 6 - P) return shade(S2.grout, g); // grout: 1 px, or 1 art px at art scale
     if (tid > 0.97) return shade(S2.ink, 1.8); // a missing tile
-    return shade(tid < 0.5 ? S2.tileW : S2.tileWB, g * (0.9 + n * 0.1) * (y % 6 === 0 ? 1.08 : 1));
+    let k = g * (0.9 + n * 0.1) * (tv < 1 ? 1.08 : 1);
+    if (P < 1) { if (tv < P) k *= 1.3; else if (tu < P) k *= 1.12; else if (tv >= 6 - 2 * P || tu >= 6 - 2 * P) k *= 0.82; if (tv < 2 * P && tu > P && tu < 3 * P) k *= 1.35; } // bevel and glaze glint
+    return shade(tid < 0.5 ? S2.tileW : S2.tileWB, k);
   });
 }
 function wallDamask(L, T, x0, x1, ceilY, floorY, seed) {
-  airRect(L, T, x0, ceilY, x1, floorY, (x, y) => {
-    const g = 0.8 + nz(x, y, seed) * 0.28, n = hash2(x, y);
-    if (y >= floorY - 4) return shade(S2.woodB, y === floorY - 4 ? 1.5 : 0.9);
-    if (y === ceilY + 8) return shade(S2.gold, 0.6); // picture rail
+  airRect(L, T, x0, ceilY, x1, floorY, (x, y, P, n) => {
+    const g = 0.8 + nz(x, y, seed) * 0.28;
+    if (y >= floorY - 4) return shade(S2.woodB, y < floorY - 4 + (P < 1 ? P : 1) ? 1.5 : 0.9);
+    if (y >= ceilY + 8 && y < ceilY + 9) return shade(S2.gold, P < 1 && y < ceilY + 8 + P ? 0.95 : 0.6); // picture rail
     const u = ((x % 12) + 12) % 12, v = ((y % 16) + 16) % 16, du = Math.abs(u - 6), dv = Math.abs(v - 8);
     const motif = (du + dv * 0.7 < 4.5 && du + dv * 0.7 > 3) || (du < 1 && dv < 1.5);
     let c = shade(motif ? S2.red : S2.redB, g * (0.9 + n * 0.1));
@@ -1332,22 +1355,25 @@ function wallDamask(L, T, x0, x1, ceilY, floorY, seed) {
   });
 }
 function wallTimber(L, T, x0, x1, ceilY, floorY, seed) {
-  airRect(L, T, x0, ceilY, x1, floorY, (x, y) => {
-    const n = hash2(x, y), grain = nz(x * 4, y * 0.3, seed);
+  airRect(L, T, x0, ceilY, x1, floorY, (x, y, P, n) => {
+    const grain = nz(x * 4, y * 0.3, seed), pu = x - Math.floor(x / 22) * 22;
     if (y >= floorY - 4) return shade(S2.woodB, 0.8);
-    if (x % 22 === 0) return shade(S2.ink, 1.5);
-    if (x % 22 === 1) return shade(S2.woodHi, 0.8);
+    if (pu < P) return shade(S2.ink, 1.5);
+    if (pu < 2 * P) return shade(S2.woodHi, 0.8);
+    if (P < 1 && Math.abs(((grain * 9) % 1) - 0.5) < 0.06) return shade(S2.wood, 0.62 + grain * 0.2); // grain lines
     let c = shade(S2.wood, (0.75 + grain * 0.35) * (0.94 + n * 0.08));
     if (y < ceilY + 6) c = shade(c, 0.55 + (y - ceilY) * 0.075);
     return c;
   });
 }
 function wallBlock(L, T, x0, x1, ceilY, floorY, seed, stripeY) {
-  airRect(L, T, x0, ceilY, x1, floorY, (x, y) => {
-    const row = Math.floor(y / 8), off = (row % 2) * 8, g = 0.8 + nz(x, y, seed) * 0.3, n = hash2(x, y);
-    if (stripeY !== undefined && y >= stripeY && y < stripeY + 6) return ((x + y) >> 2) % 2 ? shade(S2.hazard, 0.55 * g) : shade(S2.ink, 1.4);
-    if (y % 8 === 7 || (x + off) % 16 === 15) return shade(S2.blockB, 0.7 * g);
-    let c = shade(hash2(Math.floor((x + off) / 16) + seed, row) < 0.5 ? S2.block : S2.blockB, g * (0.9 + n * 0.12));
+  airRect(L, T, x0, ceilY, x1, floorY, (x, y, P, n) => {
+    const row = Math.floor(y / 8), off = (row % 2) * 8, g = 0.8 + nz(x, y, seed) * 0.3, bu = (x + off) - Math.floor((x + off) / 16) * 16, bv = y - row * 8;
+    if (stripeY !== undefined && y >= stripeY && y < stripeY + 6) return (Math.floor(x + y) >> 2) % 2 ? shade(S2.hazard, 0.55 * g) : shade(S2.ink, 1.4);
+    if (bv >= 8 - P || bu >= 16 - P) return shade(S2.blockB, 0.7 * g);
+    let k = g * (0.9 + n * 0.12);
+    if (P < 1) { if (bv < P) k *= 1.35; else if (bu < P) k *= 1.12; else if (bv >= 8 - 2 * P) k *= 0.78; else if (bu >= 16 - 2 * P) k *= 0.86; } // block bevels
+    let c = shade(hash2(Math.floor((x + off) / 16) + seed, row) < 0.5 ? S2.block : S2.blockB, k);
     if (y < ceilY + 6) c = shade(c, 0.55 + (y - ceilY) * 0.075);
     return c;
   });
