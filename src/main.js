@@ -1887,6 +1887,22 @@ function drawSwings(cam) {
   const cx = p.x - cam.x, cy = p.y - 7 - cam.y;
   for (const w of game.whiffs) {
     const k = w.t / SWING_T, sweep = 1 - k; // the edge runs from the back of the arc to the front
+    if (dyn.s > 1) {
+      // art res: a crescent, thick and white-hot at the leading edge, tapering to a 1 art px blue hairline behind it
+      const S = dyn.s, R0 = T.SLASH_RANGE - 1.5, n = Math.ceil(2.3 * R0 * S * 1.3);
+      for (let i = 0; i <= n; i++) {
+        const u = i / n; if (u > sweep + 0.12) continue;
+        const ang = w.a - 1.15 + 2.3 * u, lead = Math.max(0, 1 - Math.abs(u - sweep) * 3.2), ca = Math.cos(ang), sa = Math.sin(ang);
+        const th = (1 / S + 4.6 * lead * lead + 0.5 * (u / Math.max(sweep, 0.05))) * Math.max(0.35, k);
+        for (let r = 0; r < th; r += 1 / S) {
+          const t = r / Math.max(th, 1e-3), rr = R0 - r, X = Math.floor((cx + ca * rr) * S), Y = Math.floor((cy + sa * rr * 0.8) * S);
+          const col = t < 0.3 && lead > 0.4 ? [255, 255, 255] : [Math.round(255 - 95 * t), Math.round(255 - 60 * t), 255];
+          dyn.hp(X, Y, col, Math.round(255 * (1 - t * 0.55) * Math.max(0.6, k) * (0.55 + 0.45 * lead)));
+          if (lead > 0.25) dyn.haux(X, Y, 0, Math.round(220 * lead * k));
+        }
+      }
+      continue;
+    }
     for (let i = 0; i <= 28; i++) {
       const u = i / 28; if (u > sweep + 0.25) continue;
       const ang = w.a - 1.15 + 2.3 * u, lead = Math.max(0, 1 - Math.abs(u - sweep) * 3);
@@ -1974,7 +1990,12 @@ function render() {
   if (game.floor && game.state !== 'replay') drawGate(cam);
   if (game.state !== 'title') { drawGuides(cam); drawLanterns(cam); }
   drawBlood(blood, dyn, cam);
-  for (const q of game.particles) { dyn.px(q.x - cam.x, q.y - cam.y, q.c, 200); if (q.glow) dyn.aux(Math.round(q.x - cam.x), Math.round(q.y - cam.y), 0, 200); }
+  if (dyn.s > 1) for (const q of game.particles) { // art res: a 2 art px bead with a 1 art px trail along its motion
+    const S = dyn.s, X = Math.floor((q.x - cam.x) * S), Y = Math.floor((q.y - cam.y) * S);
+    const sp = Math.hypot(q.vx || 0, q.vy || 0), tx = sp > 1 ? -(q.vx / sp) : 0, ty = sp > 1 ? -(q.vy / sp) : 0;
+    for (const [ox, oy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { dyn.hp(X + ox, Y + oy, q.c, 220); if (q.glow) dyn.haux(X + ox, Y + oy, 0, 200); }
+    if (sp > 40) for (let j = 2; j < 2 + Math.min(4, sp / 60); j++) dyn.hp(Math.round(X + tx * j), Math.round(Y + ty * j), q.c, 140 - j * 20);
+  } else for (const q of game.particles) { dyn.px(q.x - cam.x, q.y - cam.y, q.c, 200); if (q.glow) dyn.aux(Math.round(q.x - cam.x), Math.round(q.y - cam.y), 0, 200); }
   if (game.state !== 'title') { drawSwings(cam); drawKit(cam); }
   drawBullets(dyn, game.bullets, cam);
   for (const r of game.rings) { // impact ring: expands fast, thins, white-blue
