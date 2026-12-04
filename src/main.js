@@ -68,6 +68,13 @@ const START_ABILITIES = { dash: true, walljump: true };
 // Time slow tuning (real seconds)
 // KILL: +0.2 meter per kill (1 s of 5); COST: 0.05 per activation so tapping isn't free (study rec 10)
 const SLOW = { K: 0.2, DRAIN: 3.5, REFILL: 7, DELAY: 0.6, MIN: 0.12, KILL: 0.2, COST: 0.05 };
+// Pockets (Dec 4 slow-time pass): a man whose def names a `pocket` of the zone only routes inside that box or the
+// pockets it links to; a pocket marked brawl (or no pocket) leaves him free. enemies.js steerEnemies reads e.leash.
+function leashOf(z, d) {
+  const P = z.pockets, b = P && d.pocket && P[d.pocket];
+  if (!b || b.brawl) return null;
+  return [b, ...(b.link || []).map((k) => P[k]).filter(Boolean)];
+}
 const FLOOR_MODE = !params.has('room'); // ?room=<id> keeps the old free roam (no zones)
 const REWIND = 0.25; // shortest death -> control (rec 27); a longer try rewinds its tape for up to REWIND_MAX
 const REWIND_MAX = 0.7, DEAD_MIN = 0.35; // a click this soon after dying is the fight's click, not a restart
@@ -381,7 +388,7 @@ function resetZone(mode) {
   game.enemies = game.enemies.filter((e) => e.zone !== z.id);
   // wave > 1 enemies wait until the earlier wave is down (the alarm set piece); they burst in then
   zs.pending = (z.enemies || []).filter((d) => (d.wave || 1) > 1);
-  for (const d of z.enemies || []) { if ((d.wave || 1) > 1) continue; const e = createEnemy({ ...d }); e.zone = z.id; game.enemies.push(e); }
+  for (const d of z.enemies || []) { if ((d.wave || 1) > 1) continue; const e = createEnemy({ ...d }); e.zone = z.id; e.leash = leashOf(z, d); game.enemies.push(e); }
   game.items = (z.items || []).map((it) => ({ ...it }));
   game.bullets = [];
   // Justin, Dec 4: a death resets the section so it looks like nobody has died yet. Every stain, droplet, body, Kit's
@@ -810,7 +817,9 @@ function scoreKill(ev, p) {
   c.n = c.t > 0 ? c.n + 1 : 1; c.t = COMBO_T; c.pop = 1;
   let pts = 100 * c.n, tag = '';
   if (ev.e && ev.e.styleTag === 'ENVIRONMENT') { pts += 150; tag = 'ENVIRONMENT +150'; }
-  else if (ev.e && ev.e.styleTag === 'BACKSTAB') { pts += 100; tag = 'BACKSTAB +100'; } // the brute / parry lesson landing, said out loud
+  else if (ev.e && ev.e.styleTag === 'BACKSTAB') { pts += 100; tag = 'BACKSTAB +100'; }
+  else if (ev.e && ev.e.styleTag === 'UNSEEN') { pts += 100; tag = 'UNSEEN +100'; } // Dec 4 slow-time pass: he never saw Kit
+  else if (ev.e && ev.e.styleTag === 'CROSSFIRE') { pts += 150; tag = 'CROSSFIRE +150'; } // his friend's shot // the brute / parry lesson landing, said out loud
   else if (!p.grounded) { pts += 50; tag = 'AIR +50'; }
   c.tag = tag; fl.score += pts; fl.bestCombo = Math.max(fl.bestCombo, c.n);
 }

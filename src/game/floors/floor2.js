@@ -103,7 +103,7 @@ export const FLOOR = {
         { ...G(700, 352, 1), pocket: 'g3', alarm: 'lookout-2-3', turnEvery: 3.2 }, { ...T(860, 352, -1, [800, 880]), pocket: 'g3' },
         { ...T(1150, 352, -1), pocket: 'g4' }, { ...G(1030, 288, -1), pocket: 'g4' },
         { kind: 'turret', id: 'laser-2-3a', x: 372, y: 200, face: 1, mount: 'wall', mustKill: true, patrol: null, turnEvery: 0 },
-        { kind: 'turret', id: 'laser-2-3b', x: 872, y: 104, face: -1, mount: 'ceiling', mustKill: true, patrol: null, turnEvery: 0, firstShot: 0.85 },
+        { kind: 'turret', id: 'laser-2-3b', x: 872, y: 104, face: -1, mount: 'ceiling', mustKill: true, patrol: null, turnEvery: 0, lag: 0.15 },
         T(150, 224, 1, [80, 300]), T(640, 224, 1, [600, 760]), G(870, 224, -1),
         G(344, 160, 1),
         { ...T(150, 96, 1, [80, 220]), pocket: 'roof' },
