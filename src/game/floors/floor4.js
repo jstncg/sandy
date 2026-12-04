@@ -61,7 +61,7 @@ export const FLOOR = {
         E('brute', 672, 480, -1), T(800, 480, 1, [760, 880]), E('parry', 1000, 480, -1),
         // S15 (Dec 4 slow-time pass): the vault. Three gunmen notice together the moment Kit is through the shutter and
         // fire from three distances: one slow-time window, three bullets, three targets.
-        { ...E('gunman', 960, 352, -1, null, 0), group: 'vault' }, { ...E('gunman', 1080, 352, -1, null, 0), group: 'vault' }, { ...E('gunman', 1180, 352, -1, null, 0), group: 'vault' },
+        { ...E('gunman', 1060, 352, 1, null, 0), group: 'vault' }, { ...E('gunman', 1110, 480, 1, null, 0), group: 'vault' },
         E('brute', 520, 352, 1), T(400, 352, 1, null, 4),
         T(136, 224, 1), T(224, 224, -1, [176, 232]), E('gunman', 184, 160, 1, null, 3),
         E('shotgunner', 640, 224, -1),

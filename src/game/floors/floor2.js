@@ -75,7 +75,7 @@ export const FLOOR = {
         { ...G(1110, 288, -1), turnEvery: 0 }, // the guard behind the electric wall
       ],
       items: [{ kind: 'knife', x: 1000, y: 288 }],
-      props: [door(50, 18, 6), door(62, 30, 6), { kind: 'breaker', x: 1150, y: 258, links: ['fence'] }],
+      props: [door(50, 18, 6), door(62, 30, 6), { kind: 'breaker', x: 1150, y: 258, links: ['fence'], failsafe: true }],
       prompt: 'SLASH THE SWITCH TO KILL THE POWER',
     },
     // 2-3 (his drawing 3, room s7, 150x48), the stage finale: in under the roof slab (the top floor), out to the loading

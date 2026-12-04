@@ -431,7 +431,22 @@ function followNav(e, room, dt, K) {
 // When a presser starts his wind-up, a partner within reach starts his within 0.1 s, so they swing together.
 // Gunmen keep shooting over the top (fightGunman). Group mates (def `group`) notice together (main.js 'alert').
 const HOLD0 = 52, HOLD_STEP = 16, SYNC = 0.1;
+// Allies in the line of fire (Dec 4 slow-time pass): a gunman never fires through a living ally; he steps for a clear
+// line instead. So crossfire is what Kit makes happen (a man walks into a shot in flight, a shotgunner's spread, Kit
+// steps aside in slow time with a man behind him), not something a row of gunmen does to itself at normal speed.
+let ALLIES = [];
+function allyInLine(e, x0, y0, x1, y1) {
+  const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 4);
+  for (const q of ALLIES) {
+    if (q === e || q.dead || q.hidden) continue;
+    const hw = q.w / 2 + 1, top = q.y - q.h;
+    if (Math.max(x0, x1) < q.x - hw || Math.min(x0, x1) > q.x + hw) continue;
+    for (let k = 1; k < n; k++) { const t = k / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t; if (Math.abs(x - q.x) <= hw && y >= top && y <= q.y) return true; }
+  }
+  return false;
+}
 export function coordinate(enemies, p, room, zoneId) {
+  ALLIES = enemies.filter((q) => q.zone === zoneId && !q.dead && q.kind !== 'turret');
   const f = [];
   for (const e of enemies) {
     e.hold = 0;
@@ -511,8 +526,8 @@ function fire(e, K, bullets, events) {
 function fightGunman(e, p, room, dt, events, bullets, K, dx, dy, dist) {
   let tv = 0;
   const s = shoulder(e), tx = p.x, ty = p.y - 8;
-  const los = clearLine(room, s.x, s.y, tx, ty);
   const laser = e.kind === 'gunman';
+  const los = clearLine(room, s.x, s.y, tx, ty) && !(laser && allyInLine(e, s.x, s.y, tx, ty)); // an ally in the way blocks a rifle like a wall
   e.cool -= dt;
   if (e.act === 'aim') {
     e.actT -= dt;

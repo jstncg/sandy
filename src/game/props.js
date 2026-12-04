@@ -307,6 +307,16 @@ function stepStrand(s, room, dt, state, cable, events) {
   }
 }
 
+// Every man in the zone down (main.js): a breaker marked failsafe throws itself, so a puzzle lever behind a wall can never
+// leave Kit locked in once every man is down (e.g. 2-2: the knife spent on the guard instead of the lever).
+export function failsafeProps(state) {
+  for (const p of state.list) if (p.kind === 'breaker' && p.failsafe && p.on) {
+    p.on = false; p.flick = 0.3;
+    for (const id of p.links || []) state.cut.add(id);
+    for (const q of state.list) if ((q.kind === 'cable' || q.kind === 'zap') && q.id != null && state.cut.has(q.id)) q.live = false;
+    for (const z of state.room.hazards || []) if (z.fence && state.cut.has(z.fence)) z.off = true;
+  }
+}
 // An alarm (main.js: an enemy whose def has `alarm: name` noticed Kit): arm every open shutter with that name.
 export function alarmProps(state, name, events) {
   let any = false;

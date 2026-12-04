@@ -13,7 +13,7 @@ import { T } from './game/tuning.js';
 import { updateDoors } from './game/blockout.js';
 import { getFloor, zoneIndex, FLOORS, TEAL, counted, aliveCount, closeGate, openGate, gateRect, gateCells, inRect, clampCam, fmtTime, slashBlockedBy } from './game/zones.js';
 import { updateCorridors } from './game/corridors.js';
-import { createProps, resetProps, updateProps, slashProps, shotProps, alarmProps, losBlocked, drawProps, drawCorridors, propLights, setPropsUsed } from './game/props.js';
+import { createProps, resetProps, updateProps, slashProps, shotProps, alarmProps, failsafeProps, losBlocked, drawProps, drawCorridors, propLights, setPropsUsed } from './game/props.js';
 import { createBoss, resetBossPhase, updateBoss, slashBoss, drawBoss, bossLights, drawBossBar } from './game/boss.js';
 import { createRonin, updateRonin, slashRonin, drawRonin, roninLights, drawRoninBar, drawRoninLine, roninSandeOn, roninRealTime, roninFrozen, RONIN } from './game/ronin.js';
 
@@ -1345,6 +1345,7 @@ function update(dt) {
     if (shotProps(game.props, x0, y0, b.x, b.y, events)) { const i = game.bullets.indexOf(b); if (i >= 0) game.bullets.splice(i, 1); }
   }
   if (game.props) updateProps(game.props, { room, player: p, enemies: game.enemies, bullets: game.bullets, wtime: game.wtime }, wdt, events);
+  if (game.props && game.zone && aliveCount(game.enemies, game.zone.id) === 0) failsafeProps(game.props); // every man down: a failsafe lever throws itself
   if (game.boss && game.floor) updateBoss(game.boss, { room, player: p, bullets: game.bullets, enemies: game.enemies, wtime: game.wtime, meter: game.slow.meter, items: game.items }, wdt, events);
   if (game.ronin && game.floor) updateRonin(game.ronin, { room, player: p, slow: game.slow, time: game.time }, roninRealTime(game.ronin) ? dt : wdt, events); // his own time runs at real speed
   if (audio.musicScene) audio.musicScene(game.state === 'play' && game.boss && !game.boss.dead ? 'boss' : game.state === 'play' && game.ronin && !game.ronin.gone ? 'ronin' : 'main'); // Justin, Dec 4: Death Racer for the boss, Into the Void for the Ronin
