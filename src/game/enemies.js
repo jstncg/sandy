@@ -171,7 +171,7 @@ export function updateEnemy(e, p, room, dt, events, time, bullets) {
   if (e.kind === 'turret') { updateTurret(e, p, room, dt, events, bullets); return; }
   if (e.dead) { updateRagdoll(e, room, dt, events); return; }
   // live floors and pits kill enemies too, and that counts as a kill (a thug who jumps into a zap pit can't hold a gate)
-  if (hazardAt(room, e.x, e.y - 2, 0) || hazardAt(room, e.x, e.y - e.h / 2, 0) || e.y > room.h + 8) {
+  if (hazardAt(room, e.x, e.y - 2, 0) || hazardAt(room, e.x, e.y - e.h / 2, 0) || e.y >= room.h - 1) { // the row below a room is solid to the engine: the bottom row is the pit (Dec 4)
     e.styleTag = 'ENVIRONMENT';
     killEnemy(e, -(e.facing || 1) * 0.3, -1, events, { cut: false });
     events.push({ type: 'enemyZapped', x: e.x, y: e.y - 6, e });
