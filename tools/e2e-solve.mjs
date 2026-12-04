@@ -612,14 +612,18 @@ for (const [zone, kx, ky] of [['1-2', 662, 272], ['1-3', 884, 352]]) {
   check('3-1: walking off the start roof into the gap is death within 4 s', r.deaths === 1 && r.secs <= 4, r);
   await page.close();
 }
-{ // 3-2: a drop into an electric pit is death (the pits in Justin's drawing 2)
+{ // 3-2: the pits in Justin's drawing 2 lost their live wire strips (Dec 4 pm: only the blue arcs hurt). A drop into the
+  // first one is safe now, and Kit jumps straight back out (no soft lock)
   const { page, ev } = await open('3-2');
   const r = await ev(() => {
-    const g = __game, p = g.player; __step(5); p.x = 400; p.y = 300; p.vx = 0; p.vy = 0; p.graceT = 0; p.invuln = 0; let f = 0;
-    for (; f < 240 && g.floor.deaths === 0; f++) __step(1);
-    return { secs: +(f / 60).toFixed(2), deaths: g.floor.deaths };
+    const g = __game, p = g.player; __step(5);
+    for (const q of g.enemies) { q.dead = true; q.x = -999; }
+    p.x = 400; p.y = 300; p.vx = 0; p.vy = 0; p.graceT = 0; p.invuln = 0; __step(60);
+    const bottom = Math.round(p.y), alive1 = !p.caught && g.floor.deaths === 0;
+    __key('KeyD', true); __key('Space', true); __step(18); __key('Space', false); let f = 0; while (f++ < 90 && p.x < 440) __step(1); __key('KeyD', false); __step(20);
+    return { bottom, alive1, out: Math.round(p.x), y: Math.round(p.y), deaths: g.floor.deaths };
   });
-  check('3-2: dropping into the first electric pit is death within 2 s', r.deaths === 1 && r.secs <= 2, r);
+  check('3-2: a drop into the first pit no longer kills, and Kit jumps back out', r.alive1 && r.bottom > 330 && r.out >= 440 && r.y <= 320 && r.deaths === 0, r);
   await page.close();
 }
 { // 3-2: the step to the elevated line (the sign bracket) and the line are a plain jump each from the high deck
