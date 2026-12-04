@@ -35,18 +35,23 @@ const res = await page.evaluate(async (synth) => {
   A.meter(); await wait(1500); // the analyser attaches; let the music settle
   let s = 0, n = 0; { const t0 = performance.now(); while (performance.now() - t0 < 2500) { const m = A.meter(); s += m * m; n++; await wait(20); } }
   const music = Math.sqrt(s / n);
+  A.music(false); await wait(2500); let s2 = 0, n2 = 0; { const t0 = performance.now(); while (performance.now() - t0 < 2000) { const m = A.meter(); s2 += m * m; n2++; await wait(20); } }
+  const ambience = +Math.sqrt(s2 / n2).toFixed(4); A.music(true); await wait(2500);
   const peak = async (ms) => { let pk = 0; const t0 = performance.now(); while (performance.now() - t0 < ms) { pk = Math.max(pk, A.meter()); await wait(5); } return pk; };
-  const seq = [['slash', []], ['slash', []], ['slash', []], ['gunshot', [{}]], ['gunshot', [{}]], ['gunshot', [{ pellets: 5 }]],
-    ['kill', []], ['kill', []], ['kill', []], ['splat', [0.5]], ['deflect', []], ['glitch', [0.3]]];
+  const seq = [['step', [false]], ['step', [false]], ['step', [true]], ['jump', []], ['land', []], ['splash', []], ['dash', ['dash']],
+    ['dash', ['roll']], ['coin', []], ['pickup', []], ['tvOn', []], ['tvOff', []], ['alert', []], ['lockOn', []], ['missile', []],
+    ['boom', []], ['zap', []], ['clear', []], ['slash', []], ['slash', []], ['slash', []], ['gunshot', [{}]], ['gunshot', [{}]],
+    ['gunshot', [{ pellets: 5 }]], ['kill', []], ['kill', []], ['kill', []], ['splat', [0.5]], ['deflect', []], ['roninTell', []],
+    ['emptyMeter', []], ['caught', []], ['death', []], ['rewind', [0.6]], ['glitch', [0.3]], ['slowIn', []], ['slowOut', []]];
   const shots = [];
-  for (const [name, args] of seq) { A[name](...args); const pk = await peak(750); shots.push({ name: name + (args[0] && args[0].pellets ? ' (shotgun)' : ''), peak: +pk.toFixed(3), overMusicDb: +(20 * Math.log10(pk / music)).toFixed(1) }); }
+  for (const [name, args] of seq) { A[name](...args); const pk = await peak(750); shots.push({ name: name + (args[0] && args[0].pellets ? ' (shotgun)' : typeof args[0] === 'string' ? ' ' + args[0] : args[0] === true ? ' wet' : ''), peak: +pk.toFixed(3), overMusicDb: +(20 * Math.log10(pk / music)).toFixed(1) }); }
   A.setTimeScale(0.25); await wait(700); // Sandevistan: a slash and a kill slowed down
   for (const name of ['slash', 'kill']) { A[name](); const pk = await peak(1300); shots.push({ name: name + ' (time slow)', peak: +pk.toFixed(3), overMusicDb: +(20 * Math.log10(pk / music)).toFixed(1) }); }
   A.setTimeScale(1); await wait(900);
   rec.stop(); await new Promise((r) => { rec.onstop = r; });
   const buf = await new Blob(chunks).arrayBuffer();
   let bin = ''; const u8 = new Uint8Array(buf); for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode(...u8.subarray(i, i + 0x8000));
-  return { dbg: { samples: dbg.samples, sampleCount: dbg.sampleCount, track: dbg.track }, music: +music.toFixed(4), shots, webm: btoa(bin) };
+  return { dbg: { samples: dbg.samples, sampleCount: dbg.sampleCount, track: dbg.track }, music: +music.toFixed(4), ambience, shots, webm: btoa(bin) };
 }, synth);
 await b.close(); server.close();
 fs.writeFileSync(out, Buffer.from(res.webm, 'base64'));

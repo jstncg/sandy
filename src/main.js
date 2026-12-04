@@ -776,6 +776,7 @@ function drawDeathMark(cam) {
     for (let i = 10; i < n - 6; i++) if ((i >> 2) % 2 === 0) hud.px(Math.round(dx + (kx - dx) * i / n), Math.round(dy + (ky - dy) * i / n), red, Math.round(a * 0.8));
   }
   const tx = clamp(Math.round((far > 10 ? kx : dx) - textWidth(m.label) / 2), 6, W - textWidth(m.label) - 6), ty = clamp((far > 10 ? ky : dy) - 22, 24, H - 20);
+  if (!WORDS) return; // the X and the ring say it
   hud.rect(tx - 3, ty - 2, textWidth(m.label) + 6, 9, [10, 4, 8], Math.round(a * 0.8));
   drawText(hud, m.label, tx, ty, red.map((v) => Math.round(v * a / 255)));
 }
@@ -810,7 +811,7 @@ function drawCombo() {
   bigText(hud, s, x + 1, y + 1, sz, [20, 6, 18].map((v) => Math.round(v * a)));
   bigText(hud, s, x, y, sz, col);
   const lab = c.tag || 'COMBO';
-  drawText(hud, lab, W - 8 - textWidth(lab), y + sz * 6 + 3, (c.tag ? YEL : WHITE).map((v) => Math.round(v * a)));
+  if (WORDS) drawText(hud, lab, W - 8 - textWidth(lab), y + sz * 6 + 3, (c.tag ? YEL : WHITE).map((v) => Math.round(v * a)));
 }
 // What hurts the Collector in each phase, said at the phase start, after a death and after a blocked slash.
 function msgIdle() { return !(game.msgT > 0.6); }
@@ -1291,7 +1292,7 @@ function update(dt) {
   for (const ev of events) {
     if (ev.type === 'jump' || ev.type === 'walljump') audio.jump();
     if (ev.type === 'land') { audio.land(); if (inPuddle(ev.x)) { splash(ev.x, ev.y, 10); audio.splash(); } }
-    if (ev.type === 'roll' || ev.type === 'dash') { if (audio.dash) audio.dash(); else audio.slide(); }
+    if (ev.type === 'roll' || ev.type === 'dash') { if (audio.dash) audio.dash(ev.type); else audio.slide(); }
     if (ev.type === 'slash') { audio.slash ? audio.slash() : audio.slide(); game.used.slash = (game.used.slash || 0) + 1; }
     if (ev.type === 'alert') { if (!ev.quiet) audio.alert(); if (ev.e && !ev.aggro) alertNearby(game.enemies, ev.e, room, events); }
     if (ev.type === 'enemyZapped') { sparks(ev.x, ev.y, 16, [150, 230, 255]); game.rings.push({ x: ev.x, y: ev.y, t: 0.22 }); if (audio.zap) audio.zap(); game.popups.push({ x: ev.x, y: ev.y - 16, s: 'ZAPPED', t: 0.7, c: [150, 230, 255] }); }
@@ -1513,6 +1514,11 @@ function updateParticles(rdt) {
 // ---------- drawing ----------
 const WHITE = [235, 230, 225], DIM = [140, 135, 150], YEL = [255, 210, 90], RED = [255, 70, 80], MAG = [255, 110, 210];
 
+// No words during play (Justin, Dec 4: "you dont need text for that. pretty much nothing needs text in this game").
+// Popups (RETURNED, PARRIED, ZAPPED...), hints and callouts, key prompts, area title cards, the combo tag and the
+// meter's label are still set in game state (tests read them) but never drawn. Menus, pause, the controls card,
+// results, the replay chrome, the restart prompt and the boss bar keep their text. Flip to true to bring words back.
+const WORDS = false;
 function drawHud() {
   const p = game.player;
   if (game.state === 'title') {
@@ -1527,9 +1533,9 @@ function drawHud() {
     return;
   }
   drawMeter();
-  for (const q of game.prompts) drawPrompt(q);
-  for (const q of game.popups) drawText(hud, q.s, Math.round(q.x - game.cam.x - textWidth(q.s) / 2), Math.round(q.y - game.cam.y), q.c || YEL, Math.min(255, q.t * 400));
-  if (game.titleCard) { // area title card: fades in and out near the top
+  if (WORDS) for (const q of game.prompts) drawPrompt(q);
+  if (WORDS) for (const q of game.popups) drawText(hud, q.s, Math.round(q.x - game.cam.x - textWidth(q.s) / 2), Math.round(q.y - game.cam.y), q.c || YEL, Math.min(255, q.t * 400));
+  if (WORDS && game.titleCard) { // area title card: fades in and out near the top
     const tc = game.titleCard, a = clamp(Math.min(tc.t, 3.2 - tc.t + (tc.small ? 1.4 : 0)) * 2, 0, 1);
     // fade by opacity over a dark band, not by darkening the colour (fun check: the first screen read dark-on-dark)
     if (tc.small) drawText(hud, tc.s, Math.floor((W - textWidth(tc.s)) / 2), 22, DIM, Math.round(255 * a));
@@ -1541,7 +1547,7 @@ function drawHud() {
       if (tc.sub) drawText(hud, tc.sub, Math.floor((W - textWidth(tc.sub)) / 2), 47 + oy, [200, 190, 215], Math.round(255 * a));
     }
   }
-  if (game.msgT > 0 && game.msg) {
+  if (game.msgT > 0 && game.msg && (WORDS || game.ended)) {
     const big = game.msg === 'CAUGHT' || game.msg === 'DEAD';
     if (big) bigText(hud, game.msg, Math.floor((W - textWidth(game.msg) * 3) / 2), 110, 3, RED);
     else drawText(hud, game.msg, Math.floor((W - textWidth(game.msg)) / 2), 240, game.ended ? MAG : WHITE);
@@ -1581,7 +1587,7 @@ function drawMeter() {
   const sl = game.slow, n = 12, cw = 7, w = n * cw - 1, x0 = Math.floor((W - w) / 2), y0 = (game.boss || game.ronin) && game.floor ? 38 : 14;
   const label = 'SANDEVISTAN', lw = textWidth(label);
   hud.rect(x0 - 4, y0 - 10, w + 8, 18, [8, 7, 12], 150);
-  drawText(hud, label, Math.floor((W - lw) / 2), y0 - 8, sl.lock && !sl.forced ? RED : sl.on ? [120, 255, 140] : DIM);
+  if (WORDS) drawText(hud, label, Math.floor((W - lw) / 2), y0 - 8, sl.lock && !sl.forced ? RED : sl.on ? [120, 255, 140] : DIM);
   const lit = sl.meter * n;
   for (let i = 0; i < n; i++) {
     const full = i + 1 <= lit, part = !full && i < lit;
