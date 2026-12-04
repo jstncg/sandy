@@ -2,7 +2,7 @@
 // (docs/DISTRICT-BUILD.md). Gameplay comes baked from docs/blockouts/k*.txt; this file only paints, lights and animates.
 // Look: the approved rooftops (refs/locked/rooftops, roofs.js detail pass). Amber and magenta, 1 to 3 key lights per
 // screen, everything else falls to near-black, a lit wet lip on every surface Kit can stand on, live wires that crackle.
-import { TILE, W, H, rng, hash2 } from '../../engine/core.js';
+import { TILE, W, H, ART, rng, hash2 } from '../../engine/core.js';
 import { createLayer, hex, shade, mix, bayer } from '../../engine/painter.js';
 import { C, poster, drainPipe, acBox, slatCrate, plasticCrate, hangulSyllable, hanzi, scribble, streak, cardboard, styroBox, fireEscape } from './market.js';
 
@@ -589,7 +589,7 @@ function hazeAt(y, h) {
   return mix(HAZE.band, mix(HAZE.fog, HAZE.warm, 0.3), Math.min(1, (t - 0.55) / 0.35));
 }
 function farLayerK(w, h, seed, opts = {}) {
-  const L = createLayer(w, h);
+  const L = createLayer(w, h, ART);
   // Dec 3 renderer: far pixels at alpha 255 are sky (x0.1), alpha 250 glow (x1.1, then blurred into bokeh)
   const SKY = (x, y, c) => L.set(x, y, shade(c, 3.3), 255), GLOW = (x, y, c, k = 0.9) => L.set(x, y, shade(c, k), 250);
   const r = rng(seed);
@@ -732,7 +732,7 @@ function farLayerK(w, h, seed, opts = {}) {
 
 const MIDC = { body: hex('#0e0e14'), fog: hex('#19161f'), glass: hex('#26232f') };
 function midLayerK(w, h, seed, opts = {}) {
-  const L = createLayer(w, h);
+  const L = createLayer(w, h, ART);
   const r = rng(seed);
   // Dec 3 renderer: mid glow pixels are x1.1 (was x0.55); the body stays a dim self-lit silhouette, windows glow
   const E = (x, y, c) => L.set(x, y, shade(c, 0.5), 250), EW = (x, y, c) => L.set(x, y, shade(c, 0.75), 250);
@@ -1067,7 +1067,7 @@ function lampPost(L, x, base, h = 32, dir = 1) {
 // ======================================================================================================
 function dressK1(room) {
   const { w, h } = room;
-  const play = createLayer(w, h), front = createLayer(w, h);
+  const play = createLayer(w, h, ART), front = createLayer(w, h, ART);
   // the moon sits in the far sky so it shows behind the water tank when the camera is there (far parallax 0.2)
   const L = layers(room, 101, { moon: [Math.round(1150 * 0.2 + 150), 46, 9], bands: 2, hz: 0.42 }, 107, { hz: 0.52 }, 0.2, 0.5);
   const far = L.far;
@@ -1258,7 +1258,7 @@ function dressK1(room) {
 // ======================================================================================================
 function dressK2(room) {
   const { w, h } = room;
-  const play = createLayer(w, h), front = createLayer(w, h);
+  const play = createLayer(w, h, ART), front = createLayer(w, h, ART);
   const L = layers(room, 211, { bands: 4, hz: 0.5 }, 213, { hz: 0.6, signs: 0.75 }, 0.18, 0.45);
   const lights = [], fans = [], steams = [];
   const floorY = px(92);
@@ -1446,7 +1446,7 @@ function dressK2(room) {
 // ======================================================================================================
 function dressK3(room) {
   const { w, h } = room;
-  const play = createLayer(w, h), front = createLayer(w, h);
+  const play = createLayer(w, h, ART), front = createLayer(w, h, ART);
   const L = layers(room, 311, { bands: 3, hz: 0.5, crane: true }, 313, { hz: 0.5, cranes: true }, 0.2, 0.5);
   const lights = [], fans = [], steams = [];
   const yardY = px(66);
@@ -1895,7 +1895,7 @@ function shopFront(L, x, y, w, h, seed, warm = true) {
 // ======================================================================================================
 function dressK4(room) {
   const { w, h } = room, P = planOf('k4');
-  const play = createLayer(w, h), front = createLayer(w, h);
+  const play = createLayer(w, h, ART), front = createLayer(w, h, ART);
   const L = layers(room, 401, { moon: [Math.round(w * 0.2 * 0.55), 40, 8], bands: 2, hz: 0.42 }, 407, { hz: 0.5 }, 0.2, 0.5);
   const lights = [], fans = [], steams = [], signs = [], blinkers = [];
   const bot = h + 8;
@@ -2035,7 +2035,7 @@ function dressK4(room) {
 // ======================================================================================================
 function dressK5(room) {
   const { w, h } = room, P = planOf('k5');
-  const play = createLayer(w, h), front = createLayer(w, h);
+  const play = createLayer(w, h, ART), front = createLayer(w, h, ART);
   const L = layers(room, 501, { moon: [Math.round(w * 0.2 * 0.7), 34, 7], bands: 3, hz: 0.4 }, 507, { hz: 0.46, signs: true }, 0.2, 0.5);
   const lights = [], fans = [], steams = [], signs = [], blinkers = [];
   const bot = h + 8, gy = px(P.G.top), lineY = px(P.TL.top), lineB = px(P.TL.bot);
@@ -2190,7 +2190,7 @@ function dressK5(room) {
 // ======================================================================================================
 function dressK6(room) {
   const { w, h } = room, P = planOf('k6');
-  const play = createLayer(w, h), front = createLayer(w, h);
+  const play = createLayer(w, h, ART), front = createLayer(w, h, ART);
   const L = layers(room, 601, { moon: [Math.round(w * 0.2 * 0.5), 30, 9], bands: 3, hz: 0.5, crane: true }, 607, { hz: 0.55, cranes: true }, 0.2, 0.5);
   const lights = [], fans = [], steams = [], signs = [], blinkers = [];
   const bot = h + 8;

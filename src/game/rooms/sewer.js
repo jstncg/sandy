@@ -2,7 +2,7 @@
 // One screen (60x34 tiles), dark: old brick vaults, two tunnel mouths, a shallow channel of green-lit water across the
 // floor, grated catwalks at two heights, a solid shelf high on each wall (perches and wall-jump kick points), a manhole
 // shaft that drops a cold beam into the middle, sodium cage lamps. All drawn in code. ronin.js reads room.arena.
-import { TILE, W, H, rng, hash2 } from '../../engine/core.js';
+import { TILE, W, H, ART, rng, hash2 } from '../../engine/core.js';
 import { createLayer, hex, shade, mix, bayer } from '../../engine/painter.js';
 import { streak, drainPipe } from './market.js';
 
@@ -87,7 +87,7 @@ function pipe(L, x0, x1, y, r, c) { // horizontal pipe with flanges and rust
 
 function paint(room) {
   const { w, h } = room;
-  const play = createLayer(w, h), front = createLayer(w, h);
+  const play = createLayer(w, h, ART), front = createLayer(w, h, ART);
   const T = (x, y) => (x < 0 || y < 0 || x >= room.tw || y >= room.th) ? 1 : room.tiles[y * room.tw + x];
   const r = rng(606);
   const FL = SEWER_FLOOR_Y, HX0 = A.hole0 * TILE, HX1 = A.hole1 * TILE;
@@ -192,7 +192,7 @@ function paint(room) {
 }
 
 function farLayer(w, h) { // only seen up the manhole: a sliver of the night street, a sodium glow
-  const L = createLayer(w, h);
+  const L = createLayer(w, h, ART);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const yq = Math.floor(y / 4) * 4 + (bayer(x, y) < (y % 4) / 4 ? 4 : 0);
     L.set(x, y, mix(hex('#0c0f14'), hex('#3a2c22'), Math.min(1, yq / h * 0.8)), 250);

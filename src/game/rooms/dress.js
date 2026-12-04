@@ -1,7 +1,7 @@
 // Default dressing for blockout rooms: turns bakeBlockout() data into a lit, rainy, readable room using the market's
 // painters. District builders call dressRoom(room, theme) and then add their own set pieces on top (or replace parts).
 // Rules kept from the look: 1-3 key lights per screen, everything else falls to near-black, surfaces read by a lit lip.
-import { TILE, W, H, rng, hash2 } from '../../engine/core.js';
+import { TILE, W, H, ART, rng, hash2 } from '../../engine/core.js';
 import { createLayer, hex, shade, mix } from '../../engine/painter.js';
 import { C, sign, farLayer, midLayer, window_, acUnit, drainPipe, laundry } from './market.js';
 
@@ -29,7 +29,7 @@ export function dressRoom(room, themeName = 'market', opts = {}) {
   const { tw, th: TH, w, h, tiles } = room;
   const T = (x, y) => (x < 0 || y < 0 || x >= tw || y >= TH) ? 1 : tiles[y * tw + x];
   const r = rng(opts.seed || 7);
-  const play = createLayer(w, h), front = createLayer(w, h);
+  const play = createLayer(w, h, ART), front = createLayer(w, h, ART);
   const farP = opts.farP ?? 0.25, midP = opts.midP ?? 0.55;
   const far = farLayer(Math.ceil(W + (w - W) * farP) + 2, Math.ceil(H + (h - H) * farP) + 4);
   const mid = midLayer(Math.ceil(W + (w - W) * midP) + 2, Math.ceil(H + (h - H) * midP) + 4);

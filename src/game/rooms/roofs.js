@@ -2,7 +2,7 @@
 // antennas and laundry, gaps too wide to jump that fall away into fog, and neon signs on scaffolds that are the only
 // strong lights and the grapple anchors. Kit comes up from the alley on the west roof and leaves through a roof vent
 // at the east end into the back room.
-import { TILE, W, H, rng, hash2 } from '../../engine/core.js';
+import { TILE, W, H, ART, rng, hash2 } from '../../engine/core.js';
 import { createLayer, hex, shade, mix, bayer } from '../../engine/painter.js';
 import { parseTiles } from '../world.js';
 import { C, crate } from './market.js';
@@ -839,7 +839,7 @@ function hazeAt(y, h) {
 }
 
 function farLayer(w, h) {
-  const L = createLayer(w, h);
+  const L = createLayer(w, h, ART);
   const r = rng(13);
   // sky: dark at the top, hazy toward the horizon (dithered in steps, not a smooth ramp)
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -938,7 +938,7 @@ function farLayer(w, h) {
 // sign's color when one hangs nearby, so the signs still read as lighting the city behind them.
 const MIDC = { body: hex('#121219'), fog: hex('#1d1a24'), glass: hex('#2e2a3a') };
 function midLayer(w, h) {
-  const L = createLayer(w, h);
+  const L = createLayer(w, h, ART);
   const r = rng(17);
   const E = (x, y, c) => L.set(x, y, c, 250);
   let x = 0;
@@ -1017,7 +1017,7 @@ function midLayer(w, h) {
 export function buildRoofs() {
   const rows = tileRows();
   const { tiles } = parseTiles(rows);
-  const play = createLayer(RW, RH), front = createLayer(RW, RH);
+  const play = createLayer(RW, RH, ART), front = createLayer(RW, RH, ART);
   const midP = 0.55, farP = 0.2;
   const far = farLayer(Math.ceil(W + (RW - W) * farP) + 2, Math.ceil(H + (RH - H) * farP) + 4);
   const mid = midLayer(Math.ceil(W + (RW - W) * midP) + 2, Math.ceil(H + (RH - H) * midP) + 4);

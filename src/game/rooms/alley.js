@@ -5,7 +5,7 @@
 // Detail pass (Dec 2): every surface carries small readable things (tile cladding, brick under spalled render,
 // curtained windows, meters, posters, plants, bikes, rooftop tanks), a hazy two-depth skyline, and a few cheap
 // animations in drawDyn (AC fan, sign flicker, TV glow, steam, a drip). Gameplay tiles, lights and actors unchanged.
-import { TILE, W, H, rng, hash2 } from '../../engine/core.js';
+import { TILE, W, H, ART, rng, hash2 } from '../../engine/core.js';
 import { createLayer, hex, shade, mix, bayer, drawText } from '../../engine/painter.js';
 import { parseTiles } from '../world.js';
 import { resetEnemy } from '../enemies.js';
@@ -806,7 +806,7 @@ function lantern(L, x, y) {
 function farAlley(w, h) {
   // city glow behind everything (emissive, very dim, brighter toward the lower rows), then two depths of towers:
   // pale hazy ones far away with window grids, darker nearer ones with a few warm windows and rooftop tanks.
-  const L = createLayer(w, h);
+  const L = createLayer(w, h, ART);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const t = Math.min(1, y / 64) + (bayer(x, y) - 0.5) * 0.12;
     L.set(x, y, [Math.round(18 + 22 * t), Math.round(26 + 30 * t), Math.round(36 + 32 * t)], 250);
@@ -841,7 +841,7 @@ function farAlley(w, h) {
 
 function midAlley(w, h) {
   // closest skyline: rooftops right behind the alley with tanks, masts, dishes and a few lit windows
-  const L = createLayer(w, h);
+  const L = createLayer(w, h, ART);
   const r = rng(57);
   let x = -6;
   while (x < w) {
@@ -874,7 +874,7 @@ function midAlley(w, h) {
 export function buildAlley() {
   const rows = tileRows();
   const { tiles } = parseTiles(rows);
-  const play = createLayer(RW, RH), front = createLayer(RW, RH);
+  const play = createLayer(RW, RH, ART), front = createLayer(RW, RH, ART);
   const midP = 0.6, farP = 0.25;
   const far = farAlley(Math.ceil(W + (RW - W) * farP) + 2, Math.ceil(H + (RH - H) * farP) + 4);
   const mid = midAlley(Math.ceil(W + (RW - W) * midP) + 2, Math.ceil(H + (RH - H) * midP) + 4);
