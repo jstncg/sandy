@@ -23,13 +23,12 @@ import { drawHealthBar } from './boss.js';
 import { T } from './tuning.js';
 import { RONIN_PAL, RONIN_ANIMS, RONIN_EM, RONIN_EYE } from './ronin-sprites.js';
 
-export const SLOWER = 1.0; // Justin, Dec 4 (later): "i want to make ??? as fast as me" (was 0.9, "10% slower")
+export const SLOWER = 0.9; // Justin, Dec 4 evening: "make it so the ronin is 10% slower ... right now the ronin is a little too fast" (was 1.0, "as fast as me"; before that 0.9)
 export const RONIN = {
   SLOWER,
   ROUNDS: 5, HITS: 6, // 5 rounds of hits; the bar has a 6th sliver left for the finale, which he walks away from
   W: 8, H: 28, INTRO: 0.6,
-  // movement, derived from Kit's (tuning.js): every speed is Kit's x SLOWER (1.0 since Dec 4: "i want to make ??? as fast
-  // as me"). Gravity is Kit's x SLOWER^2 so a jump always reaches Kit's height. Air dash and slide match Kit's roll.
+  // movement, derived from Kit's (tuning.js): every speed is Kit's x SLOWER (0.9 since Dec 4 evening, 10% slower than Kit). Gravity is Kit's x SLOWER^2 so a jump always reaches Kit's height. Air dash and slide match Kit's roll.
   RUN: T.RUN * SLOWER, ACC: T.ACCEL * SLOWER, WALK: T.RUN * SLOWER * 0.4, // WALK: his walk at Kit in the slow (Dec 4 pm: a brisk walk, not a stroll)
   JUMP: T.JUMP * SLOWER,
   G: T.GRAVITY * SLOWER * SLOWER, MAX_FALL: T.MAX_FALL * SLOWER,
@@ -38,8 +37,8 @@ export const RONIN = {
   SANDE_RUN: T.RUN * SLOWER,
   SPACE: [44, 70, 56, 84], // the gaps he likes to keep while he circles
   // attacks (cuts, not travel): the slash lunge and his Sandevistan strike
-  LUNGE_TELL: 0.2, LUNGE: 330, LUNGE_T: 0.16, LUNGE_END: 0.14, BLADE_R: 13, CLASH: 0.2, CLASH_PUSH: 180, BLOCK: 0.18,
-  SANDE_FIRST: 1.5, SANDE_K: 0.1, SANDE_WIND: 0.13, SANDE_STRIKE: 0.14, SANDE_LUNGE: 300,
+  LUNGE_TELL: 0.2, LUNGE: 330 * SLOWER, LUNGE_T: 0.16, LUNGE_END: 0.14, BLADE_R: 13, CLASH: 0.2, CLASH_PUSH: 180, BLOCK: 0.18,
+  SANDE_FIRST: 1.5, SANDE_K: 0.1, SANDE_WIND: 0.13, SANDE_STRIKE: 0.14, SANDE_LUNGE: 300 * SLOWER, // the lunges too (Dec 4 evening), wind-ups unchanged
   SANDE_MAX: 2.0, // he walks at Kit this long at most, then cuts from wherever he is
   RECOVER: 0.5, // a whiffed strike (Kit rolled through it) leaves him turning: a cut there dazes him
   // Kit's Sandevistan must go on within WINDOWS[round] of the tell starting (holding it from before doesn't count); the
@@ -48,7 +47,7 @@ export const RONIN = {
   TELLS: [0.42, 0.4, 0.38, 0.37, 0.36, 0.36], WINDOWS: [0.5, 0.47, 0.45, 0.44, 0.42, 0.42],
   SANDE_GAPS: [2.8, 2.2, 3.4, 2.5, 3.1, 2.0, 3.6, 2.6], // seconds between his Sandevistans: varied, not a beat to count (was 4-6.5)
   BLINK_T: 0.12, LOST_T: 0.2, // Kit let go of his Sandevistan mid-round: a beat, then he is through Kit
-  DAZE_PUSH: 240, DAZE_HOP: 90, DAZE_T: 0.9, // Kit's first cut: knocked back, dazed (real seconds)
+  DAZE_PUSH: 240, DAZE_HOP: 90, DAZE_T: 1.1, // Kit's first cut: knocked back, dazed (real seconds; 1.1 since Dec 4 evening, was 0.9: "they need to run up and hit him")
   SHOVE: 330, SHOVE_UP: 170, SHOVE_T: 0.2, // the second cut lands; he shoves Kit off at once
   SLIDE_T: 0.26, PARRY_EVERY: 3, PARRY_STAGGER: 0.15, COUNTER_TELL: 0.2,
   REFILL: 2.8, // Kit's meter refill time in this fight (7 elsewhere): his Sandevistans come every 2-3.6 s now

@@ -23,12 +23,31 @@ import { drawText, textWidth, scale3x, shade } from '../engine/painter.js';
 // ---------------------------------------------------------------------------------------------------------------
 // Tuning (world seconds, px)
 export const BOSS = {
-  W: 24, H: 58, WALK: 52, KEEP: 130, HITS: 9, PER_PHASE: 3, INTRO: 1.2,
-  GAP: [0.45, 0.28, 0.18], // breathers (were 0.7 / 0.55 / 0.4); a chained attack follows after CHAIN_GAP
+  W: 24, H: 58, // the hitbox (unchanged Dec 4 evening)
+  // the drawn figure is SPRITE x the painted one, scaled from his feet (Justin, Dec 4 evening: in the dash his head sat
+  // under the catwalk slab while the hitbox reached Kit's boots on it; now his cap shows above the catwalk top)
+  SPRITE: 1.08,
+  WALK: 52, KEEP: 130, HITS: 9, PER_PHASE: 3, INTRO: 1.2,
+  GAP: [0.45, 0.28, 0.1], // breathers (were 0.7 / 0.55 / 0.4); a chained attack follows after CHAIN_GAP
   CHAIN_GAP: 0.08,
   LEAP_TELL: 0.28, LEAP_TIME: 0.42, DROP_TIME: 0.36, HOP_TIME: 0.42, SKID: 46, // were 0.4 / 0.6 / 0.5
-  MISSILE_TELL: 0.36, MISSILE_LOCK: 0.3, MISSILES: [0, 2, 3], MISSILE_EVERY: 0.55, MISSILE_SPEED: 660, MISSILE_LAUNCH: 260, MISSILE_TURN: 6.5, // were 0.6 / 0.5 / 0.95 / 520 / 180 / 6
+  MISSILE_TELL: 0.36, MISSILE_LOCK: 0.3, MISSILES: [0, 1, 1], MISSILE_EVERY: 0.55, MISSILE_SPEED: 660, MISSILE_LAUNCH: 260, MISSILE_TURN: 6.5, // were 0.6 / 0.5 / 0.95 / 520 / 180 / 6
   MISSILE_LIFE: 3.2, MISSILE_BACK: 620,
+  // Justin, Dec 4 evening: a missile not sent back always kills, hugging him included. Its turn circle (660 / 6.5 = 100 px)
+  // let it sail past a Kit standing still and into a wall, and at 11 px a frame it could hop over his 8 px body; now,
+  // once it has flown MISSILE_ARM s, inside MISSILE_HOME px it turns straight at him, and the hit test sweeps its path. The lock-on (MISSILE_TELL) and the climb out of the launcher give the time to answer it.
+  MISSILE_ARM: 0.1, MISSILE_HOME: 48,
+  // Justin, Dec 4 pm: never two missiles at once or back to back, gunshots in between included. Between any two
+  // launches Kit gets MISSILE_GAP s, long enough to win back some Sandevistan: the meter refills after 0.6 s of not
+  // using it at 1/7 of the bar a second (main.js SLOW), so 1.65 s = 15% of the bar. One missile per salvo now.
+  MISSILE_GAP: 1.65,
+  // phase 3 only (Justin: "more jumps and abilities during jumps ... moves faster on the ground ... missiles mid jump
+  // or mid movement"): a fast walk on top of the slide, quicker breathers and jumps, a shot or a missile at the top of
+  // every jump, and he keeps walking while the launcher is up.
+  P3_WALK: 120, P3_LEAP_TELL: 0.22,
+  // a landing on a catwalk crushes Kit if he's standing under the boots (Justin: "he can land on you and u need to jump
+  // and dodge"); a red marker on the catwalk shows where for the whole jump. Half-width past the body:
+  CRUSH_PAD: 6,
   AIM_FIRST: 0.3, AIM_NEXT: 0.26, AIM_LOCK: 0.14, SHOTS: 3, BULLET: 330, // were 0.4 / 0.35 / 0.2
   CHARGE_TELL: 0.45, CHARGE_SPEED: 340, STUN: 1.4, // were 0.6 / 1.9; the stun is still long enough to run in and cut his back
   STAGGER: 1.8, // phase 3: an aimed rocket knocks him reeling, back to Kit, this long
@@ -43,8 +62,10 @@ const K = BOSS;
 // air at the right moment. 'hop' is a dash from one catwalk to the other. Mines stay as rare as before.
 export const ORDER = [
   ['volley', 'charge', 'volley>charge', 'volley', 'charge', 'stomp', 'charge'],
-  ['missiles>volley', 'stomp', 'leap>hop', 'stomp+missiles', 'drop', 'missiles', 'charge', 'stomp+missiles', 'mines', 'volley>missiles'],
-  ['missiles>volley', 'leap>hop', 'stomp+missiles', 'drop', 'missiles>volley', 'charge', 'stomp', 'leap', 'missiles', 'drop+missiles', 'mines', 'stomp+missiles', 'volley>missiles'],
+  // phase 2 (Justin, Dec 4 pm: "use guns more and not just spam missiles"): the gun leads, two missiles a cycle
+  ['volley', 'stomp', 'volley>charge', 'leap>hop', 'volley', 'stomp+missiles', 'drop', 'volley>volley', 'charge', 'mines', 'volley>missiles'],
+  // phase 3: jumps everywhere (each jump fires on the way up), missiles held to the gap
+  ['leap>hop', 'volley', 'drop+missiles', 'leap>hop', 'charge', 'volley>leap', 'stomp', 'leap>hop', 'volley>missiles', 'drop', 'mines', 'leap>hop', 'stomp+missiles'],
 ];
 
 function arenaOf(room) {
@@ -60,7 +81,7 @@ export function createBoss(room) {
   const ar = arenaOf(room);
   const b = {
     room, ar, w: K.W, h: K.H, x: ar.bossStart.x, y: ar.floorY, facing: ar.bossStart.face, phase: 0, hits: 0,
-    state: 'idle', t: 0, ai: 0, gapT: K.INTRO, missiles: [], salvo: 0, salvoT: 0, anim: 0, clock: 0, mines: [], waves: [], laser: null, aim: null,
+    state: 'idle', t: 0, ai: 0, gapT: K.INTRO, lastMissile: -99, launches: [], missiles: [], salvo: 0, salvoT: 0, anim: 0, clock: 0, mines: [], waves: [], laser: null, aim: null,
     waveSent: false, hurtT: 0, flashT: 0, barFlash: 0, gunOut: false, gunT: 0, bulletsRef: null, dead: false,
     shot: 0, aimT: 0, aimDir: null, dir: 1, minesLeft: 0, mineT: 0, blocked: 0, sparks: [], lastSlash: null,
   };
@@ -96,10 +117,11 @@ const kitBox = (p) => ({ x0: p.x - 3, x1: p.x + 3, y0: p.y - (p.h || 14), y1: p.
 const bodyBox = (b) => ({ x0: b.x - b.w / 2, x1: b.x + b.w / 2, y0: b.y - b.h, y1: b.y });
 const overlap = (a, c) => a.x0 < c.x1 && a.x1 > c.x0 && a.y0 < c.y1 && a.y1 > c.y0;
 const inBox = (x, y, q, pad = 0) => x > q.x0 - pad && x < q.x1 + pad && y > q.y0 - pad && y < q.y1 + pad;
-export function boxPoint(b) { return { x: b.x - b.facing * 11, y: b.y - 50 }; } // the coin box (weak point) centre
+const SY = (v) => v * K.SPRITE; // a point on the painted figure, in world px from his feet
+export function boxPoint(b) { return { x: b.x - b.facing * SY(11), y: b.y - SY(50) }; } // the coin box (weak point) centre
 function muzzle(b) {
   const d = b.aimDir || { x: b.facing, y: 0 };
-  return { x: b.x + b.facing * 7 + d.x * 21, y: b.y - 44 + d.y * 21 };
+  return { x: b.x + b.facing * SY(7) + d.x * SY(21), y: b.y - SY(44) + d.y * SY(21) };
 }
 function raycast(room, x, y, dx, dy, max = 640) {
   for (let d = 0; d < max; d += 2) { const px = x + dx * d, py = y + dy * d; if (solidAtPx(room, px, py)) return { x: px, y: py }; }
@@ -113,6 +135,12 @@ const alive = (b) => !['downed', 'dead'].includes(b.state);
 const vulnerableState = (b) => !['hurt', 'shift', 'downed', 'dead', 'enter'].includes(b.state);
 
 function setState(b, s, t = 0) { b.state = s; b.t = t; }
+// can a missile leave `inT` seconds from now without breaking the gap?
+function missileReady(b, inT = 0) { return b.clock + inT - b.lastMissile >= K.MISSILE_GAP; }
+// Kit standing on catwalk [a, b] at height y
+function onCatwalk(p, l, y) { return p.grounded && Math.abs(p.y - y) < 3 && p.x > l[0] - 2 && p.x < l[1] + 2; }
+// where a jump onto catwalk l lands: on Kit if he stands on it (the crush), else its middle
+function landX(b, l, p) { const lo = l[0] + b.w / 2, hi = l[1] - b.w / 2; return onCatwalk(p, l, b.ar.ledgeY) ? clamp(p.x, lo, hi) : (l[0] + l[1]) / 2; }
 function nextAttack(b) {
   const list = ORDER[b.phase];
   for (let i = 0; i < list.length; i++) {
@@ -185,7 +213,7 @@ export function updateBoss(b, ctx, dt, events) {
       // keep a working distance from Kit, face him, then start the next attack in the list
       if (Math.abs(dx) > 2) b.facing = sign(dx);
       const want = Math.abs(dx) < K.KEEP - 20 ? -sign(dx) : Math.abs(dx) > K.KEEP + 40 ? sign(dx) : 0;
-      b.vx = want * K.WALK;
+      b.vx = want * (b.phase === 2 ? K.P3_WALK : K.WALK);
       const lx0 = b.onLedge ? b.onLedge[0] + b.w / 2 : ar.x0 + b.w / 2 + 2, lx1 = b.onLedge ? b.onLedge[1] - b.w / 2 : ar.x1 - b.w / 2 - 2;
       b.x = clamp(b.x + b.vx * dt, lx0, lx1);
       if (!calm) b.gapT -= dt;
@@ -197,7 +225,7 @@ export function updateBoss(b, ctx, dt, events) {
       b.aimT -= dt;
       if (b.aimT > K.AIM_LOCK || !b.aimDir) { // tracking; the last AIM_LOCK seconds the line freezes
         if (Math.abs(dx) > 2) b.facing = sign(dx);
-        const sx = b.x + b.facing * 7, sy = b.y - 44, ax = p.x - sx, ay = (p.y - 8) - sy, n = Math.hypot(ax, ay) || 1;
+        const sx = b.x + b.facing * SY(7), sy = b.y - SY(44), ax = p.x - sx, ay = (p.y - 8) - sy, n = Math.hypot(ax, ay) || 1;
         let ux = ax / n, uy = ay / n;
         if (ux * b.facing < 0.3) { ux = b.facing * 0.3; uy = sign(uy || 1) * Math.sqrt(1 - 0.09); }
         b.aimDir = { x: ux, y: uy };
@@ -243,7 +271,7 @@ export function updateBoss(b, ctx, dt, events) {
     case 'mines': {
       b.mineT -= dt;
       if (b.mineT <= 0 && b.minesLeft > 0) {
-        const k = 3 - b.minesLeft, hx = b.x + b.facing * 12, hy = b.y - 50;
+        const k = 3 - b.minesLeft, hx = b.x + b.facing * SY(12), hy = b.y - SY(50);
         const offs = [-44, 0, 44], tx = clamp(p.x + offs[k] * b.facing, ar.x0 + 10, ar.x1 - 10), ty = ar.floorY - 2, T = K.MINE_FLIGHT;
         b.mines.push({ x: hx, y: hy, vx: (tx - hx) / T, vy: (ty - hy - 0.5 * K.MINE_G * T * T) / T, state: 'fly', t: 0, seed: k + b.ai * 3 });
         events.push({ type: 'bossBat', x: hx, y: hy });
@@ -256,7 +284,11 @@ export function updateBoss(b, ctx, dt, events) {
       if (b.t >= K.MISSILE_TELL) { setState(b, 'missiles'); b.salvo = K.MISSILES[b.phase] || 2; b.salvoT = 0; }
       break;
     }
-    case 'missiles': { if (b.salvo <= 0 && b.salvoT <= 0) toIdle(b); break; } // stands his ground until the salvo is out
+    case 'missiles': { // stands his ground until the salvo is out (phase 3: walks while it flies)
+      if (b.phase === 2) { if (Math.abs(dx) > 2) b.facing = sign(dx); const want = Math.abs(dx) < K.KEEP - 20 ? -sign(dx) : Math.abs(dx) > K.KEEP + 40 ? sign(dx) : 0; b.vx = want * K.P3_WALK; const lo = b.onLedge ? b.onLedge[0] + b.w / 2 : ar.x0 + b.w / 2 + 2, hi = b.onLedge ? b.onLedge[1] - b.w / 2 : ar.x1 - b.w / 2 - 2; b.x = clamp(b.x + b.vx * dt, lo, hi); }
+      if (b.salvo <= 0 && b.salvoT <= 0) toIdle(b);
+      break;
+    }
     case 'stompTell': { // the raised foot, 0.5 s
       if (b.t >= K.STOMP_TELL) {
         setState(b, 'recover');
@@ -266,12 +298,22 @@ export function updateBoss(b, ctx, dt, events) {
       break;
     }
     case 'recover': { if (b.t >= K.RECOVER) toIdle(b); break; } // a beat after the stomp (blocks; not an opening any more)
-    case 'leapTell': { if (b.t >= K.LEAP_TELL) { setState(b, b.jump.down ? 'drop' : 'leap'); events.push({ type: 'shake', k: 2 }); } break; } // a deep crouch
+    case 'leapTell': { if (b.t >= (b.phase === 2 ? K.P3_LEAP_TELL : K.LEAP_TELL)) { setState(b, b.jump.down ? 'drop' : 'leap'); events.push({ type: 'shake', k: 2 }); } break; } // a deep crouch
     case 'leap': case 'drop': { // a ballistic hop between the floor and a catwalk
       const J = b.jump, u = clamp(b.t / J.T, 0, 1);
       b.x = J.x0 + (J.x1 - J.x0) * u; b.y = J.y0 + (J.y1 - J.y0) * u - J.arc * 4 * u * (1 - u);
+      if (b.phase === 2 && !J.fired && u >= 0.45) { // phase 3: fires at the top of the jump: a missile if the gap allows, else a shot
+        J.fired = true;
+        if (missileReady(b, K.MISSILE_LOCK)) { b.salvo = Math.max(b.salvo, 1); b.salvoT = Math.max(b.salvoT, K.MISSILE_LOCK); }
+        else if (ctx.bullets) {
+          const m = muzzle(b), ax = p.x - m.x, ay = (p.y - 8) - m.y, n = Math.hypot(ax, ay) || 1;
+          ctx.bullets.push({ x: m.x, y: m.y, px: m.x, py: m.y, vx: ax / n * K.BULLET, vy: ay / n * K.BULLET, owner: 'enemy', t: 0, kind: 'bullet', boss: true });
+          events.push({ type: 'shoot', x: m.x, y: m.y, boss: true }); b.gunT = 0.09;
+        }
+      }
       if (u >= 1) {
         b.y = J.y1; b.onLedge = J.down ? null : J.ledge; events.push({ type: 'shake', k: J.down ? 6 : 3 });
+        if (!J.down && onCatwalk(p, J.ledge, J.y1) && Math.abs(p.x - b.x) < b.w / 2 + K.CRUSH_PAD && !p.caught && !(p.invuln > 0)) { killKit(p, events, 'crush'); b.crushes = (b.crushes || 0) + 1; } // landed on Kit
         if (J.down) { // a heavy landing: the shockwave runs both ways along the floor
           if (!p.caught && !(p.invuln > 0) && overlap(kitBox(p), bodyBox(b))) killKit(p, events, 'charge');
           for (const d of [-1, 1]) b.waves.push({ x: b.x + d * (b.w / 2), dir: d, t: 0 });
@@ -363,6 +405,7 @@ function startAttack(b, token, p, events) {
   const [head, ...rest] = String(token).split('>'), [a, add] = head.split('+');
   b.chain = rest.length ? rest.join('>') : null;
   if (add === 'missiles') b.comboMissile = true;
+  if (a === 'missiles' && !missileReady(b, K.MISSILE_TELL + 0.25)) { startAttack(b, 'volley' + (rest.length ? '>' + rest.join('>') : ''), p, events); return; } // too soon after the last one: the gun
   if (a === 'volley') { setState(b, 'volley'); b.shot = 0; b.aimT = K.AIM_FIRST; b.aimDir = null; events.push({ type: 'aim', boss: true }); }
   else if (a === 'charge') { b.dir = sign(dx) || b.facing; b.facing = b.dir; setState(b, 'chargeTell'); }
   else if (a === 'missiles') { b.facing = sign(dx) || b.facing; setState(b, 'missilesTell'); events.push({ type: 'bossMissileTell', x: b.x, y: b.y - 50 }); }
@@ -372,8 +415,9 @@ function startAttack(b, token, p, events) {
   else if (a === 'leap') { // up onto the catwalk farther from Kit
     const L = b.ar.ledges || [];
     if (!L.length) { setState(b, 'volley'); b.shot = 0; b.aimT = K.AIM_FIRST; b.aimDir = null; return; }
-    const ledge = L.slice().sort((u, v) => Math.abs((v[0] + v[1]) / 2 - p.x) - Math.abs((u[0] + u[1]) / 2 - p.x))[0];
-    const tx = (ledge[0] + ledge[1]) / 2;
+    const kitOn = b.phase === 2 ? L.find((l) => onCatwalk(p, l, b.ar.ledgeY)) : null; // phase 3: straight at Kit's catwalk
+    const ledge = kitOn || L.slice().sort((u, v) => Math.abs((v[0] + v[1]) / 2 - p.x) - Math.abs((u[0] + u[1]) / 2 - p.x))[0];
+    const tx = landX(b, ledge, p);
     b.jump = { x0: b.x, y0: b.y, x1: tx, y1: b.ar.ledgeY, arc: 46, T: K.LEAP_TIME, ledge, down: false };
     b.facing = sign(tx - b.x) || b.facing; setState(b, 'leapTell');
   } else if (a === 'drop') { // down at Kit: lands near him, shockwave
@@ -383,13 +427,14 @@ function startAttack(b, token, p, events) {
   } else if (a === 'hop') { // a dash across from one catwalk to the other
     const other = (b.ar.ledges || []).filter((l) => b.onLedge && l[0] !== b.onLedge[0]).sort((u, v) => Math.abs((v[0] + v[1]) / 2 - b.x) - Math.abs((u[0] + u[1]) / 2 - b.x))[0];
     if (!other) { b.chain = null; b.comboMissile = false; startAttack(b, b.onLedge ? 'drop' : 'leap', p, events); return; }
-    const tx = (other[0] + other[1]) / 2;
+    const tx = landX(b, other, p);
     b.jump = { x0: b.x, y0: b.y, x1: tx, y1: b.ar.ledgeY, arc: 34, T: K.HOP_TIME, ledge: other, down: false, hop: true };
     b.facing = sign(tx - b.x) || b.facing; setState(b, 'leapTell');
   }
   if (b.comboMissile) { // the missile leaves as the attack lands: its lock-on is part of the same tell
     b.comboMissile = false;
     const land = b.state === 'stompTell' ? K.STOMP_TELL : b.state === 'leapTell' ? K.LEAP_TELL + (b.jump ? b.jump.T : 0) : K.MISSILE_TELL;
+    if (!missileReady(b, land)) return; // too soon after the last missile: the attack goes alone
     b.salvo = Math.max(b.salvo, 1); b.salvoT = Math.max(land, K.MISSILE_LOCK);
     events.push({ type: 'bossMissileTell', x: b.x, y: b.y - 50 });
   }
@@ -412,10 +457,14 @@ function fireSalvo(b, p, dt, events) {
   if (!alive(b) || b.state === 'shift') { b.salvo = 0; b.salvoT = 0; return; }
   b.salvoT -= dt;
   if (b.salvoT > 0 || b.salvo <= 0) { if (b.salvo <= 0) b.salvoT = Math.max(0, b.salvoT); return; }
+  const wait = K.MISSILE_GAP - (b.clock - b.lastMissile);
+  if (wait > 0) { b.salvoT = wait; return; } // the gap holds whatever came between (the lock-on shows again before it goes)
   const f = sign(p.x - b.x) || b.facing; b.facing = f;
-  const x = b.x + f * 10, y = b.y - 52, ax = p.x - x, ay = (p.y - 8) - y, n = Math.hypot(ax, ay) || 1;
+  b.lastMissile = b.clock; b.launches.push(+b.clock.toFixed(3));
+  const x = b.x + f * SY(10), y = b.y - SY(52), ax = p.x - x, ay = (p.y - 8) - y, n = Math.hypot(ax, ay) || 1;
   // launched up and forward at a slow speed, then it burns toward Kit
-  const ux = (ax / n + f) * 0.5, uy = ay / n * 0.5 - 0.6, m = Math.hypot(ux, uy) || 1;
+  const close = Math.abs(ax) < 40; // Kit at his side or under the launcher: straight up, then it comes down on him
+  const ux = close ? f * 0.15 : (ax / n + f) * 0.5, uy = close ? -1 : ay / n * 0.5 - 0.6, m = Math.hypot(ux, uy) || 1;
   b.missiles.push({ x, y, px: x, py: y, vx: ux / m * K.MISSILE_LAUNCH, vy: uy / m * K.MISSILE_LAUNCH, state: 'fly', t: 0, trail: [] });
   events.push({ type: 'bossMissile', x, y });
   b.salvo--; b.salvoT = b.salvo > 0 ? K.MISSILE_EVERY : 0.5;
@@ -423,7 +472,10 @@ function fireSalvo(b, p, dt, events) {
 function steer(m, tx, ty, speed, turn, dt) {
   const sp = Math.hypot(m.vx, m.vy) || 1, cur = Math.atan2(m.vy, m.vx), want = Math.atan2(ty - m.y, tx - m.x);
   let d = want - cur; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
-  const a = cur + clamp(d, -turn * dt, turn * dt), v = Math.min(speed, sp + speed * 3 * dt);
+  // facing away from Kit (more than ~50 degrees off), it brakes to its launch speed to turn tight instead of sailing into a
+  // wall (its turn circle is 100 px at full speed, 40 px braked)
+  const want2 = Math.abs(d) > 0.9 ? K.MISSILE_LAUNCH : speed;
+  const a = cur + clamp(d, -turn * dt, turn * dt), v = sp > want2 ? Math.max(want2, sp - speed * 3 * dt) : Math.min(want2, sp + speed * 3 * dt);
   m.vx = Math.cos(a) * v; m.vy = Math.sin(a) * v;
 }
 function updateMissiles(b, ctx, dt, events, room) {
@@ -432,14 +484,16 @@ function updateMissiles(b, ctx, dt, events, room) {
     m.t += dt;
     if (m.state === 'boom') continue;
     m.px = m.x; m.py = m.y;
-    if (m.state === 'fly') steer(m, p.x, p.y - 8, K.MISSILE_SPEED, K.MISSILE_TURN, dt);
+    if (m.state === 'fly') steer(m, p.x, p.y - 8, K.MISSILE_SPEED, m.t > K.MISSILE_ARM && Math.hypot(p.x - m.x, p.y - 8 - m.y) < K.MISSILE_HOME ? 1e3 : K.MISSILE_TURN, dt);
     // sent back: flies straight along Kit's slash (no steering)
     m.x += m.vx * dt; m.y += m.vy * dt;
     if (m.state === 'fly' && m.y > b.ar.floorY - 3) { m.y = b.ar.floorY - 3; m.vy = Math.min(m.vy, 0); } // skims the floor: walking away doesn't shake it
     if (Math.floor(m.t * 60) % 2 === 0) { m.trail.push({ x: m.x, y: m.y }); if (m.trail.length > 7) m.trail.shift(); }
     const boom = () => { m.state = 'boom'; m.t = 0; events.push({ type: 'bossMissileBoom', x: m.x, y: m.y }); };
     if (m.state === 'fly') {
-      if (!p.caught && !(p.invuln > 0) && inBox(m.x, m.y, kitBox(p), 1)) { killKit(p, events, 'missile'); boom(); continue; }
+      let hitKit = false;
+      if (!p.caught && !(p.invuln > 0)) { const kb = kitBox(p), n = Math.max(1, Math.ceil(Math.hypot(m.x - m.px, m.y - m.py) / 2)); for (let k = 1; k <= n && !hitKit; k++) hitKit = inBox(m.px + (m.x - m.px) * k / n, m.py + (m.y - m.py) * k / n, kb, 1); }
+      if (hitKit) { killKit(p, events, 'missile'); boom(); continue; }
     } else if (alive(b) && inBox(m.x, m.y, bodyBox(b), 3)) {
       boom();
       // one hit per opening, ever (Justin, Dec 3): the hit ends the salvo and the rest of it fizzles; a missile that
@@ -803,14 +857,11 @@ function outlineAndBlit(D, b, sx, sy, white) {
     const x = Math.floor(k / 256) - 64, y = (k % 256) - 128;
     for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const kk = key(x + ox, y + oy); if (!buf.has(kk)) ink.push([x + ox, y + oy, oy < 0 || ox < 0]); }
   }
-  for (const [x, y, rim] of ink) {
-    const X = sx + x * f, Y = sy + y;
-    if (rim && y < -20) { D.px(X, Y, [110, 70, 140]); D.aux(X, Y, 0, 70); } else D.px(X, Y, INK);
-  }
+  const S = K.SPRITE, cells = (x, y, fn) => { const i0 = Math.floor(x * S), i1 = Math.max(i0 + 1, Math.floor((x + 1) * S)), j0 = Math.floor(y * S), j1 = Math.max(j0 + 1, Math.floor((y + 1) * S)); for (let i = i0; i < i1; i++) for (let j = j0; j < j1; j++) fn(sx + i * f, sy + j); };
+  for (const [x, y, rim] of ink) cells(x, y, (X, Y) => { if (rim && y < -20) { D.px(X, Y, [110, 70, 140]); D.aux(X, Y, 0, 70); } else D.px(X, Y, INK); });
   for (const [k, [c, em]] of buf) {
-    const x = Math.floor(k / 256) - 64, y = (k % 256) - 128, X = sx + x * f, Y = sy + y;
-    D.px(X, Y, white ? [255, 240, 235] : c);
-    if (em || white) D.aux(X, Y, 0, white ? 200 : em);
+    const x = Math.floor(k / 256) - 64, y = (k % 256) - 128;
+    cells(x, y, (X, Y) => { D.px(X, Y, white ? [255, 240, 235] : c); if (em || white) D.aux(X, Y, 0, white ? 200 : em); });
   }
 }
 
@@ -842,10 +893,14 @@ function blitArt(D, b, sx, sy, white, f) {
       abuf.set(akey(I, J), [c, em, -2]);
     }
   }
+  const S = K.SPRITE; // each art px covers [I*S, (I+1)*S): no gaps, scaled from his feet
   for (const [k, [c, em]] of abuf) {
-    const I = Math.floor(k / 1024) - 256, J = (k % 1024) - 512, X = sx * AS + (f > 0 ? I : AS - 1 - I), Y = sy * AS + J;
-    D.hp(X, Y, white ? [255, 240, 235] : c, 255);
-    if (em || white) D.haux(X, Y, 0, white ? 200 : em);
+    const I = Math.floor(k / 1024) - 256, J = (k % 1024) - 512, i0 = Math.floor(I * S), i1 = Math.max(i0 + 1, Math.floor((I + 1) * S)), j0 = Math.floor(J * S), j1 = Math.max(j0 + 1, Math.floor((J + 1) * S));
+    for (let i = i0; i < i1; i++) for (let j = j0; j < j1; j++) {
+      const X = sx * AS + (f > 0 ? i : AS - 1 - i), Y = sy * AS + j;
+      D.hp(X, Y, white ? [255, 240, 235] : c, 255);
+      if (em || white) D.haux(X, Y, 0, white ? 200 : em);
+    }
   }
 }
 
@@ -853,6 +908,11 @@ export function drawBoss(b, D, cam, t) {
   if (!b || b.gibbed) return; // blown apart: only the blood is left
   const sx = Math.round(b.x - cam.x), sy = Math.round(b.y - cam.y), f = b.facing;
   const P = paint(b, t);
+  if ((b.state === 'leapTell' || b.state === 'leap' || b.state === 'drop') && b.jump) { // where he'll land: a red bar on the surface, brackets at its ends
+    const J = b.jump, half = Math.round(b.w / 2 + K.CRUSH_PAD), lx = Math.round(J.x1 - cam.x), ly = Math.round(J.y1 - cam.y), on = Math.floor(t * 12) % 2 === 0;
+    for (let i = -half; i <= half; i++) { D.px(lx + i, ly - 1, on ? [255, 60, 70] : [190, 30, 40], 230); D.aux(lx + i, ly - 1, 0, 230); if (i % 3 === 0) { D.px(lx + i, ly - 2, [255, 120, 120], 160); D.aux(lx + i, ly - 2, 0, 160); } }
+    for (const e of [-half, half]) for (let j = 2; j <= 7; j++) { D.px(lx + e, ly - j, [255, 70, 80], 220); D.aux(lx + e, ly - j, 0, 220); }
+  }
   const shake = b.state === 'chargeTell' || b.state === 'stompTell' ? Math.round(Math.sin(b.clock * 70)) : 0;
   const door = b.ar.enter && b.ar.enter.door;
   if (b.state === 'enter' && door && b.doorOpen > 0) { // the freight door rolled up: black behind it, a warm spill on the floor
@@ -865,7 +925,7 @@ export function drawBoss(b, D, cam, t) {
   void P;
   // stun stars, shift roar rings, the hold's steam
   if (b.state === 'stun' || b.state === 'reel' || b.state === 'downed') for (let i = 0; i < 3; i++) {
-    const an = b.clock * 4 + i * 2.094, x = sx + Math.round(Math.cos(an) * 8) + f * 2, y = sy - b.h - 4 + Math.round(Math.sin(an) * 2);
+    const an = b.clock * 4 + i * 2.094, x = sx + Math.round(Math.cos(an) * 8) + f * 2, y = sy - Math.round(SY(b.h)) - 4 + Math.round(Math.sin(an) * 2);
     D.px(x, y, i === 1 ? [140, 240, 255] : [255, 228, 90]); D.aux(x, y, 0, 220);
   }
   if (b.state === 'hold') for (let k = 0; k < 8; k++) {
@@ -876,7 +936,7 @@ export function drawBoss(b, D, cam, t) {
   // the tell over his head on every attack: a red "!" pip that fills
   if (['chargeTell', 'stompTell', 'minesTell', 'sweepTell', 'leapTell', 'missilesTell'].includes(b.state)) {
     const tell = { chargeTell: K.CHARGE_TELL, stompTell: K.STOMP_TELL, minesTell: K.MINE_TELL, sweepTell: K.SWEEP_TELL, leapTell: K.LEAP_TELL, missilesTell: K.MISSILE_TELL }[b.state];
-    const k = clamp(b.t / tell, 0, 1), x = sx + f * 2, y = sy - b.h - 14;
+    const k = clamp(b.t / tell, 0, 1), x = sx + f * 2, y = sy - Math.round(SY(b.h)) - 16;
     for (let j = 0; j < 5; j++) { if (j === 3) continue; const on = (4 - j) / 4 <= k + 0.01; D.px(x, y + j, on ? [255, 70, 70] : [90, 30, 34]); if (on) D.aux(x, y + j, 0, 255); D.px(x + 1, y + j, INK); D.px(x - 1, y + j, INK); }
   }
   // charge tell: red chevrons race along the floor the way he is about to run (fresh player: the wind-up read as idle)
@@ -894,7 +954,7 @@ export function drawBoss(b, D, cam, t) {
     const P = (px, py, a) => { D.px(px, py, c, a); D.aux(px, py, 0, a); };
     if (show) for (const ox of [-1, 1]) for (const oy of [-1, 1]) for (let i = 0; i < 5; i++) { P(x + ox * (r - i), y + oy * r, 255); P(x + ox * r, y + oy * (r - i), 255); }
     if (show) { P(x, y, 255); P(x - 1, y, 200); P(x + 1, y, 200); P(x, y - 1, 200); P(x, y + 1, 200); }
-    const mx = Math.round(b.x + b.facing * 10 - cam.x), my = Math.round(b.y - 52 - cam.y), n = Math.max(1, Math.max(Math.abs(x - mx), Math.abs(y - my))), sh = Math.floor(b.clock * 60);
+    const mx = Math.round(b.x + b.facing * SY(10) - cam.x), my = Math.round(b.y - SY(52) - cam.y), n = Math.max(1, Math.max(Math.abs(x - mx), Math.abs(y - my))), sh = Math.floor(b.clock * 60);
     for (let j = 0; j <= n; j++) if (((j - sh) % 6 + 6) % 6 < 3) P(Math.round(mx + (x - mx) * j / n), Math.round(my + (y - my) * j / n), Math.round(120 + 135 * k));
     const gr = 2 + Math.round(k * 2);
     for (let yy = -gr; yy <= gr; yy++) for (let xx = -gr; xx <= gr; xx++) if (xx * xx + yy * yy <= gr * gr) P(mx + xx, my + yy, Math.round(160 + 95 * k));
@@ -1006,4 +1066,13 @@ export function drawHealthBar(hud, o, name, frac, col, hi, nameCol) {
   hud.rect(x0, y, Math.round(w * o.barTrail), 4, [240, 225, 220]);
   const fw = Math.round(w * frac);
   if (fw > 0) { hud.rect(x0, y, fw, 4, col); hud.rect(x0, y, fw, 1, hi); }
+}
+
+// Test hook (e2e-collector): the drawn figure's top edge in world px from his feet (SPRITE applied), before the outline.
+export function spriteTop(b, t = 0) {
+  paint(b, t);
+  let top = 0;
+  if (AS > 1) { for (const k of abuf.keys()) top = Math.min(top, (k % 1024) - 512); return Math.floor(top * K.SPRITE) / AS; }
+  for (const k of buf.keys()) top = Math.min(top, (k % 256) - 128);
+  return Math.floor(top * K.SPRITE);
 }
