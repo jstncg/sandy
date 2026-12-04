@@ -498,6 +498,7 @@ function updateLesson(p, events) {
     L.done = true; L.deflected++; game.hints['lesson:' + L.kind] = true;
     game.flash = Math.max(game.flash, 0.25); game.flashCol = [0.6, 0.9, 1];
   }
+  if (!L.done && L.e && L.e.dead) L.done = true; // he went down some other way: never leave the street shut
   if (!L.done && p.x > L.wall) { p.x = L.wall; if (p.vx > 0) p.vx = 0; } // the street ends here until a shot goes back
 }
 // Over Kit while the lesson runs: the mouse, its left button flashing, brightest as the shot closes in.

@@ -110,26 +110,20 @@ const clearBut = (keep) => { for (const q of __game.enemies) if (!keep.includes(
     await page.close();
   }
 }
-{ // 2-2 (S6): the lever hangs behind the electric wall with a guard back there. Kit stands in front of the wall; as the
-  // guard's shot arrives, slow time and slash toward the lever: the shot goes into it, the wall dies, Kit walks out east
+{ // 2-2 (S6, Dec 4 pm): the lever is on Kit's side of the electric wall. Walk up, slash it, the wall dies, walk out east
   const { page, ev } = await open('2-2');
   const r = await ev((a) => {
-    const g = __game, p = g.player, guard = g.enemies.find((q) => q.zone === '2-2' && q.kind === 'gunman' && q.x === 1110);
-    eval(a)([guard]); p.x = 1010; p.y = 288; p.graceT = 0; p.idleGrace = 0; __step(2);
-    const br = g.props.list.find((q) => q.kind === 'breaker'); let f = 0, sent = false;
-    for (; f < 400 && !p.caught && br.on; f++) {
-      p.x = 1010; p.vx = 0;
-      const b = g.bullets.find((q) => q.owner === 'enemy' && Math.hypot(q.x - p.x, q.y - (p.y - 8)) < 34);
-      if (b && !sent) { __key('ShiftLeft', true); __step(1); __click(br.x, br.y); sent = true; }
-      __step(1);
-    }
-    __key('ShiftLeft', false); __step(10);
+    const g = __game, p = g.player;
+    const guard = g.enemies.find((q) => q.zone === '2-2' && q.kind === 'gunman' && q.x === 1110); // alive, or the failsafe kills the wall
+    eval(a)([guard]); p.x = 990; p.y = 288; p.graceT = 0; p.idleGrace = 0; __step(2);
+    const br = g.props.list.find((q) => q.kind === 'breaker'), before = g.room.hazards.filter((z) => z.fence).every((z) => !z.off);
+    __click(br.x, br.y); __step(20);
     const off = g.room.hazards.filter((z) => z.fence).every((z) => z.off), lever = !br.on;
-    guard.dead = true; guard.x = -999; // the walk out is the next check, not a fight
-    p.x = 1000; p.y = 288; __step(2); __key('KeyD', true); f = 0; while (f++ < 300 && g.zone && g.zone.id === '2-2' && !p.caught) __step(1); __key('KeyD', false);
-    return { lever, off, zone: g.zone && g.zone.id, alive: !p.caught, deaths: g.floor.deaths, frames: f };
+    guard.dead = true; guard.x = -999; // the walk out is the point here, not the fight
+    p.x = 1000; p.y = 288; __step(2); __key('KeyD', true); let f = 0; while (f++ < 300 && g.zone && g.zone.id === '2-2' && !p.caught) __step(1); __key('KeyD', false);
+    return { leverX: br.x, before, lever, off, zone: g.zone && g.zone.id, alive: !p.caught, deaths: g.floor.deaths, frames: f };
   }, clearBut.toString());
-  check('2-2 (S6): the guard\'s shot sent into the lever behind the wall kills the wall, and the east floor leads out to 2-3', r.off && r.zone === '2-3' && r.deaths === 0, r);
+  check('2-2 (S6): the lever in front of the electric wall, slashed from the floor, kills the wall; the east floor leads out to 2-3', r.before && r.lever && r.off && r.leverX < 1040 && r.zone === '2-3' && r.deaths === 0, r);
   await page.close();
 }
 // 2-3 (S8, Dec 4 slow-time pass): the wall laser at the west end and the ceiling laser over the middle both cover the
