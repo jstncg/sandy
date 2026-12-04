@@ -13,7 +13,7 @@ import { T } from './game/tuning.js';
 import { updateDoors } from './game/blockout.js';
 import { getFloor, zoneIndex, FLOORS, TEAL, counted, aliveCount, closeGate, openGate, gateRect, gateCells, inRect, clampCam, fmtTime, slashBlockedBy } from './game/zones.js';
 import { updateCorridors } from './game/corridors.js';
-import { createProps, resetProps, updateProps, slashProps, losBlocked, drawProps, drawCorridors, propLights, setPropsUsed } from './game/props.js';
+import { createProps, resetProps, updateProps, slashProps, shotProps, alarmProps, losBlocked, drawProps, drawCorridors, propLights, setPropsUsed } from './game/props.js';
 import { createBoss, resetBossPhase, updateBoss, slashBoss, drawBoss, bossLights, drawBossBar } from './game/boss.js';
 import { createRonin, updateRonin, slashRonin, drawRonin, roninLights, drawRoninBar, drawRoninLine, roninSandeOn, roninRealTime, roninFrozen, RONIN } from './game/ronin.js';
 
@@ -1325,7 +1325,11 @@ function update(dt) {
     e.offscreen = e.x < game.cam.x + 24 || e.x > game.cam.x + W - 24 || e.y - e.h < game.cam.y + 8 || e.y > game.cam.y + H - 8; // shooters fire only once clearly in frame
     updateEnemy(e, p, room, wdt, events, game.wtime, game.bullets);
   }
+  const shots = game.props ? game.bullets.filter((b) => b.owner === 'player').map((b) => [b, b.x, b.y]) : null;
   updateBullets(game.bullets, game.enemies, room, p, wdt, events);
+  if (shots) for (const [b, x0, y0] of shots) { // a shot Kit sent back (or threw) throws levers, cuts cables, drops signs (Dec 4 slow-time pass)
+    if (shotProps(game.props, x0, y0, b.x, b.y, events)) { const i = game.bullets.indexOf(b); if (i >= 0) game.bullets.splice(i, 1); }
+  }
   if (game.props) updateProps(game.props, { room, player: p, enemies: game.enemies, bullets: game.bullets, wtime: game.wtime }, wdt, events);
   if (game.boss && game.floor) updateBoss(game.boss, { room, player: p, bullets: game.bullets, enemies: game.enemies, wtime: game.wtime, meter: game.slow.meter, items: game.items }, wdt, events);
   if (game.ronin && game.floor) updateRonin(game.ronin, { room, player: p, slow: game.slow, time: game.time }, roninRealTime(game.ronin) ? dt : wdt, events); // his own time runs at real speed
@@ -1358,6 +1362,7 @@ function update(dt) {
     if (ev.type === 'slash') { audio.slash ? audio.slash() : audio.slide(); game.used.slash = (game.used.slash || 0) + 1; (game.whiffs || (game.whiffs = [])).push({ a: Math.atan2(ev.dy || 0, ev.dx || 1), t: SWING_T }); } // Dec 4 cold play: a miss showed nothing
     if (ev.type === 'alert') {
       if (!ev.quiet) audio.alert();
+      if (ev.e && ev.e.alarm && game.props) alarmProps(game.props, ev.e.alarm, events); // a lookout: his alarm shutters roll down
       if (ev.e && !ev.aggro) alertNearby(game.enemies, ev.e, room, events);
       if (ev.e && ev.e.group != null) for (const o of game.enemies) { // a group notices together (stage defs: group: '<name>')
         if (o === ev.e || o.dead || o.group !== ev.e.group || o.state !== 'patrol' || (game.floor && o.zone !== ev.e.zone)) continue;
