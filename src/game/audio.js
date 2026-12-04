@@ -534,6 +534,10 @@ export function createAudio() {
   // over about 1.5 s. The main theme keeps its place while a fight track plays; a fight track starts from its top.
   // Missing files: the procedural loop keeps playing.
   const TRACKS = { main: 'music/main.mp3', boss: 'music/boss.mp3', ronin: 'music/ronin.mp3' };
+  // The fight tracks are mastered quieter than the theme (EBU R128: main -4.7, ronin -6.8, boss -7.8 LUFS), so each gets
+  // the difference back and the fights are as loud as the rest (Justin, Dec 4: "make the music louder ... also the
+  // collector and ???"). e2e-music measures the three within 1.5 dB of each other.
+  const TRACK_GAIN = { main: 1, ronin: 1.64, boss: 1.26 }; // set from the in-game measure (LUFS alone left ronin 2.2 dB under)
   const tr = {}; // name -> { state: none|loading|ready|missing, buf, src, g }
   let scene = 'main';
   const FADE = 0.45; // setTargetAtTime constant: ~95% of the way in 1.35 s
@@ -560,7 +564,7 @@ export function createAudio() {
       t.src.playbackRate.value = Math.pow(kTarget, 0.7);
       t.src.connect(t.g); t.src.start();
     }
-    t.g.gain.cancelScheduledValues(now0); t.g.gain.setTargetAtTime(TRACK_VOL, now0, FADE);
+    t.g.gain.cancelScheduledValues(now0); t.g.gain.setTargetAtTime(TRACK_VOL * (TRACK_GAIN[name] || 1), now0, FADE);
     trackState = 'playing';
   }
   function fadeTrack(name) {

@@ -52,7 +52,7 @@ const game = {
 setPropsUsed(game.used); // key glyphs (props.js) disappear once Kit has used their move
 window.__game = game;
 window.__audio = () => audio; // test hook: the music scene and track states (e2e-music)
-if (params.has('test')) { window.__menuItems = () => menuItems(); window.__startReplay = (segs) => startReplay(segs); window.__resetZone = (m) => resetZone(m); window.__goOn = (n) => goOnFrom(n); window.__killKit = (ev) => killKit(ev || { type: 'caught', by: 'laser' }); } // test hooks
+if (params.has('test')) { window.__menuItems = () => menuItems(); window.__startReplay = (segs) => startReplay(segs); window.__resetZone = (m) => resetZone(m); window.__goOn = (n) => goOnFrom(n); window.__killKit = (ev) => killKit(ev || { type: 'caught', by: 'laser' }); window.__enterZone = (i) => enterZone(i, true); } // test hooks
 function loadSettings() {
   const s = { shake: true, hitpause: true, master: 0.8, music: 1, sfx: 1 };
   try { Object.assign(s, JSON.parse(localStorage.getItem('small-change-settings') || '{}')); } catch (e) { /* storage off */ }
@@ -71,7 +71,11 @@ const SLOW = { K: 0.2, DRAIN: 3.5, REFILL: 7, DELAY: 0.6, MIN: 0.12, KILL: 0.2, 
 const FLOOR_MODE = !params.has('room'); // ?room=<id> keeps the old free roam (no zones)
 const REWIND = 0.25; // shortest death -> control (rec 27); a longer try rewinds its tape for up to REWIND_MAX
 const REWIND_MAX = 0.7, DEAD_MIN = 0.35; // a click this soon after dying is the fight's click, not a restart
-const HITSTOP_KILL = 0.05; // rec 25
+// Hit pause is always on, no setting (Justin, Dec 4: "that should not be an option it should be automatic"): a kill,
+// parry or boss hit freezes the world for a beat, the kill that clears a section a little longer. In the Sandevistan the
+// freeze is halved, so slow time plus a freeze never reads as sluggish.
+const HITSTOP_KILL = 0.06, HITSTOP_PARRY = 0.06, HITSTOP_BOSS = 0.08, HITSTOP_CLEAR = 0.14; // rec 25
+const hitPause = (s) => { game.hitstop = Math.max(game.hitstop, game.slow && game.slow.on ? s * 0.5 : s); };
 const FAIR_KINDS = new Set(['gunman', 'shotgunner', 'turret']); // their bullets vanish when they die (rec 6)
 // While staggered by a parry Kit gets no input.
 // Ready gate (Justin, Dec 3): every scene and stage starts with Kit planted for a beat, and a key held across the start
@@ -277,7 +281,6 @@ function menuItems() {
     { id: 'music', s: 'MUSIC          ' + bar(S.music), slider: true },
     { id: 'sfx', s: 'SOUND EFFECTS  ' + bar(S.sfx), slider: true },
     { id: 'shake', s: 'SCREEN SHAKE   ' + onoff(S.shake) },
-    { id: 'hitpause', s: 'HIT-PAUSE      ' + onoff(S.hitpause) },
     { id: 'fullscreen', s: 'FULLSCREEN     ' + onoff(!!document.fullscreenElement) },
     { id: 'back', s: 'BACK' },
   ];
@@ -321,7 +324,7 @@ function updateMenu() {
     case 'floor': playFrom(() => startFloor(it.n)); break;
     case 'secret': playFrom(() => startSecret()); break;
     case 'back': menuGo('main'); break;
-    case 'shake': case 'hitpause': S[it.id] = !S[it.id]; saveSettings(); break;
+    case 'shake': S[it.id] = !S[it.id]; saveSettings(); break;
     case 'fullscreen': try { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); } catch (e) { /* not allowed here */ } break;
     case 'master': case 'music': case 'sfx': if (input.mouse.clicked) { const r = rs[m.sel]; S[it.id] = clamp(Math.round((mx - r.x) / r.w * 10) / 10, 0, 1); saveSettings(); audio.start(); applyMix(); } break;
     default: break;
@@ -417,7 +420,7 @@ function checkClear(silent) {
   if (silent) return;
   game.flash = Math.max(game.flash, 0.3); game.flashCol = TEAL.map((v) => v / 255);
   game.clearPop = 1.2; if (audio.clear) audio.clear();
-  game.finisherT = 0.75; // the last kill of a zone plays out in slow motion
+  game.finisherT = 0.75; hitPause(HITSTOP_CLEAR); // the last kill of a zone: a longer freeze, then slow motion
 }
 // Justin, Dec 3: every cleared scene plays its replay (any key skips). Off in ?test runs unless &replays is set.
 // Justin, Dec 3 (later): no per-scene replays; the whole stage plays back once it is cleared (stageReplay below).
@@ -1119,7 +1122,6 @@ function update(dt) {
   if (game.paused) {
     // settings (rec 25): 1 = screen shake, 2 = hit-pause, saved for next time
     if (input.pressed.has('Digit1')) { game.settings.shake = !game.settings.shake; saveSettings(); }
-    if (input.pressed.has('Digit2')) { game.settings.hitpause = !game.settings.hitpause; saveSettings(); }
     if (game.state === 'title' || game.state === 'end') { if (input.mouse.clicked || input.jumpPressed()) game.paused = false; }
     else updatePause();
     input.endStep(); return;
@@ -1360,17 +1362,17 @@ function update(dt) {
     }
     if (ev.type === 'enemyZapped') { sparks(ev.x, ev.y, 16, [150, 230, 255]); game.rings.push({ x: ev.x, y: ev.y, t: 0.22 }); if (audio.zap) audio.zap(); game.popups.push({ x: ev.x, y: ev.y - 16, s: 'ZAPPED', t: 0.7, c: [150, 230, 255] }); }
     if (ev.type === 'shoot') { if (audio.gunshot) audio.gunshot(ev); game.shake = Math.max(game.shake, 1.5); for (const e of game.enemies) if (!game.floor || e.zone === game.zone.id) hearShot(e, ev.x, ev.y, room); }
-    if (ev.type === 'deflect') { game.hitFlash = 1; /* impact frame */ recEvent('deflect', ev.x ?? p.x, ev.y ?? p.y - 10, ev.dx ?? p.facing, ev.dy ?? 0); game.popups.push({ x: ev.x ?? p.x, y: (ev.y ?? p.y - 10) - 12, s: 'RETURNED', t: 0.7, c: [140, 230, 255] }); game.rings.push({ x: ev.x ?? p.x, y: ev.y ?? p.y - 10, t: 0.22 }); if (audio.deflect) audio.deflect(); if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.05); game.shake = Math.max(game.shake, 2); sparks(ev.x, ev.y, 8, [255, 240, 160]); }
+    if (ev.type === 'deflect') { game.hitFlash = 1; /* impact frame */ recEvent('deflect', ev.x ?? p.x, ev.y ?? p.y - 10, ev.dx ?? p.facing, ev.dy ?? 0); game.popups.push({ x: ev.x ?? p.x, y: (ev.y ?? p.y - 10) - 12, s: 'RETURNED', t: 0.7, c: [140, 230, 255] }); game.rings.push({ x: ev.x ?? p.x, y: ev.y ?? p.y - 10, t: 0.22 }); if (audio.deflect) audio.deflect(); hitPause(0.05); game.shake = Math.max(game.shake, 2); sparks(ev.x, ev.y, 8, [255, 240, 160]); }
     if ((ev.type === 'parry' || ev.type === 'block') && ev.e && !events.some((q) => q.type === 'stagger' && q.e === ev.e)) { // say what happened and what works (floor 4 fun check: three slashes, no idea why)
       game.popups.push({ x: ev.x ?? p.x, y: (ev.y ?? p.y) - 18, s: ev.type === 'parry' ? 'PARRIED' : 'BLOCKED', t: 0.6, c: ev.type === 'parry' ? [255, 220, 120] : [170, 220, 255] });
       game.rings.push({ x: ev.x ?? p.x, y: ev.y ?? p.y, t: 0.22 });
     }
-    if (ev.type === 'parry' || ev.type === 'block') { game.hitFlash = 0.8; if (audio.deflect) audio.deflect(); game.shake = Math.max(game.shake, 2.5); sparks(ev.x ?? p.x, ev.y ?? p.y - 10, 10, ev.type === 'parry' ? [255, 220, 120] : [200, 220, 255]); game.staggerT = Math.max(game.staggerT || 0, 0.35); }
+    if (ev.type === 'parry' || ev.type === 'block') { hitPause(HITSTOP_PARRY); game.hitFlash = 0.8; if (audio.deflect) audio.deflect(); game.shake = Math.max(game.shake, 2.5); sparks(ev.x ?? p.x, ev.y ?? p.y - 10, 10, ev.type === 'parry' ? [255, 220, 120] : [200, 220, 255]); game.staggerT = Math.max(game.staggerT || 0, 0.35); }
     if (ev.type === 'propKill' && ev.e) ev.e.styleTag = 'ENVIRONMENT';
     if (ev.type === 'propKill' && ev.e) killEnemy(ev.e, ev.dx || 0, ev.dy || 0, events);
     if (ev.type === 'noise') for (const e of game.enemies) if (!e.dead && (!game.floor || e.zone === game.zone.id)) hearNoise(e, ev.x, ev.y, ev.r || 140);
     if (ev.type === 'shake') game.shake = Math.max(game.shake, ev.amount || 3);
-    if (ev.type === 'bossHit') { recEvent('boss', ev.x ?? p.x, ev.y ?? p.y - 10, p.slash ? p.slash.dx : p.facing, p.slash ? p.slash.dy : 0); game.hitFlash = 1; game.hitRay = { x: ev.x ?? p.x, y: ev.y ?? p.y - 10, dx: p.slash ? p.slash.dx : p.facing, dy: p.slash ? p.slash.dy : 0, t: 0.18 }; if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.08); game.shake = Math.max(game.shake, 4); sparks(ev.x ?? p.x, ev.y ?? p.y - 10, 14, [255, 230, 200]); if (audio.kill) audio.kill(); }
+    if (ev.type === 'bossHit') { recEvent('boss', ev.x ?? p.x, ev.y ?? p.y - 10, p.slash ? p.slash.dx : p.facing, p.slash ? p.slash.dy : 0); game.hitFlash = 1; game.hitRay = { x: ev.x ?? p.x, y: ev.y ?? p.y - 10, dx: p.slash ? p.slash.dx : p.facing, dy: p.slash ? p.slash.dy : 0, t: 0.18 }; hitPause(0.08); game.shake = Math.max(game.shake, 4); sparks(ev.x ?? p.x, ev.y ?? p.y - 10, 14, [255, 230, 200]); if (audio.kill) audio.kill(); }
     if (ev.type === 'bossBlock') {
       game.shake = Math.max(game.shake, 1.5); game.hitFlash = Math.max(game.hitFlash, 0.5);
       game.popups.push({ x: ev.x ?? p.x, y: (ev.y ?? p.y) - 18, s: 'BLOCKED', t: 0.6, c: [170, 220, 255] }); game.rings.push({ x: ev.x ?? p.x, y: ev.y ?? p.y, t: 0.22 });
@@ -1383,7 +1385,7 @@ function update(dt) {
       game.hitFlash = 1; if (audio.splat) { audio.splat(1.6); audio.splat(1.2); } if (audio.gunshot) audio.gunshot();
     }
     if (ev.type === 'roninHit') { // they bounce apart; in Kit's slow time the slow snaps off and he must let go of Shift (Justin, Dec 3)
-      game.hitFlash = 1; if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.08); sparks(ev.x, ev.y, 16, [200, 250, 255]);
+      game.hitFlash = 1; hitPause(HITSTOP_BOSS); sparks(ev.x, ev.y, 16, [200, 250, 255]);
       if (audio.kill) audio.kill(); if (audio.deflect) audio.deflect();
       if (ev.slow && game.slow.on) { game.slow.on = false; game.slow.lock = true; game.slow.forced = true; if (audio.slowOut) audio.slowOut(); game.flash = Math.max(game.flash, 0.25); game.flashCol = [0.4, 1, 1]; }
     }
@@ -1391,7 +1393,7 @@ function update(dt) {
     if (ev.type === 'roninOpen') { game.flash = Math.max(game.flash, ev.parried ? 0.22 : 0.12); game.flashCol = [1, 0.95, 0.85]; }
     if (ev.type === 'roninSlowEnd') { if (audio.slowOut) audio.slowOut(); }
     if (ev.type === 'roninJump' || ev.type === 'roninKick') { if (audio.jump) audio.jump(); }
-    if (ev.type === 'roninClash') { sparks(ev.x, ev.y, 12, [255, 240, 170]); game.rings.push({ x: ev.x, y: ev.y, t: 0.2 }); if (audio.deflect) audio.deflect(); if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.05); }
+    if (ev.type === 'roninClash') { sparks(ev.x, ev.y, 12, [255, 240, 170]); game.rings.push({ x: ev.x, y: ev.y, t: 0.2 }); if (audio.deflect) audio.deflect(); hitPause(0.05); }
     if (ev.type === 'roninSlowTell') { game.flash = Math.max(game.flash, 0.28); game.flashCol = [0.3, 0.95, 1]; if (audio.roninTell) audio.roninTell(); } // Dec 4: the whole screen blinks aqua at the tell
     if (ev.type === 'roninSlow') {
       game.flash = Math.max(game.flash, 0.18); game.flashCol = [0.3, 0.95, 1]; if (audio.slowIn) audio.slowIn();
@@ -1402,7 +1404,7 @@ function update(dt) {
     if (ev.type === 'roninDash' || ev.type === 'roninRoll') { if (audio.dash) audio.dash(); }
     if (ev.type === 'roninParting') { game.hitstop = 0.25; game.shake = 6; game.flash = 0.4; game.flashCol = [0.5, 1, 1]; if (audio.deflect) audio.deflect(); }
     if (ev.type === 'roninGone') game.roninEndT = 1.4;
-    if (ev.type === 'roninDaze') { game.flash = Math.max(game.flash, 0.22); game.flashCol = [1, 0.95, 0.85]; game.hitFlash = 0.8; sparks(ev.x, ev.y, 12, [255, 240, 200]); game.rings.push({ x: ev.x, y: ev.y, t: 0.22 }); if (audio.deflect) audio.deflect(); if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, 0.06); }
+    if (ev.type === 'roninDaze') { game.flash = Math.max(game.flash, 0.22); game.flashCol = [1, 0.95, 0.85]; game.hitFlash = 0.8; sparks(ev.x, ev.y, 12, [255, 240, 200]); game.rings.push({ x: ev.x, y: ev.y, t: 0.22 }); if (audio.deflect) audio.deflect(); hitPause(0.06); }
     if (ev.type === 'roninShove') { game.kitShove = { vx: p.vx, t: 0.18 }; game.staggerT = Math.max(game.staggerT || 0, 0.18); game.shake = Math.max(game.shake, 5); game.rings.push({ x: ev.x, y: ev.y, t: 0.25 }); if (audio.land) audio.land(); }
     if (ev.type === 'roninFreeze') { game.flash = 0.45; game.flashCol = [0.85, 1, 1]; game.hitFlash = 1; game.rings.push({ x: ev.x, y: ev.y, t: 0.3 }); if (audio.slowIn) audio.slowIn(); if (audio.setTimeScale) audio.setTimeScale(0.05); } // Kit's swing on him: time stops
     if (ev.type === 'bossDead' && game.floor) { game.hitstop = 0.2; game.shake = 7; game.flash = 0.5; game.flashCol = [1, 0.9, 0.8]; game.bossEndT = 2.6; }
@@ -1431,7 +1433,7 @@ function update(dt) {
       if (ev.e) aggroAll(game.enemies, ev.e, p, events, game.floor && game.zone ? game.zone.id : null, room); // one goes down: the men who saw it wake up
       game.kills++; game.used.kill = (game.used.kill || 0) + 1;
       if (audio.kill) audio.kill(); else audio.coin();
-      if (game.settings.hitpause) game.hitstop = Math.max(game.hitstop, HITSTOP_KILL);
+      hitPause(HITSTOP_KILL);
       game.shake = Math.max(game.shake, 2.5); game.flash = Math.max(game.flash, 0.08); game.flashCol = [0.9, 0.85, 1];
       if (ev.e && FAIR_KINDS.has(ev.e.kind)) game.bullets = game.bullets.filter((b) => !(b.owner === 'enemy' && b.from === ev.e)); // fairness (rec 6)
       refillDash(p); // kills don't refill the Sandevistan (Justin, Dec 3): it only recharges after Shift is let go
@@ -1656,7 +1658,7 @@ function drawMeter() {
   if (game.ronin && game.floor && roninFrozen(game.ronin)) { drawFinaleHud(game.ronin, x0, y0, w, n, cw); return; }
   const label = 'SANDEVISTAN', lw = textWidth(label);
   hud.rect(x0 - 4, y0 - 10, w + 8, 18, [8, 7, 12], 150);
-  if (WORDS) drawText(hud, label, Math.floor((W - lw) / 2), y0 - 8, sl.lock && !sl.forced ? RED : sl.on ? [120, 255, 140] : DIM);
+  drawText(hud, label, Math.floor((W - lw) / 2), y0 - 8, sl.lock && !sl.forced ? RED : sl.on ? [120, 255, 140] : DIM);
   // One long bar, no ticks (Justin, Dec 4: "dont show ticks. just show one long bar"), drawn like the boss bars.
   const fw = Math.round(clamp(sl.meter, 0, 1) * w), locked = sl.lock && !sl.forced;
   hud.rect(x0, y0, w, 4, [30, 40, 36]);
@@ -1731,7 +1733,7 @@ function drawControls(title, top = 44, ox = 0) {
 function drawSettings(ox = 0) {
   if (game.state === 'title') return;
   const on = (b) => (b ? 'ON' : 'OFF');
-  const s = '1  SCREEN SHAKE: ' + on(game.settings.shake) + '      2  HIT-PAUSE: ' + on(game.settings.hitpause);
+  const s = '1  SCREEN SHAKE: ' + on(game.settings.shake); // hit pause is always on (Justin, Dec 4)
   hud.rect(110 + ox, 220, 260, 14, [8, 7, 12], 225);
   drawText(hud, s, Math.floor((W - textWidth(s)) / 2) + ox, 224, WHITE);
 }

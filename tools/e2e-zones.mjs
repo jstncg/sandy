@@ -136,7 +136,7 @@ async function open(q) {
     __tap('Digit1'); __tap('Digit2'); __tap('Escape');
     return { paused, s0, saved, back: { ...g.settings }, unpaused: !g.paused };
   });
-  check('pause: 1 toggles shake, 2 toggles hit-pause, saved to localStorage', r5.paused && r5.saved && r5.saved.shake === !r5.s0.shake && r5.saved.hitpause === !r5.s0.hitpause && r5.back.shake === r5.s0.shake && r5.unpaused, r5);
+  check('pause: 1 toggles shake, saved to localStorage; hit pause is always on (2 does nothing, Dec 4)', r5.paused && r5.saved && r5.saved.shake === !r5.s0.shake && r5.saved.hitpause === r5.s0.hitpause && r5.back.shake === r5.s0.shake && r5.unpaused, r5);
   check('no page errors (floor 1)', !errors.length, errors.slice(0, 3));
   await page.close();
 }
