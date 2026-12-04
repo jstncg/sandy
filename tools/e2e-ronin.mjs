@@ -1,7 +1,7 @@
 // ??? (the Ronin), the last fight (floor 6, the sewers). Justin's Dec 4 design. Step-driven (?play&test&deadwait&secret)
 // with real DOM input:
 // - floor 6 is the sewers and he is there; the Collector's floor (5) goes on to it
-// - every movement number is Kit's x 0.9 (read from tuning.js), and in game he runs exactly 10% slower than Kit
+// - every movement number is Kit's x 1.0 (read from tuning.js; Justin, Dec 4: as fast as Kit)
 // - he never stands still, climbs to every perch, drops back down; in normal time Kit cannot hurt him; his lunge kills
 // - his Sandevistan: missed window (off, held from before, late) = he is through Kit; a slow reaction still makes it
 // - matched: he walks at Kit at a normal pace while the world crawls; Kit's cut knocks him back dazed; a second cut
@@ -67,21 +67,21 @@ await shot('ronin-sewer');
 await ev(async () => { const m = await import('/src/game/ronin.js'), t = await import('/src/game/tuning.js'); window.__R = m.RONIN; window.__T = t.T; });
 const RON = await ev(() => ({ ...__R }));
 
-// 0. Justin, Dec 4: he is always exactly 10% slower than Kit, derived from Kit's numbers (tuning.js)
+// 0. Justin, Dec 4 (later): "i want to make ??? as fast as me": every movement stat is Kit's x 1.0 (tuning.js)
 const ratio = await ev(() => {
   const R = __R, T = __T, pairs = { RUN: T.RUN, ACC: T.ACCEL, WALK: T.WALK, JUMP: T.JUMP, MAX_FALL: T.MAX_FALL, WJ_VX: T.WALL_JUMP_AWAY_VX, WJ_VY: T.WALL_JUMP_VY, ROLL: T.ROLL_SPEED, SLIDE: T.ROLL_SPEED, AIR_DASH: T.ROLL_SPEED, SANDE_RUN: T.RUN };
   const r = {}; for (const [k, v] of Object.entries(pairs)) r[k] = +(R[k] / v).toFixed(6);
   const apex = { kit: +(T.JUMP ** 2 / (2 * T.GRAVITY)).toFixed(2), ronin: +(R.JUMP ** 2 / (2 * R.G)).toFixed(2) };
   return { r, apex, G: +(R.G / T.GRAVITY).toFixed(6) };
 });
-check('every movement stat is Kit\'s x 0.9 (run, accel, walk, jump, fall, wall kick, roll, slide, air dash); same jump height', Object.values(ratio.r).every((v) => Math.abs(v - 0.9) < 1e-6) && Math.abs(ratio.G - 0.81) < 1e-6 && Math.abs(ratio.apex.kit - ratio.apex.ronin) < 0.01, ratio);
+check('every movement stat is Kit\'s x 1.0 (run, accel, walk, jump, fall, wall kick, roll, slide, air dash); same jump height', Object.values(ratio.r).every((v) => Math.abs(v - 1) < 1e-6) && Math.abs(ratio.G - 1) < 1e-6 && Math.abs(ratio.apex.kit - ratio.apex.ronin) < 0.01, ratio);
 const meas = await ev(() => {
   const { p, r } = __setup(60, null, 420, null, { invuln: 99, actT: 99 });
   __key('KeyD', true); __step(30); const k0 = p.x; __step(12); const kit = (p.x - k0) / 0.2; __key('KeyD', false);
   __setup(40, null, 440, null, { invuln: 99, actT: 99 }); __step(30); const r0 = r.x; __step(12); const ron = Math.abs(r.x - r0) / 0.2;
   return { kit: Math.round(kit), ronin: Math.round(ron), ratio: +(ron / kit).toFixed(3) };
 });
-check('in game his top run speed is 90% of Kit\'s', Math.abs(meas.ratio - 0.9) <= 0.02, meas);
+check('in game his top run speed equals Kit\'s (as fast as Kit)', Math.abs(meas.ratio - 1) <= 0.02, meas);
 
 // 1. never still
 const mv = await ev(() => {
@@ -207,7 +207,7 @@ const rd = await ev(() => {
   __key('ShiftLeft', false); __step(40);
   return { matched, walk, k, c1, dazed, hits1, knock, c2, hits2, st2, shoved, slowAfter, lock, end: r.state, alive: !__dead() };
 });
-check('matched: he walks at Kit at a normal pace (about Kit walk x 0.9) while the world crawls', rd.matched && rd.k <= 0.2 && rd.walk >= RON.WALK * 0.7 && rd.walk <= RON.WALK * 1.15, rd);
+check('matched: he walks at Kit at a normal pace (about Kit walk speed) while the world crawls', rd.matched && rd.k <= 0.2 && rd.walk >= RON.WALK * 0.7 && rd.walk <= RON.WALK * 1.15, rd);
 check("Kit's first cut in the slow knocks him back dazed, and does no damage", rd.c1.to === 'daze' && rd.dazed && rd.hits1 === 0 && rd.knock >= 15, rd);
 check("the cut while he's dazed lands a hit, he shoves Kit straight off, and Kit's slow snaps off", rd.hits2 === 1 && rd.st2 === 'shove' && rd.shoved >= 20 && !rd.slowAfter && rd.lock && rd.alive, rd);
 await shot('ronin-shove');
@@ -307,20 +307,29 @@ check('the mash runs about 5 s, scripted back and forth (winning, then much hard
 check("a player who stops mashing can't lose it: the bar never empties and they still throw him off", ms.lateMin >= 0.05 && ms.after === 'parting', ms);
 check('then both are thrown apart, he says his line, leaves, and the game ends', ms.line === 'WE CAN CONTINUE THIS ANOTHER TIME..' && ms.gone > 0 && ms.end === 'end', ms);
 
-// 12. the Collector's floor goes on to the sewers
-const fl = await ev(() => { const g = __game; if (!window.__goOn) return { hook: false }; __goOn(5); __step(3); return { hook: true, floor: g.floor.n, room: g.room.id, ronin: !!g.ronin, hits: g.ronin && g.ronin.hits }; });
-check('beating the Collector (floor 5) leads into the sewers to face him', fl.hook && fl.floor === 6 && fl.room === 'sewer' && fl.ronin && fl.hits === 0, fl);
+// 12. beating the Collector ends on THANKS FOR PLAYING with two choices (Justin, Dec 4): EXIT TO MAIN MENU or FIGHT ???;
+// FIGHT ??? (arrow down, Enter) leads into the sewers to face him
+const fl = await ev(() => {
+  const g = __game; if (!window.__goOn) return { hook: false };
+  __goOn(5); __step(60); const end = g.state;
+  const tap = (c) => { __key(c, true); __step(1); __key(c, false); __step(1); };
+  tap('ArrowDown'); const sel = g.endSel; tap('Enter'); __step(3);
+  return { hook: true, end, sel, state: g.state, floor: g.floor && g.floor.n, room: g.room && g.room.id, ronin: !!g.ronin, hits: g.ronin && g.ronin.hits };
+});
+check('beating the Collector shows the thanks card with FIGHT ???, which leads into the sewers to face him', fl.hook && fl.end === 'end' && fl.sel === 1 && fl.state === 'play' && fl.floor === 6 && fl.room === 'sewer' && fl.ronin && fl.hits === 0, fl);
+const ex = await ev(() => { const g = __game; __goOn(5); __step(60); const end = g.state; __key('Enter', true); __step(1); __key('Enter', false); __step(3); return { end, sel: g.endSel, state: g.state }; });
+check('the first choice on the thanks card, EXIT TO MAIN MENU, goes back to the title', ex.end === 'end' && ex.state === 'title', ex);
 check('no page errors', !errors.length, errors.slice(0, 3));
-// movement ratios (Justin, Dec 4): Kit is faster than every enemy, and the ??? is exactly 10% slower than Kit in every stat
+// movement ratios (Justin, Dec 4): Kit is faster than every enemy, and the ??? is exactly as fast as Kit in every stat
 {
   const { T } = await import(path.join(root, 'src/game/tuning.js'));
   const { RONIN, SLOWER } = await import(path.join(root, 'src/game/ronin.js'));
   const pairs = { RUN: T.RUN, ACC: T.ACCEL, WJ_VX: T.WALL_JUMP_AWAY_VX, ROLL: T.ROLL_SPEED, SLIDE: T.ROLL_SPEED, AIR_DASH: T.ROLL_SPEED, SANDE_RUN: T.RUN }; // travel speeds; the lunge and Sandevistan strike are attacks
-  const off = Object.entries(pairs).filter(([k, v]) => Math.abs(RONIN[k] - 0.9 * v) > 1e-9).map(([k, v]) => ({ k, ronin: RONIN[k], kit: v }));
-  check('??? moves at exactly 90% of Kit in every speed stat, and jumps exactly as high', SLOWER === 0.9 && off.length === 0 && Math.abs(RONIN.JUMP ** 2 / RONIN.G - T.JUMP ** 2 / T.GRAVITY) < 1e-6, { SLOWER, off, heights: [RONIN.JUMP ** 2 / (2 * RONIN.G), T.JUMP ** 2 / (2 * T.GRAVITY)] });
+  const off = Object.entries(pairs).filter(([k, v]) => Math.abs(RONIN[k] - 1.0 * v) > 1e-9).map(([k, v]) => ({ k, ronin: RONIN[k], kit: v }));
+  check('??? moves exactly as fast as Kit in every speed stat, and jumps exactly as high', SLOWER === 1 && off.length === 0 && Math.abs(RONIN.JUMP ** 2 / RONIN.G - T.JUMP ** 2 / T.GRAVITY) < 1e-6, { SLOWER, off, heights: [RONIN.JUMP ** 2 / (2 * RONIN.G), T.JUMP ** 2 / (2 * T.GRAVITY)] });
   const src = fs.readFileSync(path.join(root, 'src/game/enemies.js'), 'utf8');
   const runs = [...src.matchAll(/(\w+): \{[^}]*\brun: (\d+)/g)].map((m) => ({ kind: m[1], run: +m[2] }));
-  check('Kit outruns every enemy kind, and ??? outruns them too', runs.length >= 5 && runs.every((e) => e.run < RONIN.RUN && RONIN.RUN < T.RUN), { kit: T.RUN, ronin: RONIN.RUN, fastest: runs.sort((a, b) => b.run - a.run)[0] });
+  check('Kit and ??? (now his equal) outrun every enemy kind', runs.length >= 5 && runs.every((e) => e.run < RONIN.RUN && RONIN.RUN <= T.RUN), { kit: T.RUN, ronin: RONIN.RUN, fastest: runs.sort((a, b) => b.run - a.run)[0] });
 }
 await browser.close(); server.close();
 if (checks < MIN_CHECKS) { fails++; console.log(`FAIL  vacuous run: only ${checks} of ${MIN_CHECKS} checks ran`); }

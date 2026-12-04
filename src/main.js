@@ -186,9 +186,11 @@ function startFloor(n, zoneId) {
   game.titleCard = { s: f.name, sub: f.sub || '', t: 3.2, fast: true };
   if (game.state !== 'title' && (!params.has('test') || params.has('saves'))) try { localStorage.setItem('small-change-floor', String(n)); } catch (e) { /* storage off */ }
 }
-// The end (Justin, Dec 3): THANKS FOR PLAYING, then back to the menu. The Ronin is the real last fight now (floor 6,
-// the sewers, after the Collector), so the old "secret boss" button is gone.
-const END_BTNS = [{ id: 'menu', s: 'RETURN TO MENU' }];
+// The end (Justin, Dec 3): THANKS FOR PLAYING, then back to the menu. Dec 4 (Justin: "after the collector, it should say
+// thanks for playing, say exit to main menu, or fight ???"): beating the Collector ends the game on that card with a
+// second button into the ??? fight (floor 6, the sewers); after the ??? only the menu button is left.
+const END_MENU = { id: 'menu', s: 'EXIT TO MAIN MENU' }, END_RONIN = { id: 'ronin', s: 'FIGHT ???' };
+let END_BTNS = [END_MENU];
 const RONIN_FLOOR = 6;
 function startSecret() { startFloor(RONIN_FLOOR); game.state = 'play'; game.missQuietT = 0.4; game.roninEndT = 0; game.bossEndT = 0; }
 function endBtnRects() { return END_BTNS.map((b, i) => { const w = textWidth(b.s) + 16; return { ...b, x: Math.floor((W - w) / 2), y: 150 + i * 22, w, h: 15 }; }); }
@@ -200,7 +202,9 @@ function updateEnd(dt) {
   if (input.pressed.has('KeyS') || input.pressed.has('ArrowDown')) game.endSel = END_BTNS.length - 1;
   if (game.endHover >= 0) game.endSel = game.endHover;
   const go = game.endT > 0.8 && ((input.mouse.clicked && game.endHover >= 0) || input.jumpPressed() || input.pressed.has('Enter'));
-  if (go && END_BTNS[game.endSel || 0].id === 'menu') { game.state = 'title'; startFloor(1); game.endT = 0; game.menu = null; }
+  const pick = go ? END_BTNS[game.endSel || 0].id : null;
+  if (pick === 'menu') { game.state = 'title'; startFloor(1); game.endT = 0; game.menu = null; }
+  if (pick === 'ronin') { game.endT = 0; game.menu = null; playFrom(() => startSecret()); }
   if (game.endNope > 0) game.endNope -= dt;
 }
 function drawEnd() {
@@ -339,7 +343,8 @@ function drawMenu() {
     drawText(hud, r.s, r.x + 8, r.y + 4, r.off ? [70, 66, 80] : sel ? WHITE : [200, 195, 210]);
   });
 }
-function endGame() {
+function endGame(offerRonin = false) {
+  END_BTNS = offerRonin ? [END_MENU, END_RONIN] : [END_MENU];
   progress.endSeen = true; if (game.floor && game.floor.n === RONIN_FLOOR) progress.ronin = true; saveRun();
   game.state = 'end'; game.endT = 0; game.endSel = 0; game.results = null; game.msgT = 0;
   if (!params.has('test')) try { localStorage.removeItem('small-change-floor'); } catch (e) { /* storage off */ }
@@ -430,7 +435,7 @@ function nextZone() {
 }
 // Stage cleared: the stage's clearing runs play back to back, then the next stage (or the ending).
 const STAGE_REPLAYS = !params.has('test') || params.has('replays');
-function goOnFrom(n) { markBeaten(n); if (n >= FLOORS.length) endGame(); else { startFloor(n + 1); game.state = 'play'; } }
+function goOnFrom(n) { markBeaten(n); if (n >= RONIN_FLOOR - 1) endGame(n === RONIN_FLOOR - 1); else { startFloor(n + 1); game.state = 'play'; } } // the Collector (floor 5) ends the game; the ??? is a choice on the card
 function advanceZone(i) {
   const f = game.floor.def;
   if (i >= f.zones.length) {

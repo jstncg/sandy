@@ -41,8 +41,8 @@ for (const n of [1, 2, 3, 4, 5]) {
     for (let i = 0; i < 60; i++) __step(1);
     return { from: n0, zones: new Set(seen).size, replays, state: g.state, floor: g.floor && g.floor.n, room: g.room && g.room.id };
   });
-  const want = n === 5 ? { state: 'play', floor: 6, room: 'sewer' } : { state: 'play', floor: n + 1 };
-  check(`stage ${n}: every section plays its replay at its exit, then ${n === 5 ? 'the sewers' : 'stage ' + (n + 1)} starts, no errors`, r.replays >= r.zones - (n === 5 ? 1 : 0) && r.replays >= 1 && r.state === want.state && r.floor === want.floor && (!want.room || r.room === want.room) && !errors.length, { ...r, errors: errors.slice(0, 2) });
+  const want = n === 5 ? { state: 'end', floor: 5 } : { state: 'play', floor: n + 1 }; // the Collector ends on the thanks card (FIGHT ??? is a choice there, Dec 4)
+  check(`stage ${n}: every section plays its replay at its exit, then ${n === 5 ? 'the thanks card' : 'stage ' + (n + 1)} starts, no errors`, r.replays >= r.zones - (n === 5 ? 1 : 0) && r.replays >= 1 && r.state === want.state && r.floor === want.floor && (!want.room || r.room === want.room) && !errors.length, { ...r, errors: errors.slice(0, 2) });
   await page.close();
 }
 await browser.close(); server.close();
