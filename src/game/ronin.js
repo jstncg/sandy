@@ -23,14 +23,13 @@ import { drawHealthBar } from './boss.js';
 import { T } from './tuning.js';
 import { RONIN_PAL, RONIN_ANIMS, RONIN_EM, RONIN_EYE } from './ronin-sprites.js';
 
-export const SLOWER = 0.9; // Justin, Dec 4: "the ronin will always be just like 10% slower"
+export const SLOWER = 1.0; // Justin, Dec 4 (later): "i want to make ??? as fast as me" (was 0.9, "10% slower")
 export const RONIN = {
   SLOWER,
   ROUNDS: 5, HITS: 6, // 5 rounds of hits; the bar has a 6th sliver left for the finale, which he walks away from
   W: 8, H: 28, INTRO: 0.6,
-  // movement, derived from Kit's (tuning.js): every speed is Kit's x 0.9. Gravity is Kit's x 0.81 so a jump at 0.9x
-  // speed still reaches Kit's height (he is simply 10% slower through the whole arc). Air dash and slide match Kit's
-  // fastest move, his roll.
+  // movement, derived from Kit's (tuning.js): every speed is Kit's x SLOWER (1.0 since Dec 4: "i want to make ??? as fast
+  // as me"). Gravity is Kit's x SLOWER^2 so a jump always reaches Kit's height. Air dash and slide match Kit's roll.
   RUN: T.RUN * SLOWER, ACC: T.ACCEL * SLOWER, WALK: T.RUN * SLOWER * 0.4, // WALK: his walk at Kit in the slow (Dec 4 pm: a brisk walk, not a stroll)
   JUMP: T.JUMP * SLOWER,
   G: T.GRAVITY * SLOWER * SLOWER, MAX_FALL: T.MAX_FALL * SLOWER,
