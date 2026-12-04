@@ -290,7 +290,7 @@ if (false) { // 3-7: falling into the electric pit below the walkway ends the tr
 // everything (the wall laser holds the gate too), wall-hop up the light well out of the finale.
 // Rolls through live arcs: [zone, start x, floor y, roll at x (null = walk in, the control), x to reach past the arcs]
 for (const [zone, x0, y0, rollAt, past, what] of [
-  ['1-1', 542, 328, 586, 632, 'at the last moment before the gate\'s live arcs'], ['1-1', 542, 328, 556, 632, 'four tiles early (human slack)'], ['1-1', 542, 328, null, 632, 'the gate\'s live arcs'],
+  ['1-1', 670, 328, 714, 760, 'at the last moment before the gate\'s live arcs'], ['1-1', 670, 328, 684, 760, 'four tiles early (human slack)'], ['1-1', 670, 328, null, 760, 'the gate\'s live arcs'],
   ['1-3', 330, 352, 378, 424, 'at the last moment before cage 1\'s arcs'], ['1-3', 330, 352, 356, 424, 'three tiles early into cage 1\'s arcs'], ['1-3', 330, 352, null, 424, 'transformer cage 1\'s arcs'],
 ]) {
   const { page, ev } = await open(zone);

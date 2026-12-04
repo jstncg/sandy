@@ -9,22 +9,22 @@ const TP = (x, y, face, a, b) => T(x, y, face, [a, b]); // a thug walking a beat
 export const FLOOR = {
   id: 1, name: 'GOM MARKET', sub: 'LEARN THE BLADE',
   zones: [
-    // 1-1 (his drawing 1, room m4, 150x45): the market street. Two stall-canopy thugs and one on the street, the
-    // gate tower with live arcs under its jammed shutter (roll through), then the climb: pallets, scaffold, the car
-    // park deck (a thug on it, one under it), back left onto the gate tower walkway (two thugs), the billboard catwalk,
-    // the car park roof (a thug by the stair hut) and out its door.
+    // 1-1 (his drawing 1, room m4, 166x45): the market street. Two stall-canopy thugs and one on the street, a long open
+    // stretch of street (Justin, Dec 4: more room before the arcs), the gate tower with live arcs under its jammed shutter
+    // (roll through), then the climb. Justin (Dec 4): one thug a floor on the right side wasn't enough, so the street
+    // under the car park, the car park deck, the gate tower walkway and the car park roof hold three each.
     {
       id: '1-1', room: 'm4',
-      box: { x0: 0, y0: 0, x1: 1200, y1: 360 },
+      box: { x0: 0, y0: 0, x1: 1328, y1: 360 },
       entry: { x: 28, y: 328 },
-      gate: { tx: 149, ty: 14, tw: 1, th: 3 },
-      next: { x0: 1192, y0: 104, x1: 1208, y1: 136 },
+      gate: { tx: 165, ty: 14, tw: 1, th: 3 },
+      next: { x0: 1320, y0: 104, x1: 1336, y1: 136 },
       enemies: [
         T(172, 304, -1), T(364, 304, 1), TP(270, 328, -1, 216, 312),
-        TP(1000, 328, -1, 920, 1120),
-        TP(1040, 232, -1, 940, 1180),
-        T(712, 200, 1), TP(800, 200, -1, 760, 850),
-        T(1100, 136, -1),
+        T(968, 328, -1), TP(1128, 328, -1, 1048, 1220), TP(1270, 328, 1, 1220, 1310),
+        TP(1090, 232, -1, 1040, 1150), T(1200, 232, -1), TP(1280, 232, -1, 1230, 1310),
+        T(800, 200, 1), TP(880, 200, -1, 840, 920), T(968, 200, -1),
+        TP(1140, 136, 1, 1100, 1200), T(1228, 136, -1), T(1290, 136, -1),
       ],
       items: [], props: [],
       prompt: 'A D MOVE  W JUMP  CLICK SLASH  S ROLL',
@@ -41,7 +41,7 @@ export const FLOOR = {
       gate: { tx: 149, ty: 0, tw: 1, th: 23 },
       next: { x0: 1192, y0: 8, x1: 1208, y1: 184 },
       enemies: [
-        T(292, 160, -1), TP(348, 160, 1, 300, 364),
+        T(312, 160, -1), TP(360, 160, 1, 324, 376),
         TP(560, 128, -1, 456, 630),
         TP(560, 272, 1, 470, 630),
         { kind: 'turret', id: 'laser-1-2', x: 648, y: 196, face: 1, mount: 'wall', mustKill: true, patrol: null, turnEvery: 0 },
@@ -52,7 +52,8 @@ export const FLOOR = {
     },
     // 1-3 (his drawing 3, room m6, 132x48), the stage finale: walk down the canal bank into the canal. Two transformer
     // cages stand on columns of live arcs (roll through them on the floor); the pump house is the step up to both roofs.
-    // A wall laser on the hanging wall watches the east half. Every thug down, then walk under the hanging wall and
+    // A wall laser on the hanging wall watches the east half. A service gantry runs under the street lip (thug on it),
+    // with a fire-escape ladder back up from the canal floor. Every thug down, then walk under the hanging wall and
     // wall-jump side to side up the shaft and out the top.
     {
       id: '1-3', room: 'm6', wallHop: true,
@@ -62,6 +63,7 @@ export const FLOOR = {
       next: { x0: 968, y0: -24, x1: 1032, y1: 12 },
       enemies: [
         TP(260, 352, -1, 200, 330),
+        TP(420, 208, 1, 320, 600), // on the service gantry
         T(396, 288, -1), T(532, 320, -1), T(608, 352, 1), T(668, 288, -1),
         TP(820, 352, -1, 740, 890),
         { kind: 'turret', id: 'laser-1-3', x: 896, y: 300, face: -1, mount: 'wall', mustKill: true, patrol: null, turnEvery: 0 },
