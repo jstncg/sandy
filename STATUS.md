@@ -17,6 +17,16 @@ The full history is in git (`git log`, and this file's own history: `git log -p 
 - Checks: `node tools/test.mjs` (lint, build, core suites; `--all` for every suite). Known flaky: `e2e-stages` times
   out under heavy CPU load (seen Dec 4 during the doc audit), so rerun it alone before calling it a failure.
 
+## Dec 4, 19:45 UTC: native pixelcore bodies for Kit and the gang (branch `claude/project-thread-ltuq1c`)
+
+- Kit and the thug, gunman, brute, shotgunner and parry are pixelcore `createFigure` bodies in `src/game/pcbody/`,
+  drawn by the bridge under `?px=1&pcbody=1` (`drawActorsPx`). They read the game objects and the legacy pose code
+  (`kitPoseFor`, `enemyPose`), never write. Turret, Collector and ??? stay legacy.
+- Checks: `node tools/check-pcbody.mjs` (no writes, deterministic, every kind drawn, Kit size and colours). Numbers
+  and the rule-by-rule table: `tools/pc-actors/REPORT.md`. Harness: `tools/pc-actors/` (480x270; the cloud's
+  software WebGL can't finish bigger pixelcore frames; real-GPU checks go through `tools/px-render/request.mjs`).
+- Room palettes must include `actorKeyRamps()` + `actorLitRamps(lamps)` or the snap recolours the actors.
+
 ## Dec 4, 10:00 UTC: art scale, 3x pixel density (branch `claude/project-thread-e2b34f`, not merged yet)
 
 - The frame is 1440x810 art px over the unchanged 480x270 world (`ART=3`; `?art=1` for A/B). Hitboxes, tiles and

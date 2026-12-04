@@ -89,8 +89,15 @@ measure). Snap states (slash, lunge, roll) are reported, not judged.
 | Deterministic | applied | `check-pcbody.mjs` (identical rects); `record.mjs --twice` on 3 s of Kit: the run hit the cloud's 30 min limit, so 51 of 90 frames were compared by hand: 51 of 51 pixel-identical |
 | Nothing allocated per frame | partly | see §7 |
 
-## Cost
+## In game, on a real GPU (Justin's MacBook Pro, M6, through the wiring thread's render daemon)
 
-Node, per tick, pose + build + ghost silhouettes: Kit 1.4-1.6 ms with afterimages, thug 1.37, gunman 1.30,
-shotgunner 1.98, parry 1.54, brute 2.94 (`bands-*.mjs`). Not a frame-time number: the GPU side is the bridge's, and
-the frame time on a real GPU is still to be measured with `?pcbody=1` on the Air.
+- `?play&floor=1&zone=1-1&px=1&pcbody=1`: the bridge drew Kit and the gang natively (`window.__pxNative` non-empty),
+  0 page errors. Kit keeps his yellow coat under 1-1's own lights.
+- Frame meter (`&fps`, headless Chrome at vsync): with the native bodies 16.7 ms mean, p95 16.8, worst 16.8, 0 of 236
+  frames over 18 ms; the same room with today's actors 16.7 / 16.7 / 16.8, 0 of 236. No measurable cost at 60 fps.
+- The bodies' own CPU per tick on the Pro: 1.04 ms for Kit + the 15 enemies of floor 1 (600 ticks timed in the page).
+- In Node (slower than Chrome's JIT on the M6): Kit 1.4-1.6 ms with afterimages, thug 1.37, gunman 1.30,
+  shotgunner 1.98, parry 1.54, brute 2.94 (`bands-*.mjs`).
+- Not measured: the Air (it is the slower Mac; the wiring thread's Air run had 11.3 ms mean for the room alone).
+- Cloud software WebGL could not render the game with the bodies within 5 minutes (`ingame-smoke.mjs`), so the
+  in-game check has to run on a Mac.
