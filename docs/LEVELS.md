@@ -36,7 +36,7 @@ fine sometimes, just not everywhere. This file is the rule set for every section
 
 | | before (integ 3cfd56d) | after |
 |---|---|---|
-| openers ending with 3+ engaging | 30 / 153 | 12 / 138 |
+| openers ending with 3+ engaging | 30 / 153 | 18 / 138 (12 with crossfire, which Justin cut) |
 | men approachable unseen from behind (26 px, Ctrl-walk) | 2 / 155 | 49 / 140 |
 | men | 155 | 140 |
 
