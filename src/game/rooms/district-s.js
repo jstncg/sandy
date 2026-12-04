@@ -1718,6 +1718,18 @@ function dressStage2(room, id) {
     lights.push({ x: 940, y: 330, radius: 90, r: 1.2, g: 0.6, b: 0.25, haze: 0.5 }); // trench work lamp
     play.rect(936, 316, 8, 3, S2.steelD); play.rect(938, 319, 4, 2, hex('#ffb060')); play.emit(938, 319, 4, 2, 255);
     for (let j = 0; j < 48; j++) for (let i = 0; i < 6; i++) if (T((1186 + i) >> 3, (240 + j) >> 3) !== 1) play.set(1186 + i, 240 + j, mix(hex('#123a3a'), hex('#2a8a84'), i / 6), 70);
+    // Dec 4 polish (light meter: 2-2 mean 15.4, east hall the darkest): sodium high-bays hang off the crane rail over
+    // the switch house and the transformer bank, the windows let the street's glow in, and a red neon over the switch
+    // house names the plant.
+    for (const x of [700, 800, 900, 1000, 1110]) {
+      B.line(x, 34, x, 50, hex('#2a2a28')); play.rect(x - 7, 50, 15, 3, S2.steelD); play.rect(x - 5, 53, 11, 2, shade(S2.steel, 0.7));
+      play.rect(x - 4, 55, 9, 2, hex('#ffb870')); play.emit(x - 4, 55, 9, 2, 255);
+      lights.push({ x, y: 60, radius: 190, r: 1.45, g: 0.9, b: 0.5, haze: 0.45, cone: 0.55, dirX: 0, dirY: 1, flicker: x === 900 ? 0.03 : 0 });
+    }
+    for (const [x, y, w, h] of [[150, 40, 98, 84], [274, 40, 98, 84], [540, 40, 112, 84], [1080, 44, 84, 96]]) lights.push({ x: x + w / 2, y: y + h / 2, radius: 110, r: 0.4, g: 0.5, b: 0.8, haze: 0.6 });
+    { const x = 744, y = 112; // red neon over the switch house: 變電 (substation)
+      hanziBoard(play, x, y, 40, 16, 63, hex('#1a0608'), hex('#ff3a4a')); for (let j = -1; j < 17; j++) for (let i = -1; i < 41; i++) play.aux(x + i, y + j, 0, i < 0 || j < 0 || i > 39 || j > 15 ? 120 : 200);
+      lights.push({ x: x + 20, y: y + 8, radius: 110, r: 1.2, g: 0.22, b: 0.28, haze: 0.8 }); }
     out.steam.push([860, 344], [120, 280]); out.drips.push([300, 244], [700, 244], [930, 290]);
     ambient = [0.11, 0.115, 0.15];
   } else if (id === 's7') {
@@ -1730,6 +1742,13 @@ function dressStage2(room, id) {
     wallHK(play, T, 48, 760, 272, 352, 7, { dado: 30 });
     for (const [x, n] of [[90, '701'], [210, '702'], [330, '703'], [450, '704'], [570, '705'], [690, '706']]) doorFlat(play, x, 352, x, n);
     for (const x of [140, 390, 640]) tube(play, x, 276, x !== 390, lights, { radius: 120, flicker: 0.03 });
+    // Dec 4 polish: lived-in flats light the corridor: a lit barred kitchen window by every other door, and the red
+    // door-god lamp on the floor by the rest
+    for (const [x, k] of [[90, 0], [210, 1], [330, 0], [450, 1], [570, 0], [690, 1]]) {
+      if (k) { const wx = x + 24, wy = 352 - 24; play.rect(wx - 1, wy - 1, 12, 10, S2.ink); play.rect(wx, wy, 10, 8, hex('#ffc878')); play.emit(wx, wy, 10, 8, 170);
+        for (let i = 1; i < 10; i += 3) play.rect(wx + i, wy, 1, 8, shade(S2.steel, 0.6)); lights.push({ x: wx + 5, y: wy + 4, radius: 90, r: 1.3, g: 0.85, b: 0.45, haze: 0.5 }); }
+      else { const lx = x - 6, ly = 352 - 7; play.rect(lx - 1, ly, 4, 7, hex('#5a1010')); play.rect(lx, ly + 1, 2, 2, hex('#ff4a3a')); play.emit(lx, ly + 1, 2, 2, 255); lights.push({ x: lx + 1, y: ly + 2, radius: 50, r: 1.4, g: 0.25, b: 0.15, haze: 0.6 }); }
+    }
     noticeBoard(B, 260, 300, 3); calendar(B, 520, 300, 4); poster(B, 380, 300, 10, 13, 7); meterBox(B, 610, 296, 3);
     ceilingPipes(play, T, 48, 904, 274, 13);
     airRect(play, T, 760, 272, 904, 352, (x, y) => shade(S2.conc, 1.1 + nz(x, y, 3) * 0.3));
@@ -1811,19 +1830,23 @@ function finishStage2(room, o) {
   const dyn = stage2Dyn(room, out);
   room.hooks = {
     ...(room.hooks || {}),
+    // The room's practicals go into room.lights, which the frame takes FIRST; lights a hook returns come after the
+    // guide lamps and enemy lights and were cut by the 24-light cap (Dec 4 polish: in the darkest spots only 1-2 of
+    // 5-8 visible lamps rendered). Refreshed here each frame (one frame behind the camera), nearest 12 to the view.
     lights(api) {
-      const cam = api.game.cam, t = api.game.time, res = [];
+      const cam = api.game.cam, t = api.game.time, res = [], cx = cam.x + W / 2, cy = cam.y + H / 2;
       const fenceOff = (room.hazards || []).some((z) => z.fence && z.off);
       for (const l of lights) {
         if (l.fence && fenceOff) continue;
-        if (l.x + l.radius < cam.x || l.x - l.radius > cam.x + W || l.y + l.radius < cam.y || l.y - l.radius > cam.y + H) continue;
-        let k = 1;
-        if (l.flicker) { const n = Math.sin(t * 31 + l.x) * Math.sin(t * 7.3 + l.y); if (n > 1 - l.flicker * 6) k = 0.3; }
+        if (l.x + l.radius < cam.x - 24 || l.x - l.radius > cam.x + W + 24 || l.y + l.radius < cam.y - 24 || l.y - l.radius > cam.y + H + 24) continue;
+        let k = 1; // l.flicker is applied by the frame itself
         if (l.tv) k *= 0.6 + 0.4 * Math.abs(Math.sin(t * 3.1) * Math.sin(t * 1.7 + 1));
         if (l.arc) k *= 0.7 + 0.3 * hash2(Math.floor(t * 18), l.x);
         res.push(k === 1 ? l : { ...l, r: l.r * k, g: l.g * k, b: l.b * k });
       }
-      return res.slice(0, 10);
+      res.sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
+      room.lights.length = 0; room.lights.push(...res.slice(0, 12));
+      return [];
     },
     drawDyn(api, d, cam) { dyn(api, d, cam); },
   };

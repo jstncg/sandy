@@ -28,3 +28,24 @@ Lessons
   branches on it runs the same case twice (my roll bot "failed" because it never rolled). Pass an array.
 - `&cam=` does not move the camera in test mode; place Kit with `&x=&y=` for shots.
 - Paint anything that must sit in front of building sections (the roof tank) after `sectionSolids`, or it vanishes.
+
+## Dec 4, 2026 (later): lighting polish
+
+Measured with `node tools/light-meter.mjs <dir> 2-1 2-2 2-3` + `python3 tools/light-meter.py <dir>` (mean luminance
+0-255, min spot, dark share under 18). Target: every section mean 20+, no spot under 12.
+
+| section | before mean / min / dark% | after mean / min / dark% |
+|---|---|---|
+| 2-1 | 21.8 / 14.2 / 63.3 | 23.8 / 20.0 / 58.0 |
+| 2-2 | 15.4 / 11.8 / 75.8 | 24.3 / 18.3 / 60.6 |
+| 2-3 | 14.9 / 9.1 / 79.1 | 24.6 / 20.3 / 59.7 |
+
+- Root cause first: a frame has 24 light slots, and lights a room hook returns are appended after enemy lights, guide
+  lamps and Kit's rim light, so they were cut. In the darkest spots only 1-2 of 5-8 visible practicals rendered.
+  Stage 2 now refreshes `room.lights` (which the frame takes first) from its hook with the 12 practicals nearest the
+  view. That alone took 2-1 to 23.8 and 2-3 to 20.5.
+- New practicals: s6 sodium high-bays on the crane rail, street glow through the factory windows, a red neon over the
+  switch house; s7 lit kitchen windows and red door-god lamps along the flats corridor. Ambient unchanged.
+- Checks after: check-floors 2 0 errors; check-reach 2 both modes all 29 reachable, exits reached; e2e-solve ALL PASS
+  (50); e2e-zones ALL PASS (27).
+- Lesson: before adding lights, count how many of the room's lights actually reach the renderer.
