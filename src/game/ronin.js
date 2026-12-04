@@ -1,44 +1,77 @@
-// The Ronin: the last fight, in the sewers under the tower (Justin, Dec 3). Art: Justin's sprites
-// (refs/ronin-sprites/, converted into ronin-sprites.js by tools/ronin-from-png.py). He is Kit's mirror and faster than him: he
-// never stands still, runs Kit down, jumps to the catwalks, kicks off walls, rolls through Kit's swings, blocks
-// everything else, and attacks with the slash lunge (a cut that dashes along its aim), which Kit no longer has.
-// He cannot be hurt in normal time. His Sandevistan (a short tell: eyes flare, a ring snaps in) slows the whole world
-// but him. If Kit's Sandevistan is not on by then, Kit crawls too and his strike kills him. If it is on, both move in
-// real time: Kit parries the strike (slash into it) or rolls through it, and that opens him for one cut. A cut while
-// Kit's slow is on throws Kit back and snaps the slow off (forced reset). 5 cuts: they part, he says his line and is
-// gone up the manhole. One cut from him kills Kit; a death restarts the fight (main.js). Takes WORLD dt except while
-// his own Sandevistan runs (main.js passes real dt then: roninSandeOn). Tile physics (world.js). No Math.random.
+// The ??? fight (the Ronin): the last fight, in the sewers under the tower. Art: Justin's sprites
+// (refs/ronin-sprites/, converted into ronin-sprites.js by tools/ronin-from-png.py). He is Kit's mirror: he never
+// stands still, runs Kit down, jumps to the catwalks, kicks off walls, rolls through Kit's swings, blocks everything
+// else, and attacks with the slash lunge (a cut that dashes along its aim). Every movement number is Kit's times 0.9
+// (Justin, Dec 4: always exactly 10% slower than Kit), read from tuning.js so it holds after any retune.
+//
+// Justin's Dec 4 design:
+// - He can only be hurt inside a timed Sandevistan. His tell (eyes flare, two rings close in) starts his own time; if
+//   Kit's Sandevistan isn't switched on within the window, Kit never sees him move and is cut (blink).
+// - Matched: he walks at Kit at a normal pace. Kit's cut knocks him back, dazed for a moment (daze). Kit runs in and a
+//   second cut lands a hit; he shoves Kit straight off and his time ends. 5 rounds like that.
+// - One hit from done, the finale: a tighter window. When Kit matches it and swings on him, time freezes; Kit watches
+//   him walk behind him with his trail, blade up. A long, forgiving PRESS SHIFT prompt; then a 5 s blade lock where
+//   Kit mashes left click (scripted to swing hard / easy / winning / much harder; it can't be lost). Both are thrown
+//   apart, he says his line, and the fight ends. Missing the prompt kills Kit; the retry starts at the finale.
+// One cut from him kills Kit; a death before the finale restarts the whole fight (main.js). Takes WORLD dt except while
+// his own time runs (main.js passes real dt then: roninRealTime); the frozen finale runs on real dt from main.js.
+// Tile physics (world.js). No Math.random.
 import { clamp, sign } from '../engine/core.js';
 import { drawText, textWidth } from '../engine/painter.js';
 import { moveX, moveY, onGround } from './world.js';
 import { drawHealthBar } from './boss.js';
+import { T } from './tuning.js';
 import { RONIN_PAL, RONIN_ANIMS, RONIN_EM, RONIN_EYE } from './ronin-sprites.js';
 
+const SLOWER = 0.9; // Justin, Dec 4: "the ronin will always be just like 10% slower"
 export const RONIN = {
-  // Dec 4 (Justin: 'a tiny bit slower than the character' in every way): each movement number sits under Kit's
-  // (Kit: RUN 160, ACCEL 2000, JUMP 290, WALL_JUMP_VY 280, WALL_JUMP_AWAY_VX 185, ROLL_SPEED 250).
-  HITS: 5, W: 8, H: 28, G: 900, MAX_FALL: 420, RUN: 148, ACC: 1300, JUMP: 280, WJ_VX: 175, WJ_VY: 270, INTRO: 1.1,
+  SLOWER,
+  ROUNDS: 5, HITS: 6, // 5 rounds of hits; the bar has a 6th sliver left for the finale, which he walks away from
+  W: 8, H: 28, INTRO: 1.1,
+  // movement, derived from Kit's (tuning.js): every speed is Kit's x 0.9. Gravity is Kit's x 0.81 so a jump at 0.9x
+  // speed still reaches Kit's height (he is simply 10% slower through the whole arc). Air dash and slide match Kit's
+  // fastest move, his roll.
+  RUN: T.RUN * SLOWER, ACC: T.ACCEL * SLOWER, WALK: T.WALK * SLOWER, JUMP: T.JUMP * SLOWER,
+  G: T.GRAVITY * SLOWER * SLOWER, MAX_FALL: T.MAX_FALL * SLOWER,
+  WJ_VX: T.WALL_JUMP_AWAY_VX * SLOWER, WJ_VY: T.WALL_JUMP_VY * SLOWER,
+  ROLL: T.ROLL_SPEED * SLOWER, ROLL_T: T.ROLL_TIME, SLIDE: T.ROLL_SPEED * SLOWER, AIR_DASH: T.ROLL_SPEED * SLOWER,
+  SANDE_RUN: T.RUN * SLOWER,
   SPACE: [44, 70, 56, 84], // the gaps he likes to keep while he circles
-  LUNGE_TELL: 0.2, LUNGE: 330, LUNGE_T: 0.16, LUNGE_END: 0.14, BLADE_R: 13, CLASH: 0.2, CLASH_PUSH: 180,
-  ROLL: 235, ROLL_T: 0.3, BLOCK: 0.18,
-  SANDE_FIRST: 3.2, SANDE_TELL: 0.5, SANDE_K: 0.1, SANDE_RUN: 155, SANDE_WIND: 0.13, SANDE_STRIKE: 0.14,
-  SANDE_LUNGE: 300, OPEN: 0.5, OPEN_MISS: 0.75, // a parry leaves him close (0.5 s); a dodge leaves Kit further away (0.75 s to turn and run back)
-  SANDE_MAX: 1.2, HURT: 0.4,
-  MATCH_EARLY: 0, MATCH_WINDOWS: [0.8, 0.7, 0.62, 0.56, 0.5], // Kit's Sandevistan must go on within this of the tell starting. Dec 4 (Justin: 'more forgiving, i cant even react'): was 0.45 to 0.30; now never under 0.5 s, the whole 0.5 s tell plus a beat
+  // attacks (cuts, not travel): the slash lunge and his Sandevistan strike
+  LUNGE_TELL: 0.2, LUNGE: 330, LUNGE_T: 0.16, LUNGE_END: 0.14, BLADE_R: 13, CLASH: 0.2, CLASH_PUSH: 180, BLOCK: 0.18,
+  SANDE_FIRST: 3.2, SANDE_TELL: 0.5, SANDE_K: 0.1, SANDE_WIND: 0.13, SANDE_STRIKE: 0.14, SANDE_LUNGE: 300,
+  SANDE_MAX: 3.2, // he walks at Kit this long at most, then cuts from wherever he is
+  RECOVER: 0.75, // a whiffed strike (Kit rolled through it) leaves him turning: a cut there dazes him
+  MATCH_WINDOWS: [0.8, 0.72, 0.66, 0.6, 0.55], // Kit's Sandevistan must go on within this of the tell starting (holding it from before doesn't count)
+  FINAL_WINDOW: 0.42, FINAL_TELL: 0.36, // the finale: tighter (Justin). The tell's rings close just inside the window
   SANDE_GAPS: [5.2, 4.1, 6.3, 4.6, 5.7, 4.0, 6.5, 4.9], // seconds between his Sandevistans: a fixed pattern, not a beat to count
-  BLINK_T: 0.12, // missed the window: Kit never sees him move; he is simply through Kit
-  SLIDE: 240, SLIDE_T: 0.26, PARRY_EVERY: 3, PARRY_STAGGER: 0.15, COUNTER_TELL: 0.2,
-  REFILL: 5.5, // Kit's meter refill time in this fight (7 elsewhere): a duel costs about a third of the bar; other uses leave him short
-  AIR_DASH: 245, AIR_DASH_T: 0.14, AIR_DASHES: 2, // air dashes: up to 2 in a row, chained into a cut
+  BLINK_T: 0.12, LOST_T: 0.3, // Kit let go of his Sandevistan mid-round: a beat, then he is through Kit
+  DAZE_PUSH: 240, DAZE_HOP: 90, DAZE_T: 1.4, // Kit's first cut: knocked back, dazed (real seconds)
+  SHOVE: 330, SHOVE_UP: 170, SHOVE_T: 0.35, // the second cut lands; he shoves Kit off at once
+  SLIDE_T: 0.26, PARRY_EVERY: 3, PARRY_STAGGER: 0.15, COUNTER_TELL: 0.2,
+  REFILL: 5.5, // Kit's meter refill time in this fight (7 elsewhere)
+  AIR_DASH_T: 0.16, AIR_DASHES: 2, // air dashes: up to 2 in a row, chained into a cut
+  // the finale (real seconds; the world is frozen)
+  FIN_SWING_R: 64, // Kit's swing within this of him freezes time
+  FIN_WALK_T: 1.6, FIN_BEHIND: 15, FIN_RAISE: 0.5, QTE_T: 4.5, LOCK_T: 0.5, MASH_T: 5,
+  // the blade lock's script: where the bar sits (0 = Kit losing, 1 = Kit winning) if Kit mashes hard enough. Hard,
+  // easier, winning, much harder, back and forth, then Kit's last push. Fake, for the feel (Justin).
+  MASH_SCRIPT: [[0, 0.5], [0.9, 0.27], [1.7, 0.56], [2.5, 0.8], [3.2, 0.2], [3.8, 0.62], [4.3, 0.34], [4.75, 0.7], [5, 0.9]],
+  MASH_RATE: 7, MASH_SHORT: 0.3, MASH_FLOOR: 0.06, // clicks/s to keep up with the script; a non-masher sits up to 0.3 under it, never under the floor
   PART_PUSH: 260, LINE_T: 2.8, LEAVE: 900,
   LINE: 'WE CAN CONTINUE THIS ANOTHER TIME..', // Justin's line
 };
 const K = RONIN;
-const win = (r) => K.MATCH_WINDOWS[Math.min(r.hits, K.MATCH_WINDOWS.length - 1)];
+const finale = (r) => r.hits >= K.ROUNDS;
+const win = (r) => (finale(r) ? K.FINAL_WINDOW : K.MATCH_WINDOWS[Math.min(r.hits, K.MATCH_WINDOWS.length - 1)]);
+const tellT = (r) => (finale(r) ? K.FINAL_TELL : K.SANDE_TELL);
 const nextGap = (r) => K.SANDE_GAPS[(r.gapN = (r.gapN || 0) + 1) % K.SANDE_GAPS.length];
-const SANDE = ['sandeRun', 'sandeWind', 'sandeStrike', 'open', 'blink'];
+const SANDE = ['sandeWalk', 'sandeWind', 'sandeStrike', 'sandeRecover', 'blink']; // his own time: the world (and Kit, unless matched) crawls
+const FIN = ['finWalk', 'finRaise', 'finQte', 'finLock', 'finMash']; // the frozen finale (main.js stops the world)
+const FIN_FROM = ['sandeTell', 'sandeWalk', 'sandeWind', 'sandeStrike', 'sandeRecover']; // a finale-round swing in these freezes time
 export const roninSandeOn = (r) => !!r && !r.gone && SANDE.includes(r.state);
-export const roninRealTime = (r) => !!r && !r.gone && (r.state === 'sandeTell' || SANDE.includes(r.state)); // his tell runs in his own time too
+export const roninRealTime = (r) => !!r && !r.gone && (['sandeTell', 'daze', 'shove'].includes(r.state) || SANDE.includes(r.state)); // his tell and the daze run in real time too
+export const roninFrozen = (r) => !!r && !r.gone && FIN.includes(r.state);
 
 function arenaOf(room) {
   if (room.arena) return room.arena;
@@ -46,12 +79,15 @@ function arenaOf(room) {
   return { floorY: fy, x0: 24, x1: room.w - 24, cx: room.w / 2, ledges: [], ledgeY: fy - 56, bossStart: { x: room.w - 120, y: fy, face: -1 } };
 }
 
-export function createRonin(room) {
-  const ar = arenaOf(room);
+// prev: the fight being restarted. A death in the finale round restarts at the finale, not from the first round
+// (the QTE is meant to be forgiving); any earlier death restarts the whole fight (Justin, Dec 3).
+export function createRonin(room, prev) {
+  const ar = arenaOf(room), atFinale = !!prev && !prev.gone && prev.hits >= K.ROUNDS;
   return {
-    room, ar, x: ar.bossStart.x, y: ar.floorY, w: K.W, h: K.H, vx: 0, vy: 0, facing: -1, grounded: true, hits: 0,
-    state: 'intro', t: 0, anim: 0, actT: K.INTRO, n: 0, sandeT: K.SANDE_FIRST, opened: false, ghosts: [], react: 0,
+    room, ar, x: ar.bossStart.x, y: ar.floorY, w: K.W, h: K.H, vx: 0, vy: 0, facing: -1, grounded: true, hits: atFinale ? K.ROUNDS : 0,
+    state: 'intro', t: 0, anim: 0, actT: K.INTRO, n: 0, sandeT: atFinale ? 1.6 : K.SANDE_FIRST, ghosts: [], react: 0,
     aim: null, line: null, gone: false, flashT: 0, barFlash: 0, sparks: [], lastSlash: null, dropT: 0, wall: 0,
+    checkpoint: atFinale, mash: 0.5, mashClicks: [], fin: null,
   };
 }
 
@@ -59,7 +95,6 @@ const kitBox = (p) => ({ x0: p.x - 3, x1: p.x + 3, y0: p.y - (p.h || 14), y1: p.
 const overlapCircle = (b, x, y, rr) => { const cx = clamp(x, b.x0, b.x1), cy = clamp(y, b.y0, b.y1); return (cx - x) ** 2 + (cy - y) ** 2 <= rr * rr; };
 function set(r, s) { r.state = s; r.t = 0; }
 function killKit(p, events) { if (!p.caught && !(p.invuln > 0) && !(p.roll > 0) && !events.some((e) => e.type === 'killPlayer')) events.push({ type: 'killPlayer', by: 'ronin' }); }
-const vulnerable = (r) => r.state === 'open' && !r.opened; // one cut per opening, ever (Justin, Dec 3)
 // Kit's blade is out and facing him: a parry if it meets his cut
 const kitParries = (r, p) => !!p.slash && p.slash.t < 0.16 && !p.caught && sign(r.x - p.x) === sign(p.slash.dx || p.facing || 1);
 
@@ -86,12 +121,15 @@ export function updateRonin(r, ctx, dt, events) {
   const dx = p.x - r.x, dy = (p.y - 7) - (r.y - 13), dist = Math.hypot(dx, dy), calm = p.caught || p.graceT > 0;
   // the duel window: Kit's Sandevistan must go on within win(r) of the tell starting (holding it from before does not count)
   const sl = ctx.slow, now = ctx.time ?? 0;
-  if (r.tellAt != null && !r.matched && (r.state === 'sandeTell' || r.state === 'sandeRun') && now - r.tellAt <= win(r) + 1e-6) {
-    if (sl && sl.on && (sl.onAt ?? -9) >= r.tellAt - K.MATCH_EARLY) { r.matched = true; events.push({ type: 'roninMatched', x: p.x, y: p.y - 10 }); }
+  if (r.tellAt != null && !r.matched && (r.state === 'sandeTell' || r.state === 'sandeWalk') && now - r.tellAt <= win(r) + 1e-6) {
+    if (sl && sl.on && (sl.onAt ?? -9) >= r.tellAt) { r.matched = true; events.push({ type: 'roninMatched', x: p.x, y: p.y - 10 }); }
   }
   const face = () => { if (Math.abs(dx) > 2) r.facing = sign(dx); };
   const ghost = (k = 0.25) => r.ghosts.push({ x: r.x, y: r.y, f: r.facing, fr: frameOf(r), t: k, k });
   let grav = true;
+  if (FIN.includes(r.state)) { updateFinale(r, p, ctx.fin || {}, dt, events); return; }
+  // the finale round: Kit's swing on him freezes time (Justin: "the game should detect this")
+  if (finale(r) && r.matched && FIN_FROM.includes(r.state) && p.slash && p.slash.t < 0.08 && !p.caught && dist < K.FIN_SWING_R) { finFreeze(r, p, events); return; }
 
   // he reads Kit's swing: anything not committed turns into a block (blade up, Kit thrown back) or a roll through him
   const kitSwing = p.slash && p.slash.t < 0.1 && !p.caught && r.lastSlash !== p.slash;
@@ -126,7 +164,7 @@ export function updateRonin(r, ctx, dt, events) {
       }
       if (r.wall && r.state === 'lunge') { r.t = 99; }
       if (r.t >= (r.state === 'lunge' ? K.LUNGE_T : K.SANDE_STRIKE)) {
-        if (r.state === 'sandeStrike') { set(r, 'open'); r.opened = false; r.openT = K.OPEN_MISS; r.vx = r.aim.x * 30; events.push({ type: 'roninOpen', x: r.x, y: r.y - 20 }); } // he overshoots: the opening
+        if (r.state === 'sandeStrike') { set(r, 'sandeRecover'); r.vx = r.aim.x * 30; events.push({ type: 'roninOpen', x: r.x, y: r.y - 20 }); } // he overshoots: turning, open to a cut
         else { set(r, 'lungeEnd'); r.vx *= 0.35; r.vy = Math.min(r.vy, 0) * 0.3; }
       }
       break;
@@ -142,7 +180,7 @@ export function updateRonin(r, ctx, dt, events) {
     }
     case 'blink': { // he's through Kit already; a beat of stillness, blade out
       r.vx = 0; r.vy = 0; grav = false;
-      if (r.t >= 0.5) { set(r, 'hunt'); r.actT = 0.2; r.sandeT = nextGap(r); r.tellAt = null; events.push({ type: 'roninSlowEnd' }); }
+      if (r.t >= 0.5) endSande(r, events, 0.2);
       break;
     }
     case 'slide': { // low and fast along the floor, under Kit's blade; pops up into a cut
@@ -174,18 +212,23 @@ export function updateRonin(r, ctx, dt, events) {
     }
     case 'sandeTell': { // the tiny tell (0.25 s): eyes flare aqua, a ring snaps in. Then the world slows for everyone but him.
       r.vx = approach(r.vx, 0, K.ACC * 2 * dt); face();
-      if (r.t >= K.SANDE_TELL) { set(r, 'sandeRun'); events.push({ type: 'roninSlow', x: r.x, y: r.y - 20 }); }
+      if (r.t >= tellT(r)) { set(r, 'sandeWalk'); r.lostT = 0; events.push({ type: 'roninSlow', x: r.x, y: r.y - 20 }); }
       break;
     }
-    case 'sandeRun': { // real time: he closes in, jumping if Kit is up high
-      if (!r.matched && r.tellAt != null && now - r.tellAt > win(r)) { blink(r, p, events); break; } // Kit missed it
-      ghost(0.4); face();
-      r.vx = approach(r.vx, r.facing * K.SANDE_RUN, K.ACC * 2 * dt);
-      if (r.grounded && dy < -20 && Math.abs(dx) < 110) { r.vy = -K.JUMP; r.grounded = false; }
+    case 'sandeWalk': { // his own time. Matched: he walks at Kit at a normal pace (Justin), climbing if Kit is up high
+      if (!r.matched) { // Kit hasn't answered: he stands ready until the window closes, then he is through Kit
+        if (r.tellAt == null || now - r.tellAt > win(r)) { blink(r, p, events); break; }
+        r.vx = approach(r.vx, 0, K.ACC * dt); face(); break;
+      }
+      if (!(sl && sl.on)) { r.lostT = (r.lostT || 0) + dt; if (r.lostT > K.LOST_T) { blink(r, p, events); break; } } else r.lostT = 0; // Kit let go: he crawls again
+      if (Math.floor(r.t / 0.06) !== Math.floor((r.t - dt) / 0.06)) ghost(0.6);
+      face();
+      const up = dy < -20 && Math.abs(dx) < 110;
+      r.vx = approach(r.vx, r.facing * (up || !r.grounded ? K.RUN : K.WALK), K.ACC * dt);
+      if (r.grounded && up) { r.vy = -K.JUMP; r.grounded = false; events.push({ type: 'roninJump', x: r.x, y: r.y }); }
       if (!r.grounded && r.wall && dy < -10) { r.vx = -r.wall * K.WJ_VX; r.vy = -K.WJ_VY; }
       if (r.grounded && dy > 20 && r.room.tiles) r.dropT = 0.2;
-      if (!r.grounded && dist > 60 && dist < 200 && !r.sandeDashed) { r.sandeDashed = true; const l = dist || 1; r.vx = dx / l * K.AIR_DASH; r.vy = dy / l * K.AIR_DASH * 0.7; events.push({ type: 'roninDash', x: r.x, y: r.y - 14 }); } // blink across the air
-      if (dist < 40 || r.t > K.SANDE_MAX) { set(r, 'sandeWind'); face(); r.sandeDashed = false; }
+      if ((dist < 30 && r.grounded) || r.t > K.SANDE_MAX) { set(r, 'sandeWind'); face(); }
       break;
     }
     case 'sandeWind': { // a short wind-up, blade glinting: Kit's cue to parry or roll
@@ -197,12 +240,17 @@ export function updateRonin(r, ctx, dt, events) {
       }
       break;
     }
-    case 'open': { // the opening: he overshot or was parried; one cut lands, then his time runs out
+    case 'sandeRecover': { // a whiffed strike: he turns back. A cut here dazes him; then his time runs out
       r.vx = approach(r.vx, 0, K.ACC * 0.5 * dt);
-      if (r.t >= (r.openT || K.OPEN)) { set(r, 'hunt'); r.actT = 0.15; r.sandeT = nextGap(r); r.tellAt = null; events.push({ type: 'roninSlowEnd' }); }
+      if (r.t >= K.RECOVER) endSande(r, events, 0.15);
       break;
     }
-    case 'hurt': { r.vx = approach(r.vx, 0, K.ACC * 0.4 * dt); if (r.t >= K.HURT) { set(r, 'hunt'); r.actT = 0.1; r.sandeT = nextGap(r); } break; }
+    case 'daze': { // knocked back, reeling: Kit runs in for the cut that counts
+      r.vx = approach(r.vx, 0, K.ACC * 0.12 * dt);
+      if (r.t >= K.DAZE_T) endSande(r, events, 0.2);
+      break;
+    }
+    case 'shove': { r.vx = approach(r.vx, 0, K.ACC * 0.4 * dt); if (r.t >= K.SHOVE_T) endSande(r, events, 0.25); break; }
     case 'parting': { // the 5th cut: both bounce apart; he lands, straightens, and speaks
       r.vx = approach(r.vx, 0, K.ACC * 0.3 * dt);
       if (r.t > 0.5 && r.grounded && !r.line) { r.line = { s: K.LINE, t: 0 }; events.push({ type: 'roninLine', x: r.x, y: r.y - 34 }); }
@@ -273,7 +321,7 @@ function hunt(r, p, dt, dx, dy, dist, calm, events) {
   if (r.actT > 0) return;
   r.n++;
   const pick = r.n % 6;
-  if (r.sandeT <= 0 && r.grounded && dist < 230) { set(r, 'sandeTell'); r.tellAt = r.now; r.matched = false; events.push({ type: 'roninSlowTell', x: r.x, y: r.y - 22 }); return; }
+  if (r.sandeT <= 0 && r.grounded && dist < 230) { set(r, 'sandeTell'); r.tellAt = r.now; r.matched = false; events.push({ type: 'roninSlowTell', x: r.x, y: r.y - 22, final: finale(r) }); return; }
   if (r.climbT > 0 && !r.grounded) { r.actT = 0.05; return; } // mid-climb: get up there first
   if (!r.grounded && dist < 220 && (r.airDashes || 0) < K.AIR_DASHES) { airDash(r, p, events, pick); return; } // in the air: dash
   if (dist < 150 && dy > -30 && dy < 70) {
@@ -282,7 +330,7 @@ function hunt(r, p, dt, dx, dy, dist, calm, events) {
     const jump = (vx) => { r.vy = -K.JUMP; r.vx = vx; r.grounded = false; events.push({ type: 'roninJump', x: r.x, y: r.y }); };
     if (r.grounded && pick === 1) { jump(r.facing * K.RUN * 0.8); set(r, 'lungeTell'); r.tell = 0.22; return; } // hop, cut from the air
     if (r.grounded && pick === 3) { jump(r.facing * K.RUN * 0.5); r.vy = -K.JUMP * 1.05; r.actT = 0.12; return; } // leap high: the air dashes follow
-    if (r.grounded && pick === 2 && ad < 110) { jump(r.facing * Math.max(K.RUN * 1.3, ad * 2.4)); set(r, 'vault'); return; } // over Kit, cut back down
+    if (r.grounded && pick === 2 && ad < 110) { jump(r.facing * clamp(ad * 2.4, K.RUN, K.ROLL)); set(r, 'vault'); return; } // over Kit, cut back down
     if (r.grounded && pick === 0 && r.n % 4 === 0 && ad < 100) { set(r, 'slide'); r.vx = r.facing * K.SLIDE; events.push({ type: 'roninRoll', x: r.x, y: r.y }); return; } // slide under Kit
     if (r.grounded && pick === 4 && ad < 90) { set(r, 'roll'); r.vx = r.facing * K.ROLL; r.rollThru = true; events.push({ type: 'roninRoll', x: r.x, y: r.y }); return; } // through Kit
     if (r.grounded && pick === 5 && ad < 60) { jump(-r.facing * K.RUN); r.vy = -K.JUMP * 0.7; r.actT = 0.15; return; } // hop back, then dash back in
@@ -320,13 +368,23 @@ function block(r, p, events) { // he takes Kit's cut on his blade and shoves him
   if (p.slash) p.slash.t = p.slash.dur;
   spark(r, p, events, 'roninBlock');
 }
-function parry(r, p, events) { // Kit's blade meets his cut: both thrown apart. In his own time this is the opening.
+function parry(r, p, events) { // Kit's blade meets his cut: both thrown apart. In his own time this dazes him.
   const s = sign(p.x - r.x) || r.facing, sande = r.state === 'sandeStrike';
   p.vx = s * K.CLASH_PUSH; if (!p.grounded) p.vy = Math.min(p.vy, -90);
   if (p.slash) p.slash.t = p.slash.dur;
-  if (sande) { set(r, 'open'); r.opened = false; r.openT = K.OPEN; r.vx = -s * 130; r.vy = Math.min(r.vy, 0); events.push({ type: 'roninOpen', x: r.x, y: r.y - 20, parried: true }); }
-  else { set(r, 'clash'); r.vx = -s * 150; r.vy = Math.min(r.vy, 0) * 0.5; }
+  if (sande && r.matched) { daze(r, p, events, true); spark(r, p, events, 'roninClash'); return; }
+  set(r, 'clash'); r.vx = -s * 150; r.vy = Math.min(r.vy, 0) * 0.5;
   spark(r, p, events, 'roninClash');
+}
+function daze(r, p, events, parried) { // Kit's first cut in the matched slow: knocked back and reeling
+  const s = sign(p.x - r.x) || r.facing;
+  set(r, 'daze'); r.facing = s; r.vx = -s * K.DAZE_PUSH; r.vy = -K.DAZE_HOP; r.grounded = false; r.flashT = 0.1;
+  events.push({ type: 'roninDaze', x: r.x, y: r.y - 20, parried: !!parried });
+  events.push({ type: 'shake', k: 4 });
+}
+function endSande(r, events, act) { // his own time is over: back to hunting in normal time
+  set(r, 'hunt'); r.actT = act; r.sandeT = nextGap(r); r.tellAt = null; r.matched = false;
+  events.push({ type: 'roninSlowEnd' });
 }
 function spark(r, p, events, type) {
   const x = (r.x + p.x) / 2, y = Math.min(r.y, p.y) - 12;
@@ -334,29 +392,105 @@ function spark(r, p, events, type) {
   events.push({ type, x, y }); events.push({ type: 'spark', x, y }); events.push({ type: 'shake', k: 3 });
 }
 
-// Kit's slash. Call once per frame while it is active. -> 'hit' | 'clash' | 'block' | 'miss' | null
+// ---------------------------------------------------------------------------------------------------------------
+// The finale (Justin, Dec 4). main.js freezes the world while r.state is in FIN and passes real dt and
+// fin = { shift, click } (pressed this step). Kit stays frozen mid-swing until the lock.
+
+function finFreeze(r, p, events) {
+  const kf = p.facing || sign(r.x - p.x) || 1; // behind Kit = the side he is not facing
+  let bx = p.x - kf * K.FIN_BEHIND;
+  if (bx < r.ar.x0 + 6 || bx > r.ar.x1 - 6) bx = p.x + kf * K.FIN_BEHIND; // his back is to the wall: he comes round the front
+  r.fin = { x0: r.x, y0: r.y, x1: bx, y1: p.y, kitFace: kf };
+  set(r, 'finWalk'); r.vx = 0; r.vy = 0; r.mash = 0.5; r.mashClicks = []; r.ghostT = 0;
+  events.push({ type: 'roninFreeze', x: p.x, y: p.y - 12 });
+}
+
+// where the clash bar sits if Kit keeps up (MASH_SCRIPT, eased between keys)
+export function mashScript(t) {
+  const S = K.MASH_SCRIPT;
+  if (t <= S[0][0]) return S[0][1];
+  for (let i = 1; i < S.length; i++) if (t <= S[i][0]) {
+    const [t0, v0] = S[i - 1], [t1, v1] = S[i], k = (t - t0) / (t1 - t0), e = k * k * (3 - 2 * k);
+    return v0 + (v1 - v0) * e;
+  }
+  return S[S.length - 1][1];
+}
+
+function updateFinale(r, p, fin, dt, events) {
+  const F = r.fin;
+  switch (r.state) {
+    case 'finWalk': { // time is frozen; he walks round behind Kit, his trail hanging in the air
+      const k = clamp(r.t / K.FIN_WALK_T, 0, 1), e = k * k * (3 - 2 * k), px = r.x;
+      r.x = F.x0 + (F.x1 - F.x0) * e; r.y = F.y0 + (F.y1 - F.y0) * e;
+      r.vx = (r.x - px) / Math.max(dt, 1e-4); r.facing = sign(F.x1 - F.x0) || r.facing; r.grounded = true;
+      if ((r.ghostT -= dt) <= 0) { r.ghostT = 0.07; r.ghosts.push({ x: r.x, y: r.y, f: r.facing, fr: frameOf(r), t: 2.2, k: 2.2 }); }
+      if (k >= 1) { set(r, 'finRaise'); r.vx = 0; r.facing = sign(p.x - r.x) || -F.kitFace; events.push({ type: 'roninRaise', x: r.x, y: r.y - 20 }); }
+      break;
+    }
+    case 'finRaise': case 'finQte': { // blade up behind Kit. PRESS SHIFT (a press during the raise counts too)
+      if (fin.shift) { lock(r, p, events); break; }
+      if (r.state === 'finRaise' && r.t >= K.FIN_RAISE) { set(r, 'finQte'); events.push({ type: 'roninQte' }); }
+      else if (r.state === 'finQte' && r.t >= K.QTE_T) { r.fin = null; blink(r, p, events); } // too slow: the cut lands
+      break;
+    }
+    case 'finLock': { // blades meet: the first beat
+      if (fin.click) r.mashClicks.push(0);
+      if (r.t >= K.LOCK_T) { set(r, 'finMash'); r.mashClicks = []; events.push({ type: 'roninMash' }); }
+      break;
+    }
+    case 'finMash': { // the blade lock: he presses down, Kit mashes; scripted, can't be lost
+      if (fin.click) { r.mashClicks.push(r.t); r.mashKick = 0.05; events.push({ type: 'roninMashClick', x: (r.x + p.x) / 2, y: p.y - 14 }); }
+      r.mashClicks = r.mashClicks.filter((c) => r.t - c < 0.6);
+      const rate = r.mashClicks.length / Math.min(0.6, Math.max(r.t, 0.25)), short = K.MASH_SHORT * clamp(1 - rate / K.MASH_RATE, 0, 1);
+      r.mashKick = Math.max(0, (r.mashKick || 0) - dt * 0.4);
+      const want = clamp(mashScript(r.t) - short + r.mashKick, K.MASH_FLOOR, 0.97);
+      r.mash += (want - r.mash) * Math.min(1, dt * 9);
+      r.mashRate = rate;
+      // he leans in as he wins
+      const s = sign(r.x - p.x) || 1; r.x = F.lockX + s * Math.round((r.mash - 0.5) * 6);
+      if ((r.sparkT = (r.sparkT || 0) - dt) <= 0) { r.sparkT = 0.12 + 0.1 * r.mash; spark(r, p, events, 'roninGrind'); }
+      if (r.t >= K.MASH_T) { // Kit's last push: both thrown apart, and time comes back
+        set(r, 'parting'); r.vx = s * K.PART_PUSH; r.vy = -120; r.grounded = false;
+        p.vx = -s * K.PART_PUSH; p.vy = -160; p.slash = null; p.facing = s;
+        r.fin = null; r.barFlash = 0.5;
+        events.push({ type: 'roninParting', x: (r.x + p.x) / 2, y: r.y - 18, final: true });
+      }
+      break;
+    }
+    default: break;
+  }
+}
+function lock(r, p, events) { // Kit turns into his cut: blade on blade
+  const s = sign(r.x - p.x) || -r.fin.kitFace; // Kit -> him
+  p.facing = s; p.slash = { t: 0.5, dur: 99, dx: s * 0.8, dy: -0.6, hit: new Set(), flip: false, pose: true }; // held blade, no arc
+  r.facing = -s; r.fin.lockX = clamp(p.x + s * 19, r.ar.x0 + 6, r.ar.x1 - 6); r.x = r.fin.lockX; // a blade's length apart, so both read
+  set(r, 'finLock'); r.mash = 0.5; r.mashClicks = [];
+  events.push({ type: 'roninLock', x: (r.x + p.x) / 2, y: p.y - 14 });
+  spark(r, p, events, 'roninClash');
+}
+
+// Kit's slash. Call once per frame while it is active. -> 'hit' | 'daze' | 'freeze' | 'clash' | 'block' | 'miss' | null
 export function slashRonin(r, hitFn, p, events, slowOn) {
-  if (!r || r.gone || ['parting', 'leave'].includes(r.state)) return null;
+  if (!r || r.gone || ['parting', 'leave', 'shove'].includes(r.state) || FIN.includes(r.state)) return null;
   const slash = p.slash; if (!slash || r.lastHitBy === slash) return null;
   let touched = false;
   for (const k of [0.15, 0.5, 0.85]) if (hitFn(r.x, r.y - K.H * k, K.W / 2 + 2)) { touched = true; break; }
   if (!touched) return null;
   r.lastHitBy = slash;
-  if (['roll', 'hurt', 'sandeRun', 'slide', 'blink'].includes(r.state)) return 'miss'; // not there to be cut
-  if (r.state === 'lunge' || r.state === 'sandeStrike' || r.state === 'sandeWind') { if (r.state === 'sandeWind') { r.aim = { x: sign(p.x - r.x) || r.facing, y: 0 }; set(r, 'sandeStrike'); } parry(r, p, events); return 'clash'; }
   const s = sign(p.x - r.x) || -r.facing;
-  if (vulnerable(r)) {
-    r.opened = true; r.hits++; r.flashT = 0.12; r.barFlash = 0.5;
-    // they always bounce apart; in Kit's slow time he is thrown much harder and the slow snaps off (Justin, Dec 3)
-    p.vx = s * (slowOn ? 320 : 170); p.vy = Math.min(p.vy, slowOn ? -170 : -90); if (p.dashT > 0) p.dashT = 0;
-    r.vx = -s * 120;
+  if (r.matched && finale(r) && FIN_FROM.includes(r.state)) { finFreeze(r, p, events); return 'freeze'; }
+  if (r.state === 'daze') { // the cut that counts: a hit, then he shoves Kit straight off and his time ends
+    r.hits++; r.flashT = 0.12; r.barFlash = 0.5;
+    set(r, 'shove'); r.facing = s; r.vx = -s * 50;
+    p.vx = s * K.SHOVE; p.vy = Math.min(p.vy, -K.SHOVE_UP); if (p.dashT > 0) p.dashT = 0; if (p.slash) p.slash.t = p.slash.dur;
     events.push({ type: 'roninHit', hits: r.hits, x: r.x, y: r.y - 18, slow: !!slowOn });
+    events.push({ type: 'roninShove', x: r.x, y: r.y - 18, final: finale(r) });
     events.push({ type: 'shake', k: 5 });
-    if (r.hits >= K.HITS) { set(r, 'parting'); r.vx = -s * K.PART_PUSH; p.vx = s * K.PART_PUSH; p.vy = -160; events.push({ type: 'roninParting', x: r.x, y: r.y - 18 }); }
-    else set(r, 'hurt');
-    events.push({ type: 'roninSlowEnd' });
     return 'hit';
   }
+  if (r.matched && ['sandeTell', 'sandeWalk', 'sandeRecover'].includes(r.state)) { daze(r, p, events, false); if (p.slash) p.slash.t = p.slash.dur; return 'daze'; }
+  if (['roll', 'slide', 'blink', 'sandeWalk', 'sandeTell', 'sandeRecover'].includes(r.state)) return 'miss'; // not there to be cut (or Kit is crawling)
+  if (r.state === 'lunge' || r.state === 'sandeStrike' || r.state === 'sandeWind') { if (r.state === 'sandeWind') { r.aim = { x: sign(p.x - r.x) || r.facing, y: 0 }; set(r, 'sandeStrike'); } parry(r, p, events); return 'clash'; }
   if ((r.state === 'hunt' || r.state === 'intro') && r.grounded && r.lastSlash !== slash) { // a swing he reads in time: every third one he rolls through Kit instead
     r.lastSlash = slash; r.react++;
     if (r.react % 3 === 1) { r.facing = s; set(r, 'roll'); r.vx = s * K.ROLL; r.rollThru = true; events.push({ type: 'roninRoll', x: r.x, y: r.y }); return 'miss'; }
@@ -374,10 +508,10 @@ export function slashRonin(r, hitFn, p, events, slowOn) {
 // ---------------------------------------------------------------------------------------------------------------
 // Art: Justin's Ronin frames (tools/ronin-from-png.py), flipped by facing; afterimages in aqua; the tell ring; sparks.
 
-const ANIM = { intro: 'idle', hunt: 'dash', vault: 'jump', airDash: 'dash', blink: 'slash', slide: 'roll', counter: 'slash', lungeTell: 'slash', lunge: 'slash', lungeEnd: 'slash', clash: 'slash', block: 'slash', roll: 'roll', kick: 'jump', sandeTell: 'slash', sandeRun: 'dash', sandeWind: 'slash', sandeStrike: 'slash', open: 'slash', hurt: 'roll', parting: 'idle', leave: 'dash' };
+const ANIM = { intro: 'idle', hunt: 'dash', vault: 'jump', airDash: 'dash', blink: 'slash', slide: 'roll', counter: 'slash', lungeTell: 'slash', lunge: 'slash', lungeEnd: 'slash', clash: 'slash', block: 'slash', roll: 'roll', kick: 'jump', sandeTell: 'slash', sandeWalk: 'dash', sandeWind: 'slash', sandeStrike: 'slash', sandeRecover: 'slash', daze: 'idle', shove: 'slash', parting: 'idle', leave: 'dash', finWalk: 'dash', finRaise: 'slash', finQte: 'slash', finLock: 'slash', finMash: 'slash' };
 function frameOf(r) {
   let a = ANIM[r.state] || 'idle';
-  if ((r.state === 'hunt' || r.state === 'sandeRun') && !r.grounded) a = 'jump';
+  if ((r.state === 'hunt' || r.state === 'sandeWalk' || r.state === 'daze') && !r.grounded) a = 'jump';
   if (r.state === 'hunt' && r.grounded && Math.abs(r.vx) < 30) a = 'idle';
   const F = RONIN_ANIMS[a], n = F.length, t = r.t;
   let i;
@@ -385,8 +519,10 @@ function frameOf(r) {
   else if (r.state === 'lungeTell' || r.state === 'sandeWind') i = Math.min(1, Math.floor(t / 0.08));
   else if (r.state === 'sandeTell') i = 1; // the draw stance: low, hand on the hilt, held through the whole tell
   else if (r.state === 'lunge' || r.state === 'sandeStrike') i = 2 + Math.min(2, Math.floor(t / 0.05));
-  else if (['lungeEnd', 'clash', 'block', 'open'].includes(r.state)) i = 5 + Math.min(2, Math.floor(t / 0.1));
-  else if (r.state === 'roll' || r.state === 'hurt') i = Math.min(n - 1, Math.floor(t / (K.ROLL_T / n)));
+  else if (['lungeEnd', 'clash', 'block', 'sandeRecover'].includes(r.state)) i = 5 + Math.min(2, Math.floor(t / 0.1));
+  else if (r.state === 'finRaise' || r.state === 'finQte') i = 1; // blade drawn back behind Kit
+  else if (r.state === 'finLock' || r.state === 'finMash' || r.state === 'shove') i = 3; // blade out, pressing
+  else if (r.state === 'roll') i = Math.min(n - 1, Math.floor(t / (K.ROLL_T / n)));
   else if (a === 'dash') i = Math.abs(r.vx) > K.RUN * 0.9 ? 3 + Math.floor(r.anim * 14) % 2 : 5 + Math.floor(r.anim * 12) % 3;
   else i = Math.floor(r.anim * 8) % n;
   return { a, i };
@@ -410,22 +546,26 @@ export function drawRonin(r, D, cam, t) {
     const k = g.t / g.k;
     blitFrame(D, g.fr, Math.round(g.x - cam.x), Math.round(g.y - cam.y), g.f, [70, 230, 255], Math.round(110 * k), Math.round(80 * k));
   }
-  const sx = Math.round(r.x - cam.x), sy = Math.round(r.y - cam.y), f = r.facing;
+  const daze = r.state === 'daze', sway = daze ? Math.round(Math.sin(r.t * 18) * 1.2) : 0;
+  const sx = Math.round(r.x - cam.x) + sway, sy = Math.round(r.y - cam.y), f = r.facing;
   const white = r.flashT > 0.04;
   blitFrame(D, frameOf(r), sx, sy, f, white ? [255, 245, 240] : null, 255, white ? 200 : 0);
   // the eye under the fringe, aqua; it flares on the slow tell
   const tell = r.state === 'sandeTell', ex = sx + f * RONIN_EYE[0], ey = sy + RONIN_EYE[1];
-  if (tell || roninSandeOn(r)) {
+  if (tell || roninSandeOn(r) || FIN.includes(r.state)) {
     for (const [ox, oy] of [[0, 0], [f, 0], [0, -1], [0, 1], [-f, 0]]) { D.px(ex + ox, ey + oy, [170, 255, 255]); D.aux(ex + ox, ey + oy, 0, 255); }
     if (tell) { // Dec 4: two big rings closing on him over the whole tell (0.5 s), so it reads mid-fight
       for (const [r0, lag] of [[64, 0], [40, 0.12]]) {
-        const k = clamp((r.t - lag) / (K.SANDE_TELL - lag), 0, 1), rr = r0 * (1 - k) + 4, n = Math.ceil(rr * 6);
+        const k = clamp((r.t - lag) / (tellT(r) - lag), 0, 1), rr = r0 * (1 - k) + 4, n = Math.ceil(rr * 6);
         for (let i = 0; i < n; i += 2) { const a = i / n * 6.283, x = Math.round(sx + Math.cos(a) * rr), y = Math.round(sy - 14 + Math.sin(a) * rr); D.px(x, y, [90, 240, 255], 230); D.aux(x, y, 0, 240); }
       }
     }
   }
-  // the glint on the blade during the wind-up (normal cut tell)
-  if (r.state === 'lungeTell' || r.state === 'sandeWind') { const gx = sx + f * 10, gy = sy - 16; for (const [ox, oy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { D.px(gx + ox, gy + oy, ox || oy ? [180, 240, 255] : [255, 255, 255]); D.aux(gx + ox, gy + oy, 0, 255); } }
+  if (daze) { // dazed: three sparks circling his hat
+    for (let k = 0; k < 3; k++) { const a = r.t * 7 + k * 2.09, x = Math.round(sx + Math.cos(a) * 7), y = Math.round(sy - 31 + Math.sin(a) * 2); D.px(x, y, [255, 245, 190]); D.aux(x, y, 0, 220); }
+  }
+  // the glint on the blade during the wind-up (normal cut tell, and raised behind Kit in the finale)
+  if (r.state === 'lungeTell' || r.state === 'sandeWind' || r.state === 'finRaise' || r.state === 'finQte') { const gx = sx + f * 10, gy = sy - 16; for (const [ox, oy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { D.px(gx + ox, gy + oy, ox || oy ? [180, 240, 255] : [255, 255, 255]); D.aux(gx + ox, gy + oy, 0, 255); } }
   // the cut: a bright arc in front of him
   if (r.state === 'lunge' || r.state === 'sandeStrike') {
     const k = r.t / (r.state === 'lunge' ? K.LUNGE_T : K.SANDE_STRIKE);
@@ -446,8 +586,10 @@ export function roninLights(r) {
   if (!r || r.gone) return [];
   const out = [{ x: r.x, y: r.y - 21, radius: 34, r: 0.35, g: 0.7, b: 0.95, haze: 0.3, shadow: false, flash: true }];
   if (r.state === 'sandeTell' || roninSandeOn(r)) out.push({ x: r.x, y: r.y - 22, radius: 80, r: 0.4, g: 2.4, b: 2.8, haze: 1.0, shadow: false, flash: true });
-  if (r.state === 'lungeTell' || r.state === 'sandeWind') out.push({ x: r.x + r.facing * 10, y: r.y - 16, radius: 26, r: 1.6, g: 2.2, b: 2.6, haze: 0.6, shadow: false, flash: true });
+  else if (FIN.includes(r.state)) out.push({ x: r.x, y: r.y - 30, radius: 44, r: 0.25, g: 0.9, b: 1.1, haze: 0.5, shadow: false, flash: true }); // the frozen finale: dimmer, so both figures read
+  if (r.state === 'lungeTell' || r.state === 'sandeWind' || r.state === 'finRaise' || r.state === 'finQte') out.push({ x: r.x + r.facing * 10, y: r.y - 16, radius: 26, r: 1.6, g: 2.2, b: 2.6, haze: 0.6, shadow: false, flash: true });
   if (r.state === 'lunge' || r.state === 'sandeStrike') out.push({ x: r.x + r.facing * 16, y: r.y - 16, radius: 60, r: 1.4, g: 2.4, b: 2.8, haze: 0.9, shadow: false, flash: true });
+  if (r.state === 'finLock' || r.state === 'finMash') { const s = r.sparks[r.sparks.length - 1]; if (s) out.push({ x: s.x, y: s.y, radius: 34, r: 1.1, g: 1.0, b: 0.75, haze: 0.5, shadow: false, flash: true }); }
   return out;
 }
 

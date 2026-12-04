@@ -1,13 +1,16 @@
-// The Ronin, the last fight (floor 6, the sewers; Justin's Dec 3 rebuild). Checks, step-driven (?play&test&deadwait&secret)
+// ??? (the Ronin), the last fight (floor 6, the sewers). Justin's Dec 4 design. Step-driven (?play&test&deadwait&secret)
 // with real DOM input:
 // - floor 6 is the sewers and he is there; the Collector's floor (5) goes on to it
-// - he never stands still: over 6 s of hunting he is almost never parked, and he lunges, jumps and rolls
-// - he gets up to Kit on every perch (catwalks, wall shelves) and drops back down to him
-// - in normal time Kit cannot hurt him: frontal or from behind, every cut is blocked or rolled through
-// - his slash lunge kills Kit; a death restarts the fight
-// - his Sandevistan: with Kit's off, Kit crawls at 0.1x and is cut down; with Kit's on, both move in real time
-// - a parry or a roll through his Sandevistan strike opens him for one cut, and only one; that cut snaps Kit's slow off
-// - the 5th cut: they part, his line, he leaves up the manhole, the game ends
+// - every movement number is Kit's x 0.9 (read from tuning.js), and in game he runs exactly 10% slower than Kit
+// - he never stands still, climbs to every perch, drops back down; in normal time Kit cannot hurt him; his lunge kills
+// - his Sandevistan: missed window (off, held from before, late) = he is through Kit; a slow reaction still makes it
+// - matched: he walks at Kit at a normal pace while the world crawls; Kit's cut knocks him back dazed; a second cut
+//   lands a hit and he shoves Kit off (Kit's slow snaps off); a parry of his strike dazes him too; letting go of Shift
+//   mid-round gets Kit cut
+// - 5 rounds bring him to one hit from done; the finale's window is tighter, and a miss there retries from the finale
+// - the finale: Kit's swing freezes time (Kit, the world and the meter hold still), he walks behind Kit with his
+//   trail, PRESS SHIFT waits over 4 s, missing it kills Kit; Shift locks the blades; 5 s of scripted mashing that a
+//   non-masher can't lose; both thrown apart, his line, he leaves, the game ends
 // Usage: PW=... node tools/e2e-ronin.mjs [outDir]
 import { createRequire } from 'node:module';
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
@@ -19,7 +22,7 @@ const server = http.createServer((req, res) => { const p = path.join(root, decod
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 let fails = 0, checks = 0;
-const MIN_CHECKS = 14; // vacuous-truth guard
+const MIN_CHECKS = 26; // vacuous-truth guard
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 
 const HELPERS = () => {
@@ -61,6 +64,24 @@ const shot = (name) => page.screenshot({ path: path.join(out, name + '.png') });
 const r0 = await ev(() => { const g = __game; return { floor: g.floor.n, name: g.floor.def.name, room: g.room.id, boss: !!g.boss, ronin: g.ronin.state, hits: g.ronin.hits }; });
 check('floor 6 is the sewers, with the Ronin and no Collector', r0.floor === 6 && r0.room === 'sewer' && /SEWER/.test(r0.name) && !r0.boss && r0.hits === 0, r0);
 await shot('ronin-sewer');
+await ev(async () => { const m = await import('/src/game/ronin.js'), t = await import('/src/game/tuning.js'); window.__R = m.RONIN; window.__T = t.T; });
+const RON = await ev(() => ({ ...__R }));
+
+// 0. Justin, Dec 4: he is always exactly 10% slower than Kit, derived from Kit's numbers (tuning.js)
+const ratio = await ev(() => {
+  const R = __R, T = __T, pairs = { RUN: T.RUN, ACC: T.ACCEL, WALK: T.WALK, JUMP: T.JUMP, MAX_FALL: T.MAX_FALL, WJ_VX: T.WALL_JUMP_AWAY_VX, WJ_VY: T.WALL_JUMP_VY, ROLL: T.ROLL_SPEED, SLIDE: T.ROLL_SPEED, AIR_DASH: T.ROLL_SPEED, SANDE_RUN: T.RUN };
+  const r = {}; for (const [k, v] of Object.entries(pairs)) r[k] = +(R[k] / v).toFixed(6);
+  const apex = { kit: +(T.JUMP ** 2 / (2 * T.GRAVITY)).toFixed(2), ronin: +(R.JUMP ** 2 / (2 * R.G)).toFixed(2) };
+  return { r, apex, G: +(R.G / T.GRAVITY).toFixed(6) };
+});
+check('every movement stat is Kit\'s x 0.9 (run, accel, walk, jump, fall, wall kick, roll, slide, air dash); same jump height', Object.values(ratio.r).every((v) => Math.abs(v - 0.9) < 1e-6) && Math.abs(ratio.G - 0.81) < 1e-6 && Math.abs(ratio.apex.kit - ratio.apex.ronin) < 0.01, ratio);
+const meas = await ev(() => {
+  const { p, r } = __setup(60, null, 420, null, { invuln: 99, actT: 99 });
+  __key('KeyD', true); __step(30); const k0 = p.x; __step(12); const kit = (p.x - k0) / 0.2; __key('KeyD', false);
+  __setup(40, null, 440, null, { invuln: 99, actT: 99 }); __step(30); const r0 = r.x; __step(12); const ron = Math.abs(r.x - r0) / 0.2;
+  return { kit: Math.round(kit), ronin: Math.round(ron), ratio: +(ron / kit).toFixed(3) };
+});
+check('in game his top run speed is 90% of Kit\'s', Math.abs(meas.ratio - 0.9) <= 0.02, meas);
 
 // 1. never still
 const mv = await ev(() => {
@@ -131,97 +152,164 @@ check('a death restarts the whole fight (no hits on him)', rs.state === 'play' &
 const miss = await ev(() => {
   const out = {};
   for (const mode of ['off', 'early', 'late', 'slow']) {
-    const { p, r, g } = __setup(140, null, 330, null, { sande: mode === 'early' ? 99 : 0, actT: 0 });
+    const { r, g } = __setup(140, null, 330, null, { sande: mode === 'early' ? 99 : 0, actT: 0 });
     if (mode === 'early') { __key('ShiftLeft', true); __step(20); r.sandeT = 0; r.actT = 0; }
     let tell = 0; for (let i = 0; i < 90 && r.state !== 'sandeTell'; i++) __step(1);
-    const x0 = r.x; let deadAt = -1, f = 0;
-    for (; f < 90; f++) {
+    const x0 = r.x; let deadAt = -1, matched = false;
+    for (let f = 0; f < 90; f++) {
       if (mode === 'late' && f === 53) __key('ShiftLeft', true); // 0.88 s after the tell started (the first window is 0.8 s)
-      if (mode === 'slow' && f === 40) __key('ShiftLeft', true); // 0.67 s: a slow reaction still makes the first window (Dec 4: forgiving)
+      if (mode === 'slow' && f === 40) __key('ShiftLeft', true); // 0.67 s: a slow reaction still makes the first window
       __step(1); if (r.state === 'sandeTell') tell++;
       if (__dead()) { deadAt = f; break; }
-      if (mode === 'slow' && r.matched) { r.state = 'hunt'; r.t = 0; r.sandeT = 99; r.actT = 99; break; } // matched: call off his strike so the next test starts clean
+      if (mode === 'slow' && r.matched) { matched = true; r.state = 'hunt'; r.t = 0; r.sandeT = 99; r.actT = 99; r.matched = false; break; } // call it off so the next test starts clean
     }
-    out[mode] = { tellSecs: +(tell / 60).toFixed(2), diedAfter: +(deadAt / 60).toFixed(2), jumped: Math.round(Math.abs(r.x - x0)), matched: !!r.matched };
-    __key('ShiftLeft', false); __step(30); __click(240, 200); for (let i = 0; i < 240 && g.state !== 'play'; i++) __step(1);
+    out[mode] = { tellSecs: +(tell / 60).toFixed(2), diedAfter: +(deadAt / 60).toFixed(2), jumped: Math.round(Math.abs(r.x - x0)), matched: matched || !!r.matched };
+    __key('ShiftLeft', false); __step(30); if (__dead()) { __click(240, 200); for (let i = 0; i < 240 && g.state !== 'play'; i++) __step(1); }
   }
   return out;
 });
 check("missed window (off / held from before / pressed late): a 0.5 s tell, then he's through Kit and Kit dies when the 0.8 s window closes", ['off', 'early', 'late'].every((m) => !miss[m].matched && miss[m].tellSecs >= 0.45 && miss[m].tellSecs <= 0.55 && miss[m].diedAfter >= 0.75 && miss[m].diedAfter <= 0.85 && miss[m].jumped > 50), miss);
 check('a slow reaction (Shift 0.67 s after the tell starts) still makes the first window', miss.slow.matched, miss.slow);
 
-// 6. the duel: Kit's on too, both in real time; a parry opens him for one cut, and the cut snaps Kit's slow off
-const duel = await ev(() => {
-  const { p, r, g } = __setup(140, null, 330, null, { sande: 0, actT: 0 });
-  for (let i = 0; i < 60 && r.state !== 'sandeTell'; i++) __step(1);
-  __key('ShiftLeft', true); // Kit answers with his own
-  for (let i = 0; i < 40 && r.state !== 'sandeRun'; i++) __step(1);
-  __step(3); const rx0 = r.x; __key('KeyD', true); __step(4); const x0 = p.x; __step(10); const run = Math.abs(p.x - x0), rrun = Math.abs(r.x - rx0); __key('KeyD', false);
-  const k = +g.slow.k.toFixed(2), slowOn = g.slow.on;
-  let parried = false, opened = null;
-  for (let i = 0; i < 160; i++) {
-    if (r.state === 'sandeWind' && r.t >= 0.1 && !p.slash) __click(r.x, r.y - 14); // parry at the glint
-    __step(1);
-    if (r.state === 'open') { opened = { parried: Math.sign(r.vx) === -Math.sign(p.x - r.x) }; parried = true; break; }
-    if (__dead()) break;
-  }
-  const alive = !__dead();
-  // the opening: close in and cut once, then try again
-  let hit1 = 0, hit2 = 0, h0 = r.hits, inOpenSecs = 0;
-  for (let i = 0; i < 60 && r.state === 'open' && r.hits === h0; i++) {
-    const d = r.x - p.x; __key(d > 0 ? 'KeyD' : 'KeyA', Math.abs(d) > 18); __key(d > 0 ? 'KeyA' : 'KeyD', false);
-    if (Math.abs(d) < 26 && p.slashCD <= 0 && !p.slash) __click(r.x, r.y - 14);
-    __step(1); inOpenSecs = +(r.t).toFixed(2);
-  }
-  hit1 = r.hits - h0; for (const k of ['KeyA', 'KeyD']) __key(k, false);
-  const slowAfter = g.slow.on, lock = g.slow.lock;
-  p.slashCD = 0; p.slash = null; p.x = r.x - Math.sign(r.x - p.x) * 14; __click(r.x, r.y - 14); __step(8); hit2 = r.hits - h0 - hit1;
-  __key('ShiftLeft', false); __step(2);
-  return { run, rrun: Math.round(rrun), k, slowOn, parried, alive, hit1, hit2, openT: inOpenSecs, slowAfter, lock };
+// helpers for a matched round: wait for his tell, answer it, then run in and cut
+await ev(() => {
+  window.__answer = (delay = 9) => { // Shift this many frames after the tell starts -> matched?
+    const r = __game.ronin; for (let i = 0; i < 400 && r.state !== 'sandeTell'; i++) __step(1);
+    __step(delay); __key('ShiftLeft', true); __step(1); return r.matched;
+  };
+  window.__chaseCut = (maxF = 150) => { // run at him and cut once in reach -> { from, to } states around the cut
+    const p = __game.player, r = __game.ronin, st0 = r.state;
+    for (let i = 0; i < maxF; i++) {
+      const d = r.x - p.x;
+      __key(d > 0 ? 'KeyD' : 'KeyA', Math.abs(d) > 14); __key(d > 0 ? 'KeyA' : 'KeyD', false);
+      if (Math.abs(d) < 22 && Math.abs(p.y - r.y) < 18 && p.slashCD <= 0 && !p.slash) {
+        const before = r.state; __click(r.x, r.y - 14); __step(2); __key('KeyA', false); __key('KeyD', false);
+        return { from: before, to: r.state, f: i };
+      }
+      __step(1); if (__dead()) break;
+    }
+    __key('KeyA', false); __key('KeyD', false); return { from: st0, to: r.state, f: -1 };
+  };
+  window.__restart = () => { const g = __game; if (!__dead()) return; __release(); for (let i = 0; i < 400 && (g.state !== 'play' || g.player.caught); i++) { if (i % 10 === 9 && g.state === 'dead') __click(240, 200); __step(1); } __step(2); };
 });
-check("with Kit's Sandevistan on, both move in real time while the world crawls", duel.slowOn && duel.k <= 0.2 && duel.run >= 128 / 6 * 0.8 && duel.rrun > 30, duel);
-check('a parry of his Sandevistan strike opens him, Kit lives', duel.parried && duel.alive, duel);
-check("the opening takes exactly one cut, and that cut snaps Kit's slow off", duel.hit1 === 1 && duel.hit2 === 0 && !duel.slowAfter && duel.lock, duel);
-await shot('ronin-duel');
 
-// 7. a roll through the strike opens him too
-const rl = await ev(() => {
-  const { p, r, g } = __setup(140, null, 330, null, { sande: 0, actT: 0 });
-  for (let i = 0; i < 60 && r.state !== 'sandeTell'; i++) __step(1);
-  __key('ShiftLeft', true);
-  let rolled = false;
-  for (let i = 0; i < 160; i++) {
-    if (r.state === 'sandeWind' && r.t >= 0.1 && !rolled) { p.facing = Math.sign(r.x - p.x); __key(p.facing > 0 ? 'KeyD' : 'KeyA', true); __key('KeyS', true); rolled = true; }
-    __step(1); if (rolled) { __key('KeyS', false); }
-    if (r.state === 'open' || __dead()) break;
-  }
-  for (const k of ['KeyA', 'KeyD', 'KeyS']) __key(k, false); // Shift stays held
-  const st = r.state, alive = !__dead(), h0 = r.hits;
-  for (let i = 0; i < 60 && r.state === 'open' && r.hits === h0; i++) {
-    const d = r.x - p.x; __key(d > 0 ? 'KeyD' : 'KeyA', Math.abs(d) > 18); __key(d > 0 ? 'KeyA' : 'KeyD', false);
-    if (Math.abs(d) < 26 && p.slashCD <= 0 && !p.slash) __click(r.x, r.y - 14);
-    __step(1);
-  }
-  __release(); __step(2);
-  return { rolled, st, alive, hit: r.hits - h0, slow: g.slow.on };
+// 6. matched: he walks at Kit in the slow; the first cut dazes him (knocked back), the next lands and he shoves Kit off
+const rd = await ev(() => {
+  const { p, r, g } = __setup(120, null, 340, null, { sande: 0, actT: 0 });
+  const matched = __answer(9);
+  for (let i = 0; i < 40 && r.state !== 'sandeWalk'; i++) __step(1);
+  __step(12); const rx0 = r.x; __step(30); const walk = Math.round(Math.abs(r.x - rx0) / 0.5), k = +g.slow.k.toFixed(2);
+  const h0 = r.hits;
+  const c1 = __chaseCut(); const rxCut = r.x, dazed = r.state === 'daze', hits1 = r.hits - h0;
+  __step(10); const knock = Math.round(Math.abs(r.x - rxCut));
+  const c2 = __chaseCut(); const pxHit = p.x, hits2 = r.hits - h0, st2 = r.state;
+  __step(20); const shoved = Math.round(Math.abs(p.x - pxHit)), slowAfter = g.slow.on, lock = g.slow.lock;
+  __key('ShiftLeft', false); __step(40);
+  return { matched, walk, k, c1, dazed, hits1, knock, c2, hits2, st2, shoved, slowAfter, lock, end: r.state, alive: !__dead() };
 });
-check('a roll through his Sandevistan strike also opens him for a cut', rl.rolled && rl.st === 'open' && rl.alive && rl.hit === 1, rl);
+check('matched: he walks at Kit at a normal pace (about Kit walk x 0.9) while the world crawls', rd.matched && rd.k <= 0.2 && rd.walk >= RON.WALK * 0.7 && rd.walk <= RON.WALK * 1.15, rd);
+check("Kit's first cut in the slow knocks him back dazed, and does no damage", rd.c1.to === 'daze' && rd.dazed && rd.hits1 === 0 && rd.knock >= 15, rd);
+check("the cut while he's dazed lands a hit, he shoves Kit straight off, and Kit's slow snaps off", rd.hits2 === 1 && rd.st2 === 'shove' && rd.shoved >= 20 && !rd.slowAfter && rd.lock && rd.alive, rd);
+await shot('ronin-shove');
 
-// 8. the Collector's floor goes on to the sewers
+// 7. a parry of his strike dazes him too; letting go of Shift mid-round gets Kit cut
+const pr = await ev(() => {
+  const { p, r, g } = __setup(200, null, 300, null, { sande: 0, actT: 0 });
+  __answer(9); let dazed = false;
+  for (let i = 0; i < 260; i++) {
+    if (r.state === 'sandeWind' && !p.slash) __click(r.x, r.y - 14); // parry at the glint
+    __step(1); if (r.state === 'daze') { dazed = true; break; } if (__dead()) break;
+  }
+  const out = { dazed, alive: !__dead(), hits: r.hits };
+  __key('ShiftLeft', false); __step(90);
+  return out;
+});
+check('a parry of his strike in the slow dazes him (Kit lives)', pr.dazed && pr.alive, pr);
+const lg = await ev(() => {
+  const { r } = __setup(140, null, 330, null, { sande: 0, actT: 0 });
+  __answer(9); for (let i = 0; i < 40 && r.state !== 'sandeWalk'; i++) __step(1);
+  __step(6); __key('ShiftLeft', false); let dead = -1;
+  for (let i = 0; i < 90; i++) { __step(1); if (__dead()) { dead = i; break; } }
+  const out = { diedAfter: +(dead / 60).toFixed(2) }; __restart(); return out;
+});
+check("letting go of Shift mid-round: he's through Kit within half a second", lg.diedAfter >= 0 && lg.diedAfter <= 0.5, lg);
+
+// 8. the 5th round brings him to one hit from done; the bar never shows ticks (one plain bar)
+const r5 = await ev(() => {
+  const { r, g } = __setup(120, null, 340, null, { sande: 0, actT: 0 }); r.hits = 4;
+  __answer(9); for (let i = 0; i < 40 && r.state !== 'sandeWalk'; i++) __step(1);
+  const c1 = __chaseCut(); __step(6); const c2 = __chaseCut();
+  __key('ShiftLeft', false); __step(60);
+  return { c1, c2, hits: r.hits, frac: +(1 - r.hits / __R.HITS).toFixed(3), state: r.state, alive: !__dead() };
+});
+check('5 rounds: after the 5th hit he is one hit from done (bar at 1/6) and the fight goes on', r5.hits === 5 && Math.abs(r5.frac - 1 / 6) < 0.01 && r5.alive && r5.state !== 'parting', r5);
+
+// 9. the finale window is tighter: his tell is 0.36 s and the window 0.42 s; Shift at 0.5 s misses (Kit dies) and the
+//    retry starts at the finale, not from the first round
+const fw = await ev(() => {
+  const { r } = __setup(140, null, 330, null, { sande: 0, actT: 0 });
+  let tell = 0; for (let i = 0; i < 120 && r.state !== 'sandeTell'; i++) __step(1);
+  let dead = -1;
+  for (let f = 0; f < 60; f++) { if (f === 30) __key('ShiftLeft', true); __step(1); if (r.state === 'sandeTell') tell++; if (__dead()) { dead = f; break; } }
+  const out = { tellSecs: +(tell / 60).toFixed(2), diedAt: +(dead / 60).toFixed(2), matched: !!r.matched };
+  __restart(); const g = __game; out.hitsAfter = g.ronin.hits; out.checkpoint = g.ronin.checkpoint; out.state = g.state;
+  return out;
+});
+check('finale: a tighter window (0.36 s tell); Shift at 0.5 s is too late and Kit dies', !fw.matched && fw.tellSecs >= 0.33 && fw.tellSecs <= 0.4 && fw.diedAt >= 0.4 && fw.diedAt <= 0.48, fw);
+check('a death in the finale retries from the finale (he stays one hit from done)', fw.state === 'play' && fw.hitsAfter === 5 && fw.checkpoint, fw);
+
+// 10. the finale: Kit's swing freezes time; he walks behind Kit with his trail; PRESS SHIFT waits; missing it kills Kit
+const fz = await ev(() => {
+  const { p, r, g } = __setup(140, null, 330, null, { sande: 0, actT: 0 }); r.hits = 5;
+  const matched = __answer(6);
+  for (let i = 0; i < 40 && r.state !== 'sandeWalk'; i++) __step(1);
+  const c = __chaseCut(); const frozeOn = r.state;
+  const kit0 = { x: p.x, y: p.y }, w0 = g.wtime, m0 = g.slow.meter, rx0 = r.x, kf = p.facing;
+  let maxGhosts = 0; for (let i = 0; i < 60; i++) { __step(1); maxGhosts = Math.max(maxGhosts, r.ghosts.length); }
+  const mid = { state: r.state };
+  for (let i = 0; i < 90 && r.state === 'finWalk'; i++) { __step(1); maxGhosts = Math.max(maxGhosts, r.ghosts.length); }
+  const behind = Math.sign(r.x - p.x) === -kf && Math.abs(r.x - p.x) <= 20, passed = Math.sign(rx0 - p.x) !== Math.sign(r.x - p.x);
+  for (let i = 0; i < 40 && r.state !== 'finQte'; i++) __step(1);
+  const kitHeld = Math.abs(p.x - kit0.x) < 0.01 && Math.abs(p.y - kit0.y) < 0.01, worldHeld = g.wtime === w0, meterHeld = g.slow.meter === m0;
+  return { matched, c, frozeOn, mid, behind, passed, maxGhosts, kitHeld, worldHeld, meterHeld, qte: r.state };
+});
+check("finale: Kit's swing on him freezes time (Kit, the world and the Sandevistan meter hold still)", fz.matched && fz.frozeOn === 'finWalk' && fz.kitHeld && fz.worldHeld && fz.meterHeld, fz);
+check('he walks round behind Kit with a trail of afterimages, blade up, then PRESS SHIFT', fz.behind && fz.passed && fz.maxGhosts >= 12 && fz.qte === 'finQte', fz);
+await shot('ronin-finale-qte');
+const qt = await ev(() => {
+  const r = __game.ronin; let n = 0; for (let i = 0; i < 400 && r.state === 'finQte'; i++) { __step(1); n++; }
+  const out = { qteSecs: +(n / 60).toFixed(2), dead: __dead() }; __restart(); out.hitsAfter = __game.ronin.hits; return out;
+});
+check('PRESS SHIFT is long and forgiving (over 4 s); ignoring it gets Kit cut, and the retry starts at the finale', qt.qteSecs >= 4 && qt.dead && qt.hitsAfter === 5, qt);
+
+// 11. Shift locks the blades; the mash is scripted back and forth and can't be lost; then they part, his line, the end
+const ms = await ev(() => {
+  const { p, r, g } = __setup(140, null, 330, null, { sande: 0, actT: 0 });
+  __answer(6); for (let i = 0; i < 40 && r.state !== 'sandeWalk'; i++) __step(1);
+  __chaseCut(); for (let i = 0; i < 200 && r.state !== 'finQte'; i++) __step(1);
+  __key('ShiftLeft', false); __step(20); __key('ShiftLeft', true); __step(1);
+  const locked = r.state === 'finLock', faces = Math.sign(r.x - p.x) === p.facing;
+  for (let i = 0; i < 60 && r.state === 'finLock'; i++) __step(1);
+  const bar = []; let f = 0, meterHeld = true; const m0 = g.slow.meter;
+  for (; f < 600 && r.state === 'finMash'; f++) {
+    if (f < 165 && f % 6 === 0) __click(r.x, r.y - 14); // mashes hard (10/s) for 2.75 s, then gives up entirely
+    __step(1); if (r.state === 'finMash' || f % 10 === 0) bar.push(+r.mash.toFixed(2)); if (g.slow.meter !== m0) meterHeld = false;
+  }
+  const early = bar.slice(0, 160), late = bar.slice(170);
+  const out = { locked, faces, mashSecs: +(f / 60).toFixed(2), earlyMax: Math.max(...early), earlyMin: Math.min(...early.slice(20)), lateMin: Math.min(...late), meterHeld, after: r.state };
+  __key('ShiftLeft', false);
+  let line = null, gone = -1; for (let i = 0; i < 60 * 8; i++) { __step(1); if (r.line && !line) line = r.line.s; if (r.gone) { gone = i; break; } }
+  for (let i = 0; i < 180 && g.state !== 'end'; i++) __step(1);
+  return { ...out, line, gone, end: g.state, hits: r.hits };
+});
+check('Shift locks the blades: Kit turns into his cut', ms.locked && ms.faces, ms);
+check('the mash runs about 5 s, scripted back and forth (winning, then much harder), meter holding still', ms.mashSecs >= 4.9 && ms.mashSecs <= 5.1 && ms.earlyMax >= 0.7 && ms.earlyMin <= 0.35 && ms.meterHeld, ms);
+check("a player who stops mashing can't lose it: the bar never empties and they still throw him off", ms.lateMin >= 0.05 && ms.after === 'parting', ms);
+check('then both are thrown apart, he says his line, leaves, and the game ends', ms.line === 'WE CAN CONTINUE THIS ANOTHER TIME..' && ms.gone > 0 && ms.end === 'end', ms);
+
+// 12. the Collector's floor goes on to the sewers
 const fl = await ev(() => { const g = __game; if (!window.__goOn) return { hook: false }; __goOn(5); __step(3); return { hook: true, floor: g.floor.n, room: g.room.id, ronin: !!g.ronin, hits: g.ronin && g.ronin.hits }; });
 check('beating the Collector (floor 5) leads into the sewers to face him', fl.hook && fl.floor === 6 && fl.room === 'sewer' && fl.ronin && fl.hits === 0, fl);
-
-// 9. the 5th cut ends it
-const fin = await ev(() => {
-  const g = __game; __step(80); const { p, r } = __setup(300, null, 318, null, { invuln: 99, actT: 99 }); r.hits = 4;
-  r.state = 'open'; r.t = 0; r.opened = false; r.facing = 1; __click(r.x, r.y - 14);
-  for (let i = 0; i < 8 && r.state === 'open'; i++) __step(1);
-  const parting = r.state; let line = null, left = -1;
-  for (let i = 0; i < 60 * 8; i++) { p.invuln = 99; __step(1); if (r.line && !line) line = r.line.s; if (r.gone) { left = i; break; } }
-  for (let i = 0; i < 180 && g.state !== 'end'; i++) __step(1);
-  return { hits: r.hits, parting, line, left, gone: r.gone, state: g.state };
-});
-check('the 5th cut: they part, he says his line, leaves up the manhole, and the game ends', fin.hits === 5 && fin.parting === 'parting' && fin.line === 'WE CAN CONTINUE THIS ANOTHER TIME..' && fin.gone && fin.state === 'end', fin);
 check('no page errors', !errors.length, errors.slice(0, 3));
 await browser.close(); server.close();
 if (checks < MIN_CHECKS) { fails++; console.log(`FAIL  vacuous run: only ${checks} of ${MIN_CHECKS} checks ran`); }
