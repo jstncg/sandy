@@ -1,36 +1,23 @@
 {
  "shots": [
   {
-   "name": "m4-pcbody-live",
-   "url": "?play&floor=1&zone=1-1&px=1&pcbody=1",
+   "name": "fps-pcbody",
+   "url": "?play&floor=1&zone=1-1&px=1&pcbody=1&fps",
    "steps": 0,
-   "js": "1",
-   "wait": 5000
-  },
-  {
-   "name": "m4-legacy-live",
-   "url": "?play&floor=1&zone=1-1&px=1",
-   "steps": 0,
-   "js": "1",
-   "wait": 5000
-  },
-  {
-   "name": "m4-pcbody-run",
-   "url": "?play&floor=1&zone=1-1&px=1&pcbody=1",
-   "steps": 0,
-   "js": "window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyD' })); new Promise((ok) => setTimeout(ok, 700)).then(() => window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyD' })))",
-   "wait": 4000
-  },
-  {
-   "name": "m4-pcbody-native",
-   "url": "?play&floor=1&zone=1-1&px=1&pcbody=1",
-   "steps": 0,
-   "js": "1",
-   "wait": 5000,
+   "js": "(async()=>{const m=await import('/src/game/pcbody/index.js');const g=window.__game;const K=m.createKitBody(),G=m.createEnemyBodies({lights:false});const L=g.enemies.filter(e=>!e.hidden);for(let i=0;i<60;i++){K.step(g.player,1/60);G.step(L,1/60);}let t0=performance.now();for(let i=0;i<600;i++){K.step(g.player,1/60);G.step(L,1/60);}const ms=(performance.now()-t0)/600;const d=document.createElement('div');d.style.cssText='position:fixed;left:10px;top:80px;font:28px monospace;color:#0f0;background:#000;z-index:99;padding:6px';d.textContent='pcbody step '+ms.toFixed(3)+' ms/tick, '+L.length+' enemies + Kit';document.body.appendChild(d);})()",
+   "wait": 8000,
    "ready": "window.__pxNative && window.__pxNative.size > 0"
+  },
+  {
+   "name": "fps-legacy",
+   "url": "?play&floor=1&zone=1-1&px=1&fps",
+   "steps": 0,
+   "js": "1",
+   "wait": 8000,
+   "ready": "window.__pxr"
   }
  ],
  "look": false,
  "size": "1440x810",
- "id": "mx9drna8"
+ "id": "mx9dwvc6"
 }
