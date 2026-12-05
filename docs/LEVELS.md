@@ -7,24 +7,24 @@ fine sometimes, just not everywhere. This file is the rule set for every section
 ## The rules
 
 1. **Every section has at least one beat that slow time solves.** That means two threats inside one slash cooldown
-   (0.32 s of real time), or one window too short to act on at normal speed (a beam's 0.08 s gap is 0.4 s in slow
+   (0.32 s of real time), or one window too short to act on at normal speed (a 0.08 s gap is 0.4 s in slow
    time). Prove the strong ones with a bot pair in `tools/e2e-solve.mjs`: in slow time the bot solves it, and at normal
    speed the same bot dies.
 2. **Pockets, not crowds.** Men sit in pockets of 2 or 3 (`pockets` on the zone, `pocket` on the man). A man only
    routes to goals inside his own pocket or a pocket it links to (`link`), so one alarm stays local. A pocket marked
    `brawl` (or a man with no pocket) is free to roam. Each stage keeps one big open fight at its finale.
 3. **Backs are blind.** A man senses Kit 40 px behind him, or 24 px if Kit is Ctrl-walking (a brute senses 24 either
-   way). Slash range is 30, so a careful approach gets the backstab (UNSEEN +100 if he never noticed).
+   way). Slash range is 30, so a careful approach gets the backstab.
 4. **Use the world, not just the blade.** Kit can make these happen:
    - No crossfire (Justin, Dec 4): an enemy shot passes through other men and only kills Kit. Several gunmen in a row
      therefore all fire at once. That is a slow-time beat, like the 4-2 vault.
-   - A shot Kit sends back, or an item he throws, does what a slash does to a prop: throws a lever, cuts a cable,
-     drops a sign, flings a door open.
-   - Armored lasers only spark when slashed. Send their own shot back to kill them.
-   - Props: `beam` (blinks off too briefly to use at normal speed), `shutter` (an alarm rolls it down; it crushes
-     anyone under it; it reopens once the men on Kit's side of it are dead), cables over puddles, and hanging signs.
-5. **Nothing can lock Kit in.** A lever that might become unreachable carries `failsafe: true`, so it throws itself
-   once every man in the zone is down. Ask "what if the player spends the knife on the wrong man?"
+   - A shot Kit sends back, or an item he throws, does what a slash does to a prop: breaks a turret, drops a sign,
+     flings a door open.
+   - Every turret, armored ones too, breaks to a slash or a deflected shot.
+   - Props: `shutter` (an alarm rolls it down; it crushes anyone under it; it reopens once the men on Kit's side of it
+     are dead), shutter doors, corridors and hanging signs. Only the small blue arcs hurt Kit: no levers, electric
+     walls, cables, puddles or red beams (Justin, Dec 4).
+5. **Nothing can lock Kit in.** Every exit opens once the section's men are down. Ask "what if the player spends the knife on the wrong man?"
 6. **Measure, don't guess.** `node tools/crowd-meter.mjs` reports, per section:
    - how many openers end with 3 or more men engaging Kit at once (target: few, and only in the brawls)
    - how many men can be approached unseen from behind

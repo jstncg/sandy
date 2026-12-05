@@ -1,9 +1,13 @@
-# Unlisted preview of the built game on Justin's Cloudflare account: https://small-change.<account>.workers.dev
+# The public game: https://sandy.ryulabs.co (custom domain on Justin's Cloudflare account, which holds ryulabs.co),
+# also at sandy.<account>.workers.dev. Renamed from "small-change" on Dec 5 2026: the old Worker still serves its last
+# build at the old address until it's deleted. The leaderboard is the same D1 database (bound by id), so it carries over.
 # Deploy: bash tools/deploy.sh (needs wrangler signed in; run on his Mac). It also makes the scoreboard database
 # (D1 "sandy-scores", free tier) the first time and writes its id below.
-name = "small-change"
+name = "sandy"
 compatibility_date = "2026-11-01"
 main = "worker/index.js"
+workers_dev = true
+routes = [{ pattern = "sandy.ryulabs.co", custom_domain = true }]
 
 [assets]
 directory = "./dist"

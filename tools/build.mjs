@@ -45,7 +45,15 @@ for (const a of order) {
   body += `__m[${JSON.stringify(name)}] = (() => {\n${src}\nreturn { ${names.join(', ')} };\n})();\n`;
 }
 const loader = `\n'use strict';\n{\nconst __m = {};\ntry {\n${body.replace(/<\/script/g, '<\\/script')}\n} catch (e) { document.body.insertAdjacentHTML('beforeend', '<pre style="color:#f88;padding:16px">' + String(e && e.stack || e).replace(/[<&]/g, '') + '</pre>'); throw e; }\n}`;
-const html = `<title>Sandy</title>
+const html = `<meta charset="utf-8">
+<title>Sandy</title>
+<meta name="description" content="A rainy night. One small blade. The whole Triad. Sandy is a fast neon action platformer: slow time, clear the room, race the global leaderboard. Free in your browser.">
+<meta property="og:title" content="Sandy">
+<meta property="og:description" content="A rainy night. One small blade. The whole Triad. Free in your browser.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://sandy.ryulabs.co/">
+<meta property="og:image" content="https://sandy.ryulabs.co/og.png">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
   html, body { margin: 0; height: 100%; background: #050409; overflow: hidden; color-scheme: dark; }
@@ -57,6 +65,8 @@ const html = `<title>Sandy</title>
 fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
 fs.writeFileSync(path.join(root, 'dist/index.html'), html);
 console.log('dist/index.html', (html.length / 1024).toFixed(1) + ' KB,', order.length, 'modules');
+// link preview image for the meta tags above
+fs.copyFileSync(path.join(root, 'docs/media/sandevistan.png'), path.join(root, 'dist/og.png'));
 // real music (Dec 4): music/main.mp3, boss.mp3 and ronin.mp3 ship next to the page (fetched at runtime; the synth loop
 // plays if one is missing)
 for (const name of ['main', 'boss', 'ronin']) {

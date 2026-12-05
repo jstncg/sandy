@@ -12,10 +12,16 @@ The full history is in git (`git log`, and this file's own history: `git log -p 
 - Integrator: thread "Build a rainy neon stealth Metroidvania", branch `claude/project-thread-rfynv3`. Other threads
   hand back branches for it to merge. Latest batch (08:40 UTC): boss2, ??? Round 2, smooth camera, enemy AI nav,
   pits kill, arc rolls.
-- Ship gate: nothing ships to Justin until a fresh-player cold check (`tools/coldplay-driver.mjs`, an agent with no
-  code access) passes. Deploys run only from Justin's Mac (`bash tools/deploy.sh`) on his go.
+- Public at https://sandy.ryulabs.co. Deploys run only from Justin's Mac (`bash tools/deploy.sh`) on his go.
 - Checks: `node tools/test.mjs` (lint, build, core suites; `--all` for every suite). Known flaky: `e2e-stages` times
   out under heavy CPU load (seen Dec 4 during the doc audit), so rerun it alone before calling it a failure.
+
+## Dec 5, 00:40 UTC: going public as Sandy (wl70zb)
+
+- README (play link, screenshots in `docs/media/`, controls), MIT LICENSE, page description and link preview
+  (`dist/og.png` from `docs/media/sandevistan.png`). The Worker is renamed `sandy` and serves sandy.ryulabs.co; the D1
+  leaderboard is bound by id, so it carries over. No more noindex.
+- PROMPT.md and docs/LEVELS.md no longer mention levers, cables, beams, score or pixelcore.
 
 ## Dec 4, 23:00 UTC: fresh runs, gore, HUD, kill-all exits, quicker enemies, Ronin anti-camp (rfynv3)
 

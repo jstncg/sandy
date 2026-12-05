@@ -1,12 +1,10 @@
 #!/bin/bash
-# Build the single-file game and deploy it to a Cloudflare Worker (unlisted, noindex): static assets plus the
+# Build the single-file game and deploy it to a Cloudflare Worker (public at sandy.ryulabs.co): static assets plus the
 # scoreboard API (worker/index.js). The first run also creates the D1 database "sandy-scores" and writes its id into
 # wrangler.toml (tables are made by the Worker on first use, so there is no migration step).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 node tools/build.mjs
-printf '/*\n  X-Robots-Tag: noindex, nofollow\n' > dist/_headers
-printf 'User-agent: *\nDisallow: /\n' > dist/robots.txt
 if ! grep -q '^database_id' wrangler.toml; then
   dbid() { npx --yes wrangler@4 d1 list --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const d=JSON.parse(s).find(x=>x.name==="sandy-scores");process.stdout.write(d?d.uuid:"")}catch(e){}})'; }
   ID=$(dbid)

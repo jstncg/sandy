@@ -14,8 +14,10 @@ What the code and the checks can't tell you. How the game works is in the code. 
   has one big open fight, at its finale. If most openers end with 3 or more men on Kit at once, the level is wrong.
 - Backs are blind: a careful approach earns the backstab. There's no crossfire (Justin, Dec 4): enemy shots only kill
   Kit, so a row of gunmen firing together is a slow-time puzzle.
-- Kit uses the world as well as the blade: deflected shots and thrown items throw levers, cut cables, drop signs and
-  fling doors open. Nothing can lock Kit in: picture a player who spends the knife on the wrong man.
+- Kit uses the world as well as the blade: deflected shots and thrown items break turrets, drop signs and fling
+  doors open. Nothing can lock Kit in: picture a player who spends the knife on the wrong man.
+- Only the small blue electric arcs hurt Kit. No levers, electric walls, cables, puddles or red beams (Justin, Dec 4).
+- Speedruns are time only: a stage clock and a global leaderboard (`worker/index.js`). There is no score.
 - Justin's drawings are the stage layouts (`/mnt/project-files/small-change-maps/`). Build them at their real scale, and
   don't redesign them.
 
@@ -25,18 +27,17 @@ What the code and the checks can't tell you. How the game works is in the code. 
 - It renders at 3x art density (1440x810 art px) over the 480x270 world. Everything gets it: backgrounds, landscape,
   characters, enemies, bosses and animations. Backgrounds and landscape come first, then the core animations, so the
   world looks beautiful and feels alive.
-- The renderer is moving to pixelcore's engine, vendored under `src/px/` (MIT). Light is computed from surface normals,
-  never painted on. Gameplay code stays ours.
 - Characters must stay readable in the dark. Kit always has a rim light.
 
 ## Constraints
 - Browser only, WebGL2, one static bundle, keyboard and mouse. 60 fps at 1080p on an M4 MacBook Air, read from `?fps`.
-- No libraries from npm or a CDN in the shipped game. A licensed copy vendored into `src/` (like pixelcore) counts as
-  ours.
+- No libraries from npm or a CDN in the shipped game.
 
 ## How we work
 - Builders make things, and critics judge real screenshots of the running build against Justin's drawings and
   `refs/locked/`, not the code. Measure instead of guessing, and revert any change that makes things worse.
-- Nothing ships to Justin until a fresh-player cold check passes (`tools/coldplay-driver.mjs`). Deploys run only from
-  his Mac, and only when he says go.
+- Automated suites are the gate (`node tools/test.mjs --all`); no fresh-tester or review passes unless Justin asks.
+  Deploys run only from his Mac (`bash tools/deploy.sh`), and only when he says go. The leaderboard is never reset.
+- The game is open source and public at https://sandy.ryulabs.co. Keep secrets, personal data and other people's
+  copyrighted music or art out of the repo.
 - When a check can catch a mistake, write the check, not a paragraph.
