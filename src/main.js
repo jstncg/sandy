@@ -30,7 +30,7 @@ const params = new URLSearchParams(location.search);
 const renderer = createRenderer(canvas);
 const input = createInput(canvas);
 const audio = createAudio();
-const recorder = initRecorder(canvas, audio); // F9: record the game with its sound, saved to Downloads
+const recorder = initRecorder(canvas, audio); // Cmd+R or F9: record the game with its sound, saved to Downloads
 const dyn = createLayer(W, H, ART), hud = createLayer(W, H, ART); hud.hiText = true; // HUD at art res: its letters are the hi-res font (painter.js drawTextK)
 // dyn, but every pixel also marks keep-hue (aux G) so the time-slow green grade leaves it in its own colours
 const dynKeep = Object.create(dyn); dynKeep.keepHue = true;
