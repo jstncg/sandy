@@ -79,6 +79,7 @@ export function createInput(canvas) {
   const mouse = { x: 0, y: 0, down: false, clicked: false, seen: false, rightDown: false, rightClicked: false };
   const map = (e) => e.code;
   addEventListener('keydown', (e) => {
+    if (e.metaKey) return; // Cmd shortcuts belong to the browser (reload, find, copy); macOS also drops their keyup, which would leave keys stuck
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Backquote', 'ShiftLeft', 'ShiftRight', 'KeyX', 'KeyZ', 'KeyC', 'KeyF', 'ControlLeft', 'ControlRight', 'KeyS', 'KeyW'].includes(e.code)) e.preventDefault();
     if (e.ctrlKey && ['KeyS', 'KeyD', 'KeyA', 'KeyW'].includes(e.code)) e.preventDefault(); // Ctrl walks: keep Ctrl+S/D/A from saving, bookmarking or selecting
     if (!held.has(map(e))) pressed.add(map(e));

@@ -1,5 +1,5 @@
-// Cmd+R (or F9) records the game: a 1920x1080 copy of each frame at 60 fps plus the game's own sound, saved to Downloads when
-// Cmd+R (or F9) is pressed again. The copy keeps the encoder at a size every browser handles (a full-screen Retina canvas is too
+// F9 records the game: a 1920x1080 copy of each frame at 60 fps plus the game's own sound, saved to Downloads when
+// F9 is pressed again. The copy keeps the encoder at a size every browser handles (a full-screen Retina canvas is too
 // big for some H.264 encoders, which then hand back an empty file). Only a small red dot shows while recording, and it
 // is a page element, so it isn't in the video.
 const TYPES = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
@@ -43,9 +43,9 @@ export function initRecorder(canvas, audio) {
     document.body.appendChild(dot);
   };
   const stop = () => { if (dot) dot.remove(); dot = null; if (rec.state !== 'inactive') { rec.requestData(); rec.stop(); } };
-  // capture phase + stopImmediatePropagation: Cmd+R must not reload the page or reach the game as R (rewind)
+  // capture phase + stopImmediatePropagation: F9 must not reach the game. Browser shortcuts (Cmd+R etc.) are left alone.
   addEventListener('keydown', (e) => {
-    if (!(e.code === 'F9' || (e.metaKey && e.code === 'KeyR'))) return;
+    if (e.code !== 'F9') return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (e.repeat) return;
     if (rec) stop(); else start();

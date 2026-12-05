@@ -30,7 +30,7 @@ const params = new URLSearchParams(location.search);
 const renderer = createRenderer(canvas);
 const input = createInput(canvas);
 const audio = createAudio();
-const recorder = initRecorder(canvas, audio); // Cmd+R or F9: record the game with its sound, saved to Downloads
+const recorder = initRecorder(canvas, audio); // F9: record the game with its sound, saved to Downloads
 const dyn = createLayer(W, H, ART), hud = createLayer(W, H, ART); hud.hiText = true; // HUD at art res: its letters are the hi-res font (painter.js drawTextK)
 // dyn, but every pixel also marks keep-hue (aux G) so the time-slow green grade leaves it in its own colours
 const dynKeep = Object.create(dyn); dynKeep.keepHue = true;
@@ -55,7 +55,7 @@ const game = {
   settings: loadSettings(),
 };
 setPropsUsed(game.used); // key glyphs (props.js) disappear once Kit has used their move
-window.__game = game; window.__art = ART; // the art scale this load runs at (QUALITY LOW = 1)
+window.__game = game; window.__input = input; window.__art = ART; // the art scale this load runs at (QUALITY LOW = 1)
 window.__audio = () => audio; // test hook: the music scene and track states (e2e-music)
 if (params.has('test')) { window.__hud = hud; window.__enemiesLeft = () => enemiesLeft(); window.__menuItems = () => menuItems(); window.__startReplay = (segs) => startReplay(segs); window.__resetZone = (m) => resetZone(m); window.__goOn = (n) => goOnFrom(n); window.__killKit = (ev) => killKit(ev || { type: 'caught', by: 'laser' }); window.__enterZone = (i) => enterZone(i, true); window.__advanceZone = (i) => advanceZone(i); } // test hooks
 function loadSettings() {

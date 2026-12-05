@@ -655,7 +655,7 @@ export function createAudio() {
 
   // Browsers only allow audio after a gesture: the first key or click starts it, M toggles mute.
   addEventListener('keydown', (e) => {
-    if (e.code === 'KeyM' && !e.repeat) { setMuted(!muted); return; }
+    if (e.code === 'KeyM' && !e.repeat && !e.metaKey) { setMuted(!muted); return; }
     if (!ctx || ctx.state !== 'running') start();
   });
   addEventListener('pointerdown', () => { if (!ctx || ctx.state !== 'running') start(); });
