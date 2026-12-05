@@ -1,8 +1,7 @@
-# The public game: https://sandy.ryulabs.co,
-# also at sandy.<account>.workers.dev. Renamed from "small-change": the old Worker still serves its last
-# build at the old address until it's deleted. The leaderboard is the same D1 database (bound by id), so it carries over.
-# Deploy: bash tools/deploy.sh (needs wrangler signed in). It also makes the scoreboard database
-# (D1 "sandy-scores", free tier) the first time and writes its id below.
+# The leaderboard API for the game on GitHub Pages (https://jstncg.github.io/sandy/). On sandy.ryulabs.co every path
+# but /api/ redirects there; sandy.<account>.workers.dev still serves the game itself. The leaderboard is the D1
+# database below (bound by id). Deploy: bash tools/deploy.sh (needs wrangler signed in). It also makes the scoreboard
+# database (D1 "sandy-scores", free tier) the first time and writes its id below.
 name = "sandy"
 compatibility_date = "2026-11-01"
 main = "worker/index.js"
@@ -12,9 +11,12 @@ routes = [{ pattern = "sandy.ryulabs.co", custom_domain = true }]
 [assets]
 directory = "./dist"
 binding = "ASSETS"
-run_worker_first = ["/api/*"]
+run_worker_first = true
 
 [[d1_databases]]
 binding = "DB"
 database_name = "sandy-scores"
 database_id = "a3a328ec-3a7e-4c50-81d7-d9d501dd26b4"
+
+[dev]
+host = "localhost" # wrangler dev: keep local requests local instead of posing as sandy.ryulabs.co

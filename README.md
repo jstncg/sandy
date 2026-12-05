@@ -5,7 +5,7 @@
 Sandy is a fast 2D action platformer set in Kowseo, a rain-soaked neon city that's half Hong Kong, half Seoul. You
 play Kit: one slash kills anything, one hit kills you. Hold Shift to slow time, read the room, then clear it.
 
-### ▶ Play it free in your browser: **[sandy.ryulabs.co](https://sandy.ryulabs.co)**
+### ▶ Play it free in your browser: **[jstncg.github.io/sandy](https://jstncg.github.io/sandy/)**
 
 Keyboard and mouse, in a desktop browser.
 
@@ -57,8 +57,7 @@ The leaderboard API lives in `worker/index.js`. Without it the game still plays;
 
 ## Credits and license
 
-Made by [Ryu Labs](https://ryulabs.co). The code is MIT licensed ([LICENSE](LICENSE)). The music in `music/` is not
-covered by that license and may not be reused. Sound effects are CC0 recordings from Freesound, each one listed in
-[sfx/SOURCES.md](sfx/SOURCES.md).
+The code is MIT licensed ([LICENSE](LICENSE)). The music in `music/` is not covered by that license and may not be
+reused. Sound effects are CC0 recordings from Freesound, each one listed in [sfx/SOURCES.md](sfx/SOURCES.md).
 The text font (`src/engine/font-hi.js`) is bitmaps rendered from JetBrains Mono, Copyright 2020 The JetBrains Mono
 Project Authors, used under the [SIL Open Font License 1.1](https://openfontlicense.org).

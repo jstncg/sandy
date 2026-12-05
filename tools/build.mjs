@@ -60,8 +60,8 @@ const html = `<meta charset="utf-8">
 <meta property="og:title" content="Sandy">
 <meta property="og:description" content="Can you survive the night? Free in your browser.">
 <meta property="og:type" content="website">
-<meta property="og:url" content="https://sandy.ryulabs.co/">
-<meta property="og:image" content="https://sandy.ryulabs.co/og.png">
+<meta property="og:url" content="https://jstncg.github.io/sandy/">
+<meta property="og:image" content="https://jstncg.github.io/sandy/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>

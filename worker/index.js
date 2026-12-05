@@ -1,4 +1,5 @@
-// Sandy's speedrun leaderboard API, on the same Worker that serves the game (static assets in dist/ answer the rest).
+// Sandy's speedrun leaderboard API. The game itself is on GitHub Pages and calls this cross-origin; any other path on
+// the old sandy.ryulabs.co address redirects there.
 // Time only.
 // Storage: one D1 database (binding DB, free tier). Tables are made on first use, so a deploy needs no migration step.
 //   POST /api/signup  { name }                 -> { name, token }   a name is claimed once (no password)
@@ -126,12 +127,23 @@ async function api(req, env, ctx, path) {
   return json({ ok: true, board: await stageBoard(env, stage, me) });
 }
 
+const SITE = 'https://jstncg.github.io/sandy/';
+const CORS = {
+  'access-control-allow-origin': 'https://jstncg.github.io', 'access-control-allow-methods': 'GET, POST, OPTIONS',
+  'access-control-allow-headers': 'content-type, x-sandy-token', 'access-control-max-age': '86400',
+};
+
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
     if (url.pathname.startsWith('/api/')) {
-      try { return await api(req, env, ctx, url.pathname); } catch (e) { console.error(e); return fail('SERVER ERROR', 500); }
+      if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+      let res;
+      try { res = await api(req, env, ctx, url.pathname); } catch (e) { console.error(e); res = fail('SERVER ERROR', 500); }
+      for (const [k, v] of Object.entries(CORS)) res.headers.set(k, v);
+      return res;
     }
+    if (url.hostname === 'sandy.ryulabs.co') return Response.redirect(SITE + url.pathname.slice(1) + url.search, 301);
     return env.ASSETS.fetch(req);
   },
 };

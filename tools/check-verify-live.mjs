@@ -22,7 +22,7 @@ check('a live page still on an older build fails loudly', r.code === 1 && /NOT L
 body = '<html>no stamp</html>';
 r = await runAsync();
 check('a live page with no stamp fails', r.code === 1, r.code);
-check('tools/deploy.sh runs the live check after wrangler deploy', /wrangler@4 deploy\nnode tools\/verify-live\.mjs/.test(fs.readFileSync(path.join(root, 'tools/deploy.sh'), 'utf8')), '');
+check('tools/deploy.sh runs the live check after publishing to GitHub Pages', /push -qf https:\/\/github\.com\/jstncg\/sandy gh-pages\nnode tools\/verify-live\.mjs/.test(fs.readFileSync(path.join(root, 'tools/deploy.sh'), 'utf8')), '');
 server.close();
 console.log(fails ? `${fails} FAILED` : `ALL PASS (${checks} checks)`);
 process.exit(fails ? 1 : 0);

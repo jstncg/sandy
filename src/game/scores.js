@@ -2,12 +2,14 @@
 // title (no password: the server hands back a token kept in localStorage), every stage start opens a run on the
 // server, every stage clear sends its time, and the boards show on the title, each stage's results card and the end
 // card. The only number in play is the clock, top left.
-// The API is worker/index.js on the same origin. With no server (local file server, tests) it all quietly says OFFLINE.
+// The API is worker/index.js (on sandy.ryulabs.co when the page is on GitHub Pages). With no server (local file server,
+// tests) it all quietly says OFFLINE.
 // ?scoresmock fills the boards with made-up rows (mockups and UI tests), ?signup shows the sign-up box under ?test.
 import { NAME_MAX, cleanName, nameProblem } from './names.js';
 
 export const STAGE_COUNT = 6; // 1-4 the districts, 5 the Collector, 6 the ??? (the Ronin), as worker/index.js
 const KEY = 'sandy-player', SKIP = 'sandy-signup-skipped';
+const API = typeof location !== 'undefined' && location.hostname.endsWith('github.io') ? 'https://sandy.ryulabs.co/api/' : '/api/';
 const MAG = [255, 110, 210], WHITE = [235, 230, 225], DIM = [140, 135, 150], YEL = [255, 210, 90], RED = [255, 70, 80];
 const TEAL = [90, 230, 220], GOLD = [255, 205, 110], PANEL = [8, 7, 12];
 
@@ -32,7 +34,7 @@ export function createScores(params) {
     if (mock) return mockCall(S, path, body);
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 8000);
     try {
-      const r = await fetch('/api/' + path, body
+      const r = await fetch(API + path, body
         ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal }
         : { headers: S.me ? { 'x-sandy-token': S.me.token } : {}, signal: ctl.signal });
       const ct = r.headers.get('content-type') || '';

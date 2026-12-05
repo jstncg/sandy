@@ -5,7 +5,7 @@
 import fs from 'node:fs'; import path from 'node:path';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? +args[i + 1] : d; };
-const url = args.find((a) => /^https?:/.test(a)) || 'https://sandy.ryulabs.co/';
+const url = args.find((a) => /^https?:/.test(a)) || 'https://jstncg.github.io/sandy/';
 const tries = opt('--tries', 12), wait = opt('--wait', 5000);
 const read = (html) => (html.match(/<meta name="sandy-build" content="([^"]+)">/) || [])[1] || null;
 const want = read(fs.readFileSync(path.join(root, 'dist/index.html'), 'utf8'));
