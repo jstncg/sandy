@@ -68,8 +68,8 @@
 ######################################################################################################################################################
 ######################################################################################################################################################
 ---
-# Justin's stage 4 drawing 1 (Dec 4): climb up 3 flights with wall hop, then the flat part. Built 2.5 screens wide
+# Stage 4 drawing 1: climb up 3 flights with wall hop, then the flat part. Built 2.5 screens wide
 # and 2 tall. Street row 58 (Kit starts right). Arcade under the neighbour (rows 50..57), shutter at 98. Light-well
 # x 72..83: wall-hop the annex face up to setback B (64..71, row 44), again to setback A (56..63, row 30), again to
 # the roof (row 18). Gantry 56..83 row 18 (one-way) joins the roof to the neighbour; its roof (84..105 row 14) is 4 up.
-# Roof: open to the service door in the tower wall at 0..3 rows 14..17 (the mast arcs were removed Dec 4 pm).
+# Roof: open to the service door in the tower wall at 0..3 rows 14..17.

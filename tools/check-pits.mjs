@@ -1,6 +1,5 @@
-// Pits: every place Kit can fall off a floor run, and where he ends up. (Justin, Dec 4: "there are holes in between
-// buildings. falling in is supposed to kill you. you arent supposed to fall into those holes and be able to stand on
-// stuff.") The room's bottom edge is solid to the engine (world.js tileAt), so a hole open to the bottom row was a
+// Pits: every place Kit can fall off a floor run, and where he ends up. A hole between buildings is a fall to death,
+// never a hidden floor to stand on. The room's bottom edge is solid to the engine (world.js tileAt), so a hole open to the bottom row was a
 // floor at room.h: Kit landed on nothing and stood there. main.js now kills Kit once his feet reach the room's bottom
 // edge; this tool lists every drop off every run edge in every zone box and classifies the landing:
 //   PIT     open to the room bottom: a fall to death

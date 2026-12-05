@@ -15,6 +15,8 @@ Keyboard and mouse, in a desktop browser.
 ## What's in it
 
 - Four stages (Gom Market, The Stacks, Skyline, Triad Tower), a boss fight with the Collector, and a secret.
+- A short training floor up front that teaches the blade and slow time. Skip it from the pause menu if you've played
+  before.
 - One-hit kills both ways. Deflect bullets with your blade, roll under shots, wall jump, throw what you pick up.
 - Slow time (Shift) turns every room into a puzzle you solve in a few seconds.
 - A global speedrun leaderboard. Pick a name (no password) and your fastest stage times and full run go up for

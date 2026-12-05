@@ -44,7 +44,7 @@ const SIM = ['src/game/enemies.js', 'src/game/props.js', 'src/game/boss.js', 'sr
 rule('deterministic-sim', `no Math.random() in ${SIM.length} simulation files (enemies, props, boss, zones, nav, floors)`, () =>
   SIM.filter((f) => fs.existsSync(path.join(root, f)) && /Math\.random\s*\(/.test(stripComments(read(f)))).map((f) => `${f}: calls Math.random()`));
 
-// 3. Floor data contract (was docs/ZONES-SPEC.md section 1). Loads the real data, so it can't drift from the code.
+// 3. Floor data contract. Loads the real data, so it can't drift from the code.
 const log = console.log; console.log = () => {};
 let ROOMS = {}, KINDS = {}, floors = [];
 try {
@@ -81,7 +81,7 @@ rule('test-guard', 'every tools/e2e-*.mjs defines MIN_CHECKS and exits 1 when fe
   fs.readdirSync(path.join(root, 'tools')).filter((f) => /^e2e-.*\.mjs$/.test(f)).filter((f) => !/MIN_CHECKS/.test(read(`tools/${f}`)) && !NO_GUARD_YET.has(f.replace('.mjs', ''))).map((f) => `tools/${f}: no MIN_CHECKS guard`));
 
 // 5. Agent-facing docs only point at files that exist (stale docs were the biggest source of wrong instructions).
-const DOCS = ['CLAUDE.md', 'PROMPT.md', 'AGENTS.md', 'REQUESTS.md', 'STATUS.md', ...walk('docs', '.md').filter((f) => !f.startsWith('docs/status/') && !f.startsWith('docs/archive/'))];
+const DOCS = ['CLAUDE.md', 'README.md', ...walk('docs', '.md').filter((f) => !f.startsWith('docs/status/') && !f.startsWith('docs/archive/'))];
 rule('doc-links', 'every `path/with/a/slash.ext` named in an agent-facing doc exists in the repo', () => {
   const bad = [];
   for (const f of DOCS.filter((f) => fs.existsSync(path.join(root, f)))) {
@@ -94,13 +94,27 @@ rule('doc-links', 'every `path/with/a/slash.ext` named in an agent-facing doc ex
   return bad;
 });
 
-// 6. No secrets in the repo (they live in Cloudflare and Justin's password manager).
+// 6. No secrets in the repo.
 rule('no-secrets', 'no API keys, tokens or private keys in tracked text files', () => {
   const bad = [];
   const RX = /(sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|xox[abp]-[A-Za-z0-9-]{10,})/;
   for (const f of tracked.filter((f) => /\.(js|mjs|md|json|toml|sh|py|html|txt|yml|yaml|env)$/.test(f))) {
     if (!fs.existsSync(path.join(root, f)) || fs.statSync(path.join(root, f)).size > 2e6) continue;
     const m = read(f).match(RX); if (m) bad.push(`${f}: looks like a secret (${m[0].slice(0, 8)}...)`);
+  }
+  return bad;
+});
+
+// 7. Comments, test names and docs say what the code does, not who asked for it or when. No people's names and no
+// dated notes ("Dec 4: ..."): the reason goes in the sentence, the history is in git.
+const NAMES = ['Justin'];
+rule('plain-notes', 'no people\'s names or month-day notes in tracked code, tests and docs', () => {
+  const bad = [];
+  const DATE = new RegExp('\\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \\d{1,2}\\b');
+  const NAME = new RegExp(`\\b(?:${NAMES.join('|')})\\b`);
+  for (const f of tracked.filter((f) => /\.(js|mjs|md|py|html|txt|sh|toml)$/.test(f) && f !== 'tools/lint.mjs')) {
+    if (!fs.existsSync(path.join(root, f)) || fs.statSync(path.join(root, f)).size > 2e6) continue;
+    read(f).split('\n').forEach((line, i) => { const m = line.match(DATE) || line.match(NAME); if (m) bad.push(`${f}:${i + 1}: "${m[0]}"`); });
   }
   return bad;
 });

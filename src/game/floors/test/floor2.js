@@ -1,4 +1,4 @@
-// TEST floor (engine builder). Level designers replace this file; keep the shape (docs/ZONES-SPEC.md section 1).
+// TEST floor (engine builder). Level designers replace this file; keep the shape.
 // m2's floor top is y = 384. A different room from floor 1, so the floor start loads it.
 export const FLOOR = {
   id: 2, name: 'LAUNDRY LINES', sub: 'SLOW THE WORLD',

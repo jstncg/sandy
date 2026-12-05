@@ -147,8 +147,8 @@ void main(){
   }
 
   // Haze in-scatter: light glows in the rain.
-  // Actors take a third of it: haze over a figure flattened its ink outline into the backdrop's value (Dec 4 contrast
-  // check, thugs in front of the lit 1-1 stalls).
+  // Actors take a third of it: haze over a figure flattened its ink outline into the backdrop's value (thugs in front of the
+  // lit 1-1 stalls).
   col += air * (a > 0. && isActor ? 0.05 : 0.16);
 
   // Rain at art res, four depths. Far drops are 1 art px hairlines, short and dim; near drops are longer, 2 px wide
@@ -509,7 +509,7 @@ void main(){
     float l = luma(c);
     float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
     // actors (keep mask >= ~0.55: Kit, enemies, live hazards) keep most of their own colour even where it is grey or
-    // skin-toned, and get a 1 px ink outline, so a mob doesn't melt into green blobs (3 of 5 fun checks said so)
+    // skin-toned, and get a 1 px ink outline, so a mob doesn't melt into green blobs
     float actor = smoothstep(0.45, 0.58, raw.a);
     float keep = smoothstep(0.08, 0.5, raw.a) * max(smoothstep(0.08, 0.3, (mx - mn) / max(mx, 1e-3)), actor * 0.8);
     vec3 g = greenRamp(l);

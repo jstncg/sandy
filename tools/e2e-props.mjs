@@ -1,4 +1,4 @@
-// New enemies and zone props (ZONES-SPEC sections 3 and 4). Step-driven (?test) on m1's flat start floor.
+// New enemies and zone props. Step-driven (?test) on m1's flat start floor.
 // Props are wired into the running game through room.hooks (main's existing hook API), so main.js needs no change:
 // the hook calls updateProps / slashProps / drawProps / propLights and turns propKill and noise events into kills
 // and hearNoise. Guarded slashes (parry, brute) are checked through enemies.slashEnemies, the call main's slash
@@ -137,7 +137,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(out, name) });
   check('no page errors (parry)', !errors.length, errors.slice(0, 3));
   await page.close();
 }
-{ // 3. brute: blocks from the front, always; a thrown item staggers him but his front stays guarded (Justin, Dec 3)
+{ // 3. brute: blocks from the front, always; a thrown item staggers him but his front stays guarded
   const { page, errors, ev } = await open();
   const r = await ev(() => {
     const p = __arena(), g = __game;
@@ -174,7 +174,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(out, name) });
     }
     return { aimedFrames: aimed, firstShot, shots, minGap, counts: E.countsForClear(t) };
   });
-  check('turret lasers before it fires (a glint first), one shot at a time, then cools down (shots >= 1.2 s apart; Dec 4 late: 1.1 s cooldown)', r.aimedFrames >= 16 && r.firstShot >= 24 && r.shots >= 1 && r.shots <= 2 && (r.shots === 1 || r.minGap >= 72) && r.counts === false, r);
+  check('turret lasers before it fires (a glint first), one shot at a time, then cools down (shots >= 1.2 s apart; 1.1 s cooldown)', r.aimedFrames >= 16 && r.firstShot >= 24 && r.shots >= 1 && r.shots <= 2 && (r.shots === 1 || r.minGap >= 72) && r.counts === false, r);
   await shot(page, '4-turret.png');
   const r2 = await ev(() => {
     const p = __game.player, g = __game, t = g.enemies[0];
@@ -190,7 +190,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(out, name) });
   check('no page errors (turret)', !errors.length, errors.slice(0, 3));
   await page.close();
 }
-{ // 4c. a bullet Kit deflects into a wall gun blows it apart, same as a slash (Justin, Dec 4)
+{ // 4c. a bullet Kit deflects into a wall gun blows it apart, same as a slash
   const { page, errors, ev } = await open();
   const r = await ev(() => {
     const p = __arena(), g = __game; p.invuln = 99;
@@ -322,7 +322,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(out, name) });
   await shot(page, '9-all.png');
   await page.close();
 }
-{ // 10. key glyphs (Dec 4, stage 1 teaching): an S and a SHIFT keycap draw until Kit first rolls / uses the Sandevistan,
+{ // 10. key glyphs: an S and a SHIFT keycap draw until Kit first rolls / uses the Sandevistan,
   // then fade out over 0.3 s and stay gone, even after the zone's props reset
   const { page, errors, ev } = await open();
   const r = await ev(() => {

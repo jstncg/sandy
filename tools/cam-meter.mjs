@@ -1,5 +1,4 @@
-// Camera smoothness meter (Justin, Dec 4: "the camera work also feels a little weird? like not smooth enough. i feel
-// really dizzy playing it"). For each stage's first zone, a scripted fast run with real key events (run right, jumps,
+// Camera smoothness meter (a camera that jerks around makes people dizzy). For each stage's first zone, a scripted fast run with real key events (run right, jumps,
 // a roll, a Sandevistan, a turn back and forth) records the camera every frame at 60 fps and reports:
 //   acc  mean / p95 |camera acceleration| in px/s^2 (second difference of position)
 //   jerk mean / p95 |camera jerk| in px/s^3 (third difference)

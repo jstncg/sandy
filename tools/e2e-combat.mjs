@@ -61,7 +61,7 @@ async function open(q = 'room=m1') {
   check('no page errors', !errors.length, errors.slice(0, 3));
   await page.close();
 }
-{ // 2. no slash lunge (Justin, Dec 3), but every air slash nudges Kit very slightly along the aim (Justin, Dec 4).
+{ // 2. no slash lunge, but every air slash nudges Kit very slightly along the aim.
   // The nudge must never replace a jump: a few px of extra height at most, even with every swing spammed.
   const { page, ev } = await open();
   const r = await ev(() => {
@@ -103,7 +103,7 @@ async function open(q = 'room=m1') {
   check('the meter runs out and time snaps back to full speed while Shift is still held', !r2.on && r2.emptyAfterSteps > 120 && r2.lock && r2.k > 0.9, r2);
   const r3 = await ev(() => { const g = __game; __key('ShiftLeft', false); __step(60 * 5); return { meter: +g.slow.meter.toFixed(2) }; });
   check('the meter refills after letting go', r3.meter > 0.5, r3);
-  const r4 = await ev(async () => { // a kill gives nothing back (Justin, Dec 3: a fixed bar that only recharges after release)
+  const r4 = await ev(async () => { // a kill gives nothing back
     const { createEnemy } = await import('/src/game/enemies.js');
     const g = __game, p = g.player; g.slow.meter = 0.5; __key('ShiftLeft', true); __step(2);
     const before = g.slow.meter; const e = createEnemy({ kind: 'thug', x: p.x + 18, y: p.y, face: -1 }); g.enemies.push(e);
@@ -170,7 +170,7 @@ async function open(q = 'room=m1') {
 }
 { // 7. every room has far more enemies and some items now
   const { page, ev } = await open();
-  const ids = fs.readdirSync(path.join(root, 'docs/blockouts')).map((f) => f.replace('.txt', '')).filter((id) => /^(m[1-3]|s[1-4]|k[1-3]|t[1-4])$/.test(id)).sort(); // the free-roam world; Justin's stage rooms (m4+, s5+, k4+, t5+) are hand-placed only
+  const ids = fs.readdirSync(path.join(root, 'docs/blockouts')).map((f) => f.replace('.txt', '')).filter((id) => /^(m[1-3]|s[1-4]|k[1-3]|t[1-4])$/.test(id)).sort(); // the free-roam world; the stage rooms (m4+, s5+, k4+, t5+) are hand-placed only
   const counts = await ev(async (ids) => {
     const { ROOMS } = await import('/src/game/rooms/index.js'); const E = await import('/src/game/enemies.js');
     const o = {}; for (const id of ids) { const r = ROOMS[id](); o[id] = [r.enemies.length, E.populate(r, 1).length, E.populateItems(r, 2).length]; } return o;

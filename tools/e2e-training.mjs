@@ -1,5 +1,5 @@
-// Training (Justin, Dec 5: "a much larger, basic tutorial for swing and sandevistan ... fixed areas that are easily
-// repeatable like rooms ... in the beginning"), and Shift as the only Sandevistan key ("why is the sandinistas also q?").
+// Training: a basic tutorial for the swing and the Sandevistan in fixed rooms that are easy to repeat, and Shift as
+// the only Sandevistan key.
 // NEW GAME starts on floor 0 (src/game/floors/training.js): six one-screen bays, each with its lesson on screen, its
 // gate shut until its men are down, a death restarting only that bay. Then stage 1. Training opens no leaderboard run.
 // Usage: node tools/e2e-training.mjs [outDir]
@@ -11,7 +11,7 @@ const out = path.resolve(process.argv[2] || 'test-results/training'); fs.mkdirSy
 const server = http.createServer((req, res) => { const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(p)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(p).pipe(res); }).listen(0);
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-let fails = 0, checks = 0; const MIN_CHECKS = 14;
+let fails = 0, checks = 0; const MIN_CHECKS = 16;
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail ?? '')}`); };
 const errors = [];
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
@@ -95,6 +95,26 @@ const keys = await page.evaluate(() => {
   return { q, sh };
 });
 check('holding Q does nothing; holding Shift runs the Sandevistan', keys.q === false && keys.sh === true, keys);
+// 8. no replays in training. Stages keep
+// theirs (e2e-stages runs every stage with &replays and counts one per section). Same walk as e2e-stages.
+await page.goto(base + 'dist/index.html?play&test&replays&zone=0-1'); await page.waitForFunction(() => window.__game && window.__step && __game.zone);
+const rp = await page.evaluate(() => {
+  const g = __game, seen = []; let replays = 0, tape = false;
+  for (let k = 0; k < 12 && g.state === 'play' && g.floor.n === 0; k++) {
+    const z = g.zone; seen.push(z.id);
+    __step(25);
+    if (k === 1) { __killKit({ type: 'caught', by: { kind: 'thug', x: g.player.x + 10, y: g.player.y } }); let n = 0; while (g.state !== 'play' && n < 400) { tape = tape || !!g.tape; __step(1); n++; } __step(25); }
+    for (const e of g.enemies) if (e.zone === z.id) e.dead = true;
+    __step(3);
+    const nx = z.def.next, p = g.player; p.x = (nx.x0 + nx.x1) / 2; p.y = nx.y1 - 2; p.vx = 0; p.vy = 0;
+    for (let i = 0; i < 90 && g.zone === z && g.state === 'play' && !g.sceneReplay; i++) __step(1);
+    if (g.state === 'replay' || g.sceneReplay || g.replay) replays++;
+    for (let i = 0; i < 90 && g.state === 'door'; i++) __step(1);
+  }
+  return { seen, replays, tape, kept: (g.floor.n === 0 && g.floor.replays.length) || 0, floor: g.floor.n, zone: g.zone && g.zone.id, state: g.state };
+});
+check('with replays on, no training bay plays a replay, and the walk ends in stage 1', rp.replays === 0 && rp.seen.join() === '0-1,0-2,0-3,0-4,0-5,0-6' && rp.floor === 1 && rp.state === 'play', rp);
+check('a death in training plays no backward replay of the try', rp.tape === false, rp);
 check('no page errors', errors.length === 0, errors.slice(0, 5));
 await browser.close(); server.close();
 if (checks < MIN_CHECKS) { fails++; console.log(`FAIL  only ${checks} checks ran (< ${MIN_CHECKS})`); }

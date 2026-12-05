@@ -257,7 +257,7 @@ function tenementWindow(L, wx, fy, isLit, seed) {
   }
 }
 
-// ---------- wall clutter (Dec 3 detail pass: every wall carries small readable things) ----------
+// ---------- wall clutter ----------
 
 // A cluster of 2 to 4 overlapping posters and stickers, peeling, some with invented Hangul in faded ink.
 function posterCluster(L, x, y, seed) {
@@ -602,7 +602,7 @@ function dangerPlate(L, x, y) {
 }
 
 // ---------- background layers (sky, far towers, mid buildings) ----------
-// darker than the Dec 2 sky (Justin, Dec 3: closer to the refs in detail, but much darker, far fewer lights)
+// a dark, hazy sky
 const HAZE = { top: hex('#100f19'), band: hex('#382e40'), fog: hex('#342b3a'), tower: hex('#18171e'), warm: hex('#4a3438') };
 function hazeAt(y, h) {
   const t = y / h;
@@ -611,7 +611,7 @@ function hazeAt(y, h) {
 }
 function farLayerK(w, h, seed, opts = {}) {
   const L = createLayer(w, h, ART);
-  // Dec 3 renderer: far pixels at alpha 255 are sky (x0.1), alpha 250 glow (x1.1, then blurred into bokeh)
+  // far pixels at alpha 255 are sky (x0.1), alpha 250 glow (x1.1, then blurred into bokeh)
   const SKY = (x, y, c) => L.set(x, y, shade(c, 3.3), 255), GLOW = (x, y, c, k = 0.9) => L.set(x, y, shade(c, k), 250);
   const r = rng(seed);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -755,7 +755,7 @@ const MIDC = { body: hex('#0e0e14'), fog: hex('#19161f'), glass: hex('#26232f') 
 function midLayerK(w, h, seed, opts = {}) {
   const L = createLayer(w, h, ART);
   const r = rng(seed);
-  // Dec 3 renderer: mid glow pixels are x1.1 (was x0.55); the body stays a dim self-lit silhouette, windows glow
+  // mid glow pixels are x1.1 (was x0.55); the body stays a dim self-lit silhouette, windows glow
   const E = (x, y, c) => L.set(x, y, shade(c, 0.5), 250), EW = (x, y, c) => L.set(x, y, shade(c, 0.75), 250);
   const baseY = opts.horizon || h * 0.45;
   let x = 0;
@@ -916,7 +916,7 @@ function laundry(L, x0, y0, x1, y1, sag, seed) {
 }
 
 // ======================================================================================================
-// Justin's stage 3 (Dec 4 rebuild): k4 Out of the Block, k5 Electric Pits, k6 The Long Way Up. One plan per room,
+// Stage 3: k4 Out of the Block, k5 Electric Pits, k6 The Long Way Up. One plan per room,
 // in tiles (x1 and bot exclusive), used twice: tools/blockouts-k.mjs writes docs/blockouts/k4-k6.txt from it, and
 // the dressers below paint each piece, so the art and the collision never drift apart.
 //   bldg: solid from `top` to the room bottom   box: solid rows top..bot-1   walk: a one-way row (grating)
@@ -938,7 +938,7 @@ export const K_PLANS = {
       { id: 'S', k: 'bldg', x0: 120, x1: 164, top: 40 }, // the street
       { id: 'O', k: 'box', x0: 138, x1: 164, top: 0, bot: 34 }, // the overhang; out under it
     ],
-    notes: `Justin's stage 3 drawing 1, rebuilt Dec 4 at 2.7 screens: out of the block onto its roof (row 18), over the
+    notes: `Stage 3 drawing 1, built at 2.7 screens: out of the block onto its roof (row 18), over the
 gap (a fall is death) to roof 1 (row 24, a gunman on the water tank, live arcs under it), down a step to roof 2
 (row 27); under the billboard deck (row 20, two men on it) live arcs to roll through. Up the tower's fire escape
 (rows 23, 19) to its top (row 15), drop to the street (row 40, a brute with his back turned), out under the overhang.
@@ -958,7 +958,7 @@ Plain jumps, 4 tiles up at most, gaps 5 to 7.`,
       { id: 'ARC1', k: 'arc', x0: 88, x1: 89, top: 33, bot: 40 }, { id: 'ARC2', k: 'arc', x0: 148, x1: 149, top: 33, bot: 40 }, // arcs off the line's feeders, under it: roll
       { id: 'R', k: 'box', x0: 164, x1: 172, top: 0, bot: 14 }, { id: 'R2', k: 'box', x0: 164, x1: 172, top: 24, bot: 40 }, // the station block; out through its portal
     ],
-    notes: `Justin's stage 3 drawing 2, rebuilt Dec 4 at 2.9 screens: from the low step up onto the substation roof
+    notes: `Stage 3 drawing 2, built at 2.9 screens: from the low step up onto the substation roof
 (row 40). Two electric pits (cols 46-53 and 104-111): a touch is death, jump them. Under the elevated line two
 electric walls (live arcs, cols 88 and 148) from the line's feeders: roll through. Machine rooms (row 36) and gantries
 over the pits (row 32) hold men. Up: machine room 1 -> gantry 1 -> the high left deck (row 28) -> the bracket deck
@@ -980,7 +980,7 @@ over the pits (row 32) hold men. Up: machine room 1 -> gantry 1 -> the high left
       { id: 'FP', k: 'box', x0: 58, x1: 70, top: 30, bot: 32 }, // the floating platform
       { id: 'TLP', k: 'box', x0: 0, x1: 52, top: 26, bot: 29 }, // the skybridge to the exit (a laser on its right end)
     ],
-    notes: `Justin's stage 3 drawing 3 (the finale), rebuilt Dec 4 at 2.4 screens and 60 rows: from the low step (row
+    notes: `Stage 3 drawing 3 (the finale), built at 2.4 screens and 60 rows: from the low step (row
 52) over the chimney stacks and the hanging gantries (every gap is a fall to death; live arcs on the gantry and the
 right ledge under the sign deck: roll) to the right ledge (row 38), up the right building's fire escape (rows 34,
 30), then back left over the sign deck (row 30, a laser on its left end), the floating platform (row 30) and onto
@@ -1187,14 +1187,13 @@ function dressK1(room) {
   play.line(px(91) + 4, px(20) - 20, px(80) - 4, px(34), R.wire, 150); play.line(px(91) + 4, px(20) - 20, px(104) + 4, px(30), R.wire, 150);
   const mastLamp = { x: px(93) + 4, y: px(36) };
   play.rect(px(93), mastLamp.y - 1, 6, 2, shade(R.metal, 1.3)); play.rect(mastLamp.x - 1, mastLamp.y + 1, 4, 3, hex('#ffd8a0')); play.emit(mastLamp.x - 1, mastLamp.y + 1, 4, 3, 255);
-  // (Dec 3: the mast lamp no longer lights the drop; the bulb still glows)
 
   // --- the big tenement where the lookout walks, with its step ---
   const bigWins = tenement(play, px(104), px(128), px(30), bottom, 61, { lit: [2, 9] });
   tenement(play, px(128), px(130), px(41), bottom, 62, { edgeL: false });
   const teal = { x: px(104) + 10, y: px(37), w: 11, h: 34, kind: 'teal', seed: 23 }; // flush on the wall, out of the mast gap
   neonBox(play, teal);
-  // the teal sign glows but casts no light (Dec 3 darkness pass)
+  // the teal sign glows but casts no light
   fans.push(...[condenser(play, px(106), px(30)), condenser(play, px(106) + 21, px(30))]);
   stairHead(play, px(119), px(30), 30, 26, 12);
   laundry(play, px(110), px(30) - 26, px(119), px(30) - 24, 4, 7);
@@ -1238,7 +1237,7 @@ function dressK1(room) {
   // the way out east: a dark doorway in the wall with a caged bulb
   play.rect(w - 8, px(46), 8, px(5), hex('#0a090c'));
 
-  // --- Dec 3 detail: roof junk, dead blade signs, posters on the stair heads, more cables between buildings ---
+  // --- Detail: roof junk, dead blade signs, posters on the stair heads, more cables between buildings ---
   roofJunk(play, px(58), px(34), 3); roofJunk(play, px(70), px(34), 4);
   roofJunk(play, px(41) + 4, px(40), 5); roofJunk(play, px(19), px(6), 6);
   roofJunk(play, px(137) + 2, px(52), 7);
@@ -1336,7 +1335,7 @@ function dressK2(room) {
   neonBox(play, tower);
   lights.push({ id: 'tower', x: tower.x, y: tower.y, radius: 140, ...l3(NEON.amber, 0.7), haze: 0.6 });
 
-  // the lantern posts (Dec 3): each old grapple sign is now a scaffold tower with a sign box bolted to its far side and
+  // the lantern posts: each old grapple sign is now a scaffold tower with a sign box bolted to its far side and
   // an arm reaching out over the gap; main.js hangs a paper lantern off the arm's wire. Signs glow but cast no light.
   const kinds = ['teal', 'magenta', 'teal', 'magenta', 'teal', 'magenta', 'teal', 'magenta', 'amber'];
   const signs = room.grapplePoints.map((g, i) => {
@@ -1443,7 +1442,7 @@ function dressK2(room) {
   fans.push(condenser(play, px(186), base)); binBag(play, px(194), base, 9);
   steams.push(pipes(play, px(52), base, 16));
 
-  // Dec 3 detail: junk on the roofs, posters and dead blade signs on the east wall, sagging cables
+  // Detail: junk on the roofs, posters and dead blade signs on the east wall, sagging cables
   roofJunk(play, px(32) + 4, base, 22);
   bladeSign(play, px(199) + 10, px(60), 10, 36, 21); bladeSign(play, px(199) + 10, px(30), 10, 27, 22, 'magenta');
   posterCluster(play, px(203), px(44), 51); posterCluster(play, px(201), px(76), 52); tag(play, px(200), px(86), 24, 53);
@@ -1475,7 +1474,6 @@ function dressK3(room) {
   // the yard far below: set-back buildings and a half-built frame, sinking into fog over the wires
   gapFacade(play, px(15), px(191), px(46), yardY, 330, 0.3);
   // a concrete frame under construction in the drop: columns and floor slabs, rebar sticking up
-  // (Dec 3: taller, behind green safety netting so the slabs never read as floors; a hoarding sign on its scaffold)
   for (const [fx0, fx1, ft, sd] of [[px(40), px(100), px(40), 1], [px(150), px(185), px(44), 2]]) {
     for (let fy = ft; fy < yardY; fy += 24) { play.rect(fx0, fy, fx1 - fx0, 3, shade(FACE, 0.42)); play.rect(fx0, fy, fx1 - fx0, 1, shade(FACE, 0.6)); }
     for (let x = fx0; x <= fx1; x += 30) { play.rect(x, ft, 4, yardY - ft, shade(FACE, 0.38)); for (let k = 0; k < 3; k++) play.rect(x + k * 2 - 1, ft - 8, 1, 8, shade(R.rust, 0.8)); }
@@ -1501,7 +1499,7 @@ function dressK3(room) {
   // counterweight blocks stacked on jib B's west end (behind Kit), stencilled
   for (let k = 0; k < 3; k++) { const cx = px(112) + k * 12; play.rect(cx, px(30) - 10, 11, 10, shade(FACE, 0.8)); play.rect(cx, px(30) - 10, 11, 1, shade(FACE, 1.3)); play.px(cx + 5, px(30) - 6, hex('#8a7428')); }
 
-  // lantern lines (Dec 3; the old grapple hook lamps are gone): a trolley under a jib, or a line dropped from the
+  // lantern lines: a trolley under a jib, or a line dropped from the
   // crane apex ties, with a wire down to where main.js hangs its paper lantern. The lanterns bring their own light.
   const hooks = room.grapplePoints.map((g) => {
     let top = 0, cx = g.x;
@@ -1561,7 +1559,7 @@ function dressK3(room) {
   for (const x of [px(20), px(90), px(160)]) dangerPlate(play, x, yardY - 14);
   for (let y = yardY + 8; y < h; y++) for (let x = px(15); x < px(191); x++) play.px(x, y, shade(R.faceDark, 0.5 + hash2(x, y) * 0.1));
 
-  // Dec 3 detail: shipping containers and a site hut down in the yard, posters on the hoardings, junk on the roofs
+  // Detail: shipping containers and a site hut down in the yard, posters on the hoardings, junk on the roofs
   for (const [cx0, cw_, ch_, col, lvl] of [[px(18), 48, 20, hex('#3a2a2a'), 0], [px(18) + 6, 40, 20, hex('#24343e'), 1], [px(66), 48, 20, hex('#2e3a2a'), 0],
     [px(116), 48, 20, hex('#3a3024'), 0], [px(122), 40, 20, hex('#3a2a34'), 1], [px(166), 48, 20, hex('#24303a'), 0]]) {
     const cy0 = yardY - ch_ * (lvl + 1) - 2;
@@ -1781,7 +1779,7 @@ function finish(room, ly, lights, life) {
 }
 
 // ======================================================================================================
-// Stage 3 rebuild (Dec 4): painters shared by k4-k6, then one dresser per room. Every solid piece of K_PLANS is
+// Stage 3 rebuild: painters shared by k4-k6, then one dresser per room. Every solid piece of K_PLANS is
 // painted as a real thing: tenement roofs, a water tank, a billboard, fire escapes, a tower, a street arcade, a
 // substation roof with live pits, machine rooms, gantries hung from an elevated line, chimney stacks, scaffolds, a
 // big neon sign box, a skybridge. Amber and magenta key lights, the rest near-black, a lit wet lip on every surface.
@@ -2033,7 +2031,7 @@ function dressK4(room) {
   lights.push({ id: 'street', x: sl.x, y: sl.y, radius: 104, ...LAMP, haze: 0.7, cone: 0.3, dirX: 0, dirY: 1 });
   binBag(play, px(P.O.x0) - 20, px(P.S.top), 10); bucket(play, px(P.O.x0) - 8, px(P.S.top), hex('#6a3a2a'));
 
-  // Dec 4 detail: posters, tags, blade signs and cables between the roofs
+  // Detail: posters, tags, blade signs and cables between the roofs
   posterCluster(play, px(P.B.x0) + 70, px(P.B.top) + 30, 71); posterCluster(play, px(P.C.x0) + 150, px(P.C.top) + 26, 72);
   tag(play, px(P.B.x1) - 60, px(P.B.top) + 52, 26, 73); tag(play, px(P.C.x0) + 40, px(P.C.top) + 44, 22, 74);
   bladeSign(play, px(P.B.x1) - 12, px(P.B.top) + 10, 9, 27, 75); bladeSign(play, tw0 - 12, px(P.C.top) + 12, 9, 30, 76, 'teal');

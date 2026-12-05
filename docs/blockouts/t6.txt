@@ -68,7 +68,7 @@
 ################################################################################################################################################################
 ################################################################################################################################################################
 ---
-# Justin's stage 4 drawing 2 (Dec 4): the offset slabs as four storeys. Basement row 60, storey 1 row 44 (36..147),
+# Stage 4 drawing 2: the offset slabs as four storeys. Basement row 60, storey 1 row 44 (36..147),
 # the hall row 28 (0..100, stair hole 36..43), top floor row 12 (56..143). Stairs are one-way landings 4 rows apart:
 # down from the back door (left), stairwell 149..158 (basement to storey 1), the hole (storey 1 to the hall), the
 # atrium stair 106..136 and the fire stairs 144..158 (storey 1 to the top). Shutters at 80 (basement) and 84 (storey 1).

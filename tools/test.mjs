@@ -12,7 +12,7 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const tools = path.join(root, 'tools');
 const CORE = ['check-floors', 'check-pits', 'e2e-zones', 'e2e-combat', 'e2e-stages']; // static level checks, then the flow every change can break: zone restarts, combat, stage ends
 const args = process.argv.slice(2);
-// Dec 2-3 room-mode playthroughs of rooms no floor uses any more (m1-m3, k1-k3, s1-s4, t1-t4): kept to run by name,
+// Room-mode playthroughs of rooms no floor uses any more (m1-m3, k1-k3, s1-s4, t1-t4): kept to run by name,
 // left out of --all (they had been passing vacuously; run directly they fail or time out on the retired rooms).
 const LEGACY = ['e2e-k', 'e2e-m', 'e2e-s', 'e2e-t'];
 const all = fs.readdirSync(tools).filter((f) => /^(e2e|check)-.*\.mjs$/.test(f)).map((f) => f.replace('.mjs', '')).sort();

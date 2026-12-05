@@ -546,7 +546,7 @@ function windowCity(L, x, y, w, h, blinds = 0.5) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Detail kit (Dec 3 pass): small readable things for every wall and floor. Everything here is unlit paint (no
+// Detail kit: small readable things for every wall and floor. Everything here is unlit paint (no
 // lights); a few bits glow faintly (emissive) so the screen stays dark with 1-3 key lights.
 
 const K = {
@@ -801,7 +801,7 @@ function drawHazards(room, dyn, cam, t, style) {
   }
 }
 
-// Live arcs (stage 4, Dec 4): a curtain of crawling blue-white bolts. Only a roll gets through, so it must read as
+// Live arcs (stage 4): a curtain of crawling blue-white bolts. Only a roll gets through, so it must read as
 // electric and see-through, never as a wall.
 function drawArc(dyn, z, sx, sy, t) {
   const f = Math.floor(t * 20);
@@ -1117,7 +1117,7 @@ function dressT2(room) {
   hoseCabinet(play, 560, 420); vending(play, 680, 488); lights.push({ x: 692, y: 460, radius: 60, ...rgb(LIGHT.cool, 0.6), haze: 0.3 });
   // F1: lobby. Mailboxes, a guard desk with CCTV screens, terrazzo
   mailboxes(play, 250, 570); guardDesk(play, 520, 632); lights.push({ x: 540, y: 594, radius: 70, ...rgb(LIGHT.cool, 0.7), haze: 0.3 });
-  // Dec 3 detail: every floor gets its own small things
+  // Detail: every floor gets its own small things
   // F4: banners, scrolls, frames, a clock, tea table, vases, shoe rack and umbrellas at the doors, liquor crates
   banner(play, 226, 52, 14, 64, 71); banner(play, 708, 52, 14, 64, 75);
   hangScroll(play, 344, 64, 81); hangScroll(play, 446, 64, 84);
@@ -1418,7 +1418,7 @@ function dressT3(room) {
   lights.push({ x: (CAB0 + CAB1) >> 1, y: CEIL + 6, radius: 150, ...rgb(LIGHT.warm, 0.9), haze: 0.7, cone: 0.55, dirX: 0, dirY: 1 });
   play.rect(1080, CEIL + 2, 9, 4, P.steelD); play.rect(1082, CEIL + 6, 5, 2, P.warm); play.emit(1082, CEIL + 6, 5, 2, 255);
 
-  // Dec 3 detail: grime, cracks and water stains on the jade plaster; under the balcony a dim bar; sideboards with
+  // Detail: grime, cracks and water stains on the jade plaster; under the balcony a dim bar; sideboards with
   // bottles and vases along the wainscot; frames, a clock, a gong; ceiling fans (spun in drawDyn)
   const r2 = rng(500);
   for (let k = 0; k < 22; k++) crack(play, r2.int(20, room.w - 20), r2.int(CEIL + 10, FLOOR - 70), r2.int(6, 18), 600 + k);
@@ -1468,7 +1468,7 @@ function dressT3(room) {
   cabinet(play, CAB0, CABT, CAB1, FLOOR);
   edges(room, S, { lip: hex('#8a7058'), wet: 110, skip: (x, y) => (y >= 28 && y <= 30 && x < 70) || (x >= 130 && x <= 140 && y > 12) });
   for (const [a, b] of tables) for (let x = a; x < b; x++) { play.px(x, 232, shade(P.felt, 1.9)); play.px(x, 233, shade(P.felt, 1.3)); }
-  for (const [a, b] of tables) for (let y = 232; y < FLOOR; y++) { play.px(a, y, shade(P.woodL, 1.25)); play.px(b - 1, y, shade(P.woodD, 0.5)); } // lit corners: a solid block, not wall art (fun check)
+  for (const [a, b] of tables) for (let y = 232; y < FLOOR; y++) { play.px(a, y, shade(P.woodL, 1.25)); play.px(b - 1, y, shade(P.woodD, 0.5)); } // lit corners: a solid block, not wall art
   for (const [a, b] of tables) { play.aux(a, 232, 0, 90); play.aux(b - 1, 232, 0, 90); for (let x = a; x < b; x += 2) play.aux(x, 232, 0, 60); } // the felt lip glows faintly
   for (let x = CAB0 - 4; x < CAB1 + 4; x++) { play.px(x, CABT, hex('#b08a5a')); play.px(x, CABT + 1, P.goldD); }
   for (const g of room.checkpoints.slice(1)) { cageLamp(play, g.x, g.y - 40, true); lights.push({ x: g.x, y: g.y - 36, radius: 60, ...rgb(LIGHT.warm, 0.6), haze: 0.3 }); }
@@ -1589,7 +1589,7 @@ function dressT4(room) {
   for (let k = 0; k < 3; k++) washer(play, 420 + k * 34, 336);
   linenShelf(play, 500, 1056); linenShelf(play, 40, 720); boiler(play, 640, 528);
   for (const [x, y] of [[300, 400], [100, 780], [480, 980]]) meterBox(play, x, y, 3);
-  // Dec 3 detail: level stencils, ducts, fuse panels, extinguishers, placards at the live wires, posters, tags,
+  // Detail: level stencils, ducts, fuse panels, extinguishers, placards at the live wires, posters, tags,
   // linen cages, hanging (dead) work lamps
   for (const [i, [c, f]] of LV.entries()) {
     stencil(play, 'B' + (i + 1), i % 2 ? 690 : 190, c + 36, 6, hex('#a08a30'), 110);
@@ -1752,7 +1752,7 @@ function boiler(L, x, floor) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Stage 4 rooms t5, t6, t7 (Justin's Dec 4 drawings). Geometry comes from t-geo.js; these builders paint around it.
+// Stage 4 rooms t5, t6, t7. Geometry comes from t-geo.js; these builders paint around it.
 
 const g4 = (id, tag) => T_GEO[id].pieces.find((p) => p[5] === tag); // [char, x0, x1, y0, y1, tag] in tiles
 const box4 = (id, tag) => { const p = g4(id, tag); return { x0: px(p[1]), x1: px(p[2] + 1), y0: px(p[3]), y1: px(p[4] + 1) }; };
@@ -1801,7 +1801,7 @@ function dish(L, x, base) {
   L.line(x - 1, base - 10, x + 5, base - 12, P.steelD); L.rect(x - 1, base - 6, 2, 6, P.steelD);
 }
 
-// Practical light spill baked into the paint (Dec 4 polish): every light a room lists also warms the wall and floor
+// Practical light spill baked into the paint: every light a room lists also warms the wall and floor
 // around its source a little (tint + emissive falloff). The renderer only keeps about 23 dynamic lights minus the
 // enemies on screen, so in a crowded section most lamps would otherwise light nothing. Sky (alpha 0) is left alone.
 function bakeLights(L, lights, k = 1, reach = 0.6) {
@@ -1899,7 +1899,7 @@ function dressT5(room) {
   towerFacade(play, t2.x0, t2.y0, t2.x1, t2.y1, 32, (x) => x < tower.x1 + 6);
   towerFacade(play, t1.x0, t1.y0, t1.x1, t1.y1, 33, (x) => x < tower.x1 + 6);
   towerFacade(play, tower.x0, tower.y0, tower.x1, tower.y1, 34, () => true);
-  // polish (Dec 4): the annex is a lived-in block at night, not a black mass: lit flats, two neon boards on its face
+  // polish: the annex is a lived-in block at night, not a black mass: lit flats, two neon boards on its face
   for (const b of [roof, t2, t1]) litWindows(play, lights, b.x0 + 40, b.y0, b.x1, b.y1, 5 + b.y0, 0.24);
   bigSign(play, 300, t2.y0 + 12, 4, 23);
   lights.push({ x: 312, y: t2.y0 + 52, radius: 130, ...rgb(LIGHT.red, 0.8), haze: 0.6 });
@@ -2144,7 +2144,7 @@ function dressT6(room) {
   // -- storey 1: offices --------------------------------------------------------------------------------------
   const F1 = s1.y0;
   for (const dx of [380, 520, 700]) desk(play, dx, F1, dx);
-  // polish (Dec 4): wall sconces down the office floor and light spilling out of an open office door
+  // polish: wall sconces down the office floor and light spilling out of an open office door
   for (let sx = 372; sx < s2.x1 - 20; sx += 110) { play.rect(sx - 2, F1 - 58, 6, 2, P.steelD); play.rect(sx - 1, F1 - 56, 4, 4, hex('#f0e0b0')); play.emit(sx - 1, F1 - 56, 4, 4, 255); lights.push({ x: sx + 1, y: F1 - 54, radius: 80, ...rgb(LIGHT.lamp, 0.6), haze: 0.4, baked: true }); }
   { const dx = 790; play.rect(dx - 2, F1 - 50, 22, 50, P.woodD); for (let y = F1 - 48; y < F1; y++) for (let x = dx; x < dx + 18; x++) { play.px(x, y, mix(hex('#e8c890'), hex('#a07040'), (y - F1 + 48) / 48)); play.aux(x, y, 0, 120); } lights.push({ x: dx + 9, y: F1 - 20, radius: 90, ...rgb(LIGHT.warm, 0.7), haze: 0.5, baked: true }); }
   filing(play, 470, F1); filing(play, 484, F1); copier(play, 600, F1); waterCooler(play, 760, F1);
@@ -2165,7 +2165,7 @@ function dressT6(room) {
   for (const tx of [410, 640]) { const lp = pendant(play, tx, s3.y1 + 30, s3.y1); lights.push({ x: lp.x, y: lp.y, radius: 120, ...rgb(LIGHT.lamp, 0.95), haze: 0.6, cone: 0.35, dirX: 0, dirY: 1 }); }
   shrineSmall(play, 30, FH); lights.push({ x: 50, y: FH - 24, radius: 70, ...rgb(LIGHT.red, 0.8), haze: 0.4 });
   for (const lx of [100, 180, 260, 360]) { lantern(play, lx, CEIL + 50, CEIL); lights.push({ x: lx, y: CEIL + 50, radius: 70, ...rgb(LIGHT.red, 0.6), haze: 0.4, baked: true }); }
-  // polish (Dec 4): paper-screen windows lit from the rooms behind the hall, sconces under the mezzanine
+  // polish: paper-screen windows lit from the rooms behind the hall, sconces under the mezzanine
   for (const wx of [40, 380, 700]) { const wy = wx === 700 ? s3.y1 + 14 : CEIL + 110; for (let j = 0; j < 30; j++) for (let i = 0; i < 26; i++) { const fr = i % 9 === 0 || j % 10 === 0; play.px(wx + i, wy + j, fr ? P.woodD : mix(hex('#e0c890'), hex('#b08850'), j / 30)); if (!fr) play.aux(wx + i, wy + j, 0, 110); } lights.push({ x: wx + 13, y: wy + 15, radius: 80, ...rgb(LIGHT.warm, 0.6), haze: 0.4, baked: true }); }
   for (const sx of [96, 200]) { play.rect(sx, mezz.y1 + 8, 4, 6, P.gold); play.rect(sx + 1, mezz.y1 + 9, 2, 4, P.warm); play.emit(sx + 1, mezz.y1 + 9, 2, 4, 255); lights.push({ x: sx + 2, y: mezz.y1 + 12, radius: 70, ...rgb(LIGHT.warm, 0.7), haze: 0.4, baked: true }); }
   const hallSign = bigSign(play, 240, CEIL + 8, 4, 29, P.jadeTube, P.jadeGlow);

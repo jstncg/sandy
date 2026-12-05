@@ -1,4 +1,4 @@
-// tools/verify-live.mjs passes only when the live page carries this build's stamp (daily review, Dec 5).
+// tools/verify-live.mjs passes only when the live page carries this build's stamp.
 // Serves a fake "live site" locally: once with the fresh dist/index.html, once with an older stamp.
 // Usage: node tools/check-verify-live.mjs
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { execFile, execFileSync } from 'node:child_process';

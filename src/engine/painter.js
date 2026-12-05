@@ -258,8 +258,7 @@ const GLYPHS = {
   ',': '000000000010100', '(': '010100100100010', ')': '010001001001010', '=': '000111000111000', '%': '101001010100101', '$': '011110010011110', '<': '001010100010001', '>': '100010001010100',
 };
 export function textWidth(s) { return s.length * 4 - 1; }
-// The hi-res HUD font (Justin, Dec 5: "make the fonts less pixel-y ... increase the number of pixels used so they look
-// like much better letters"). A layer at art scale 3 with L.hiText draws each letter as a 12k x 15k art-px glyph in
+// The hi-res HUD font: smoother letters with more pixels per glyph. A layer at art scale 3 with L.hiText draws each letter as a 12k x 15k art-px glyph in
 // the same 4k x 5k world-px cell as the 3x5 font, so every layout (textWidth) is unchanged. LOW quality (art 1) keeps
 // the 3x5 font. Glyphs: src/engine/font-hi.js (tools/gen-font.mjs).
 const HI_GLYPH = {};

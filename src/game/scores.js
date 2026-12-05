@@ -1,8 +1,7 @@
-// Speedrun leaderboard (Justin, Dec 4: "people can sign up with a username and then they will appear on the
-// scoreboard", "a global leaderboard everytime", then "it should just be a timer for speed. theres no score"). Pick a
-// name once on the title (no password: the server hands back a token kept in localStorage), every stage start opens a
-// run on the server, every stage clear sends its time, and the boards show on the title, each stage's results card and
-// the end card. The only number in play is the clock, top left.
+// Speedrun leaderboard: one global board per stage, ranked by time only (there is no score). Pick a name once on the
+// title (no password: the server hands back a token kept in localStorage), every stage start opens a run on the
+// server, every stage clear sends its time, and the boards show on the title, each stage's results card and the end
+// card. The only number in play is the clock, top left.
 // The API is worker/index.js on the same origin. With no server (local file server, tests) it all quietly says OFFLINE.
 // ?scoresmock fills the boards with made-up rows (mockups and UI tests), ?signup shows the sign-up box under ?test.
 import { NAME_MAX, cleanName, nameProblem } from './names.js';
@@ -46,7 +45,7 @@ export function createScores(params) {
   // ---------- boards ----------
   async function refreshOverall() { const j = await call('board'); if (j.offline) S.status = 'offline'; else if (!j.error) { S.overall = j; S.status = 'ok'; } }
   async function refreshStage(n) { const j = await call('board?stage=' + n); if (!j.offline && !j.error) S.stage[n] = j; }
-  // the LEADERBOARD page (Justin, Dec 5): the full run and every stage's board, the Collector and ??? included
+  // the LEADERBOARD page: the full run and every stage's board, the Collector and ??? included
   function refreshAll() { refreshOverall(); for (let n = 1; n <= STAGE_COUNT; n++) refreshStage(n); }
   // the record on one board, for the page's list: the fastest full run (all stages) or the stage's fastest time
   function record(key) {
@@ -231,7 +230,7 @@ export function createScores(params) {
     else center(ui, S.me.name + (run ? ': NO STAGES CLEARED YET' : ': NOT CLEARED YET'), x + w / 2, fy, TEAL);
     return h;
   }
-  // During play: the stage clock, top left. Nothing else (no score: Justin, Dec 4).
+  // During play: the stage clock, top left. Nothing else.
   function drawHud(ui, timeMs) {
     ui.bigText(ui.hud, fmtClock(timeMs), 8, 8, 2, WHITE);
   }

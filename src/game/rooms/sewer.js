@@ -1,4 +1,4 @@
-// The sewers under Triad Tower (floor 6, Justin Dec 3): where the Ronin waits after the Collector falls.
+// The sewers under Triad Tower: where the Ronin waits after the Collector falls.
 // One screen (60x34 tiles), dark: old brick vaults, two tunnel mouths, a shallow channel of green-lit water across the
 // floor, grated catwalks at two heights, a solid shelf high on each wall (perches and wall-jump kick points), a manhole
 // shaft that drops a cold beam into the middle, sodium cage lamps. All drawn in code. ronin.js reads room.arena.

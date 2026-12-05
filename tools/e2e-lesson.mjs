@@ -1,4 +1,4 @@
-// The 1-1 deflect lesson (Justin, Dec 4 pm: "can u teach users to deflect bullets"). Plays it: the street is blocked at
+// The 1-1 deflect lesson. Plays it: the street is blocked at
 // the wall until a shot goes back, the gunman's shots can't kill Kit, nobody else hears them, one slash at the shot
 // ends the lesson for good and kills the gunman, and the way on opens. Usage: node tools/e2e-lesson.mjs
 import { createRequire } from 'node:module';
@@ -55,7 +55,7 @@ check('nobody else hears the lesson shots', r.othersCalm, r);
 check('one slash at the shot ends the lesson and the returned shot drops the gunman', r.done && r.deflected === 1 && r.gunDead, r);
 check('then the street is open', r.pastWall > r.wall + 20, r);
 check('the lesson stays done after a restart', r.hint && r.doneAfterRestart, r);
-// The movement lesson at the start of 1-1 (Justin, Dec 4: "in the beginning there's no S to roll to teach the user"):
+// The movement lesson at the start of 1-1:
 // A/D MOVE, then SPACE JUMP, then S + A/D ROLL, each retiring once Kit has done it.
 const mp = await browser.newPage({ viewport: { width: 960, height: 540 } });
 mp.on('pageerror', (e) => errors.push(e.message));

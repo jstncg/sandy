@@ -1,15 +1,15 @@
-// ??? (the Ronin), the last fight (floor 6, the sewers). Justin's Dec 4 design. Step-driven (?play&test&deadwait&secret)
+// ??? (the Ronin), the last fight (floor 6, the sewers). Step-driven (?play&test&deadwait&secret)
 // with real DOM input:
 // - floor 6 is the sewers and he is there; the Collector's floor (5) goes on to it
-// - every movement number is Kit's x 1.0 (read from tuning.js; Justin, Dec 4: as fast as Kit)
+// - every movement number is Kit's x 1.0
 // - he never stands still, climbs to every perch, drops back down; in normal time Kit cannot hurt him; his lunge kills
 // - his Sandevistan: missed window (off, held from before, late) = he is through Kit; a slow reaction still makes it
 // - matched: he walks at Kit at a normal pace while the world crawls; Kit's cut knocks him back dazed; a second cut
 //   lands a hit and he shoves Kit off (Kit's slow snaps off); a parry of his strike dazes him too; letting go of Shift
 //   mid-round gets Kit cut
-// - 5 rounds bring him to one hit from done; windows tighten every round (Dec 4 pm), and a miss in the finale round
+// - 5 rounds bring him to one hit from done; windows tighten every round, and a miss in the finale round
 //   retries from the finale
-// - the finale (Dec 4 pm): the daze, then Kit's swing freezes time and the screen goes black and white except him; he
+// - the finale: the daze, then Kit's swing freezes time and the screen goes black and white except him; he
 //   walks in front of Kit, round behind him, twirls, winds up slowly; PRESS SHIFT for 1.5 s (missing it kills Kit and
 //   the retry starts at the cinematic); a real 5.5 s mash: about 5 clicks/s loses (retry at the cinematic), 7.5 wins;
 //   both thrown apart, his line, he leaves, the game ends
@@ -81,7 +81,7 @@ const colourBase = await colourFrac();
 await ev(async () => { const m = await import('/src/game/ronin.js'), t = await import('/src/game/tuning.js'); window.__R = m.RONIN; window.__T = t.T; });
 const RON = await ev(() => ({ ...__R }));
 
-// 0. Justin, Dec 4 (later): "i want to make ??? as fast as me": every movement stat is Kit's x 1.0 (tuning.js)
+// 0. he is as fast as Kit: every movement stat is Kit's x 1.0 (tuning.js)
 const ratio = await ev(() => {
   const R = __R, T = __T, pairs = { RUN: T.RUN, ACC: T.ACCEL, JUMP: T.JUMP, MAX_FALL: T.MAX_FALL, WJ_VX: T.WALL_JUMP_AWAY_VX, WJ_VY: T.WALL_JUMP_VY, ROLL: T.ROLL_SPEED, SLIDE: T.ROLL_SPEED, AIR_DASH: T.ROLL_SPEED, SANDE_RUN: T.RUN };
   const r = {}; for (const [k, v] of Object.entries(pairs)) r[k] = +(R[k] / v).toFixed(6);
@@ -133,7 +133,7 @@ const down = await ev(() => {
   return { secs };
 });
 check('he drops through a catwalk to get back down to Kit', down.secs !== null && down.secs < 2, down);
-// Justin, Dec 4: camping the top platform. The Ronin is held on the floor (as if his climb failed); after STALL_T he
+// camping the top platform. The Ronin is held on the floor (as if his climb failed); after STALL_T he
 // crouches (superTell), leaps all the way up (superJump), lands on Kit's perch and keeps hunting there.
 const camp = await ev(() => [['high catwalk', 240, 160, 120], ['left wall shelf', 40, 160, 150], ['right wall shelf', 440, 160, 330]].map(([name, x, y, rx]) => {
   const { p, r } = __setup(x, y, rx, null, { invuln: 99 }); const fy = r.ar.floorY;
@@ -179,10 +179,10 @@ const kill = await ev(() => {
 check('his slash lunge kills Kit (a slice death)', kill.died && (!kill.cause || kill.cause === 'slice'), kill);
 const rs = await ev(() => { const g = __game; g.ronin.hits = 2; __step(30); __click(240, 200); for (let i = 0; i < 240 && g.state !== 'play'; i++) __step(1); __step(2); return { state: g.state, hits: g.ronin.hits, rstate: g.ronin.state }; });
 check('a death restarts the whole fight (no hits on him)', rs.state === 'play' && rs.hits === 0, rs);
-// Justin, Dec 5: "make him chase down the player more. so if the player is in the middle platform, don't just run at the
+// "make him chase down the player more. so if the player is in the middle platform, don't just run at the
 // bottom. immediately jump up and slash ... that way it will be harder for the players to cheese". Kit stands still on a
 // catwalk; the Ronin starts on the floor (right under Kit, or 100 px off) and must cut him down by movement alone (no
-// anti-camping leap, no Sandevistan) within 1 s. Before Dec 5 he ran off to climb a side catwalk: 1.1 to 1.7 s to reach
+// anti-camping leap, no Sandevistan) within 1 s. He used to run off to climb a side catwalk: 1.1 to 1.7 s to reach
 // the middle catwalk, longest from right under it.
 const chase = await ev(() => {
   const out = [];
@@ -219,7 +219,7 @@ const miss = await ev(() => {
 });
 check("missed window (off / pressed late): a 0.42 s tell, then he's through Kit and Kit dies when the 0.5 s window closes", ['off', 'late'].every((m) => !miss[m].matched && miss[m].tellSecs >= 0.37 && miss[m].tellSecs <= 0.47 && miss[m].diedAfter >= 0.45 && miss[m].diedAfter <= 0.56 && miss[m].jumped > 50), miss);
 check('a slow reaction (Shift 0.4 s after the tell starts) still makes the first window', miss.slow.matched, miss.slow);
-// Justin, Dec 5: "the ronin should never use his sandy when the user is in sandy ... the user needs to sandy then unsandy
+// "the ronin should never use his sandy when the user is in sandy ... the user needs to sandy then unsandy
 // then sandy in the span of 0.x seconds". His tell is due, but Kit is holding his own slow time: he waits, and flashes
 // blue only RONIN.SANDE_CLEAR s after Kit lets go.
 const held = await ev(() => {
@@ -267,7 +267,7 @@ const rd = await ev(() => {
   __step(10); const knock = Math.round(Math.abs(r.x - rxCut));
   const c2 = __chaseCut(); const pxHit = p.x, hits2 = r.hits - h0, st2 = r.state;
   __step(20); const shoved = Math.round(Math.abs(p.x - pxHit)), slowAfter = g.slow.on, lock = g.slow.lock, alive = !__dead();
-  // Kit stands idle next to him after this, so he cuts Kit down (since Dec 5 he can't flash blue in the beat after Kit's
+  // Kit stands idle next to him after this, so he cuts Kit down (he can't flash blue in the beat after Kit's
   // slow ends, so he lunges); keep Kit safe so the next check starts alive
   __key('ShiftLeft', false); for (let i = 0; i < 40; i++) { p.invuln = 99; __step(1); } p.invuln = 0;
   return { matched, walk, k, c1, dazed, hits1, knock, c2, hits2, st2, shoved, slowAfter, lock, end: r.state, alive };
@@ -311,8 +311,8 @@ const r5 = await ev(() => {
 });
 check('5 rounds: after the 5th hit he is one hit from done (bar at 1/6) and the fight goes on', r5.hits === 5 && Math.abs(r5.frac - 1 / 6) < 0.01 && r5.alive && r5.state !== 'parting', r5);
 
-// 9. the finale window is tighter: his tell is 0.317 s and the window 0.37 s; Shift at 0.5 s misses (Kit dies) and the
-//    retry restarts the whole fight at full health (Justin, Dec 4 evening: "it should reset his hp all the time")
+// 9. the finale window is tighter: his tell is 0.317 s and the window 0.33 s; Shift at 0.5 s misses (Kit dies) and the
+//    retry restarts the whole fight at full health
 const fw = await ev(() => {
   const { r } = __setup(140, null, 330, null, { sande: 0, actT: 0 });
   let tell = 0; for (let i = 0; i < 120 && r.state !== 'sandeTell'; i++) __step(1);
@@ -322,10 +322,10 @@ const fw = await ev(() => {
   __restart(); const g = __game; out.hitsAfter = g.ronin.hits; out.checkpoint = g.ronin.checkpoint; out.state = g.state;
   return out;
 });
-check('finale: a tighter window (0.317 s tell, 0.37 s window); Shift at 0.5 s is too late and Kit dies', !fw.matched && fw.tellSecs >= 0.29 && fw.tellSecs <= 0.35 && fw.diedAt >= 0.34 && fw.diedAt <= 0.42, fw);
+check('finale: a tighter window (0.317 s tell, 0.33 s window); Shift at 0.5 s is too late and Kit dies', !fw.matched && fw.tellSecs >= 0.29 && fw.tellSecs <= 0.35 && fw.diedAt >= 0.31 && fw.diedAt <= 0.365, fw);
 check('a death in the finale restarts the whole fight with his health full (no finale checkpoint)', fw.state === 'play' && fw.hitsAfter === 0 && !fw.checkpoint, fw);
 
-// 10. the finale (Dec 4 pm): the round's daze, then Kit's swing freezes time and the screen goes black and white
+// 10. the finale: the round's daze, then Kit's swing freezes time and the screen goes black and white
 //     except him; he walks in front of Kit, holds, walks round behind him, twirls, winds up slowly; then PRESS SHIFT
 const fz = await ev(() => {
   const { p, r, g } = __setup(140, null, 330, null, { sande: 0, actT: 0 }); r.hits = 5;
@@ -407,7 +407,7 @@ const end = await ev(() => {
 });
 check('then both are thrown apart, he says his line, leaves, and the game ends', end.line === 'WE CAN CONTINUE THIS ANOTHER TIME..' && end.gone > 0 && end.end === 'end', end);
 
-// 12. beating the Collector ends on THANKS FOR PLAYING with two choices (Justin, Dec 4): EXIT TO MAIN MENU or FIGHT ???;
+// 12. beating the Collector ends on THANKS FOR PLAYING with two choices: EXIT TO MAIN MENU or FIGHT ???;
 // FIGHT ??? (arrow down, Enter) leads into the sewers to face him
 const fl = await ev(() => {
   const g = __game; if (!window.__goOn) return { hook: false };
@@ -420,7 +420,7 @@ check('beating the Collector shows the thanks card with FIGHT ???, which leads i
 const ex = await ev(() => { const g = __game; __goOn(5); __step(60); const end = g.state; __key('Enter', true); __step(1); __key('Enter', false); __step(3); return { end, sel: g.endSel, state: g.state }; });
 check('the first choice on the thanks card, EXIT TO MAIN MENU, goes back to the title', ex.end === 'end' && ex.state === 'title', ex);
 check('no page errors', !errors.length, errors.slice(0, 3));
-// movement ratios (Justin, Dec 4): Kit is faster than every enemy, and the ??? is exactly as fast as Kit in every stat
+// movement ratios: Kit is faster than every enemy, and the ??? is exactly as fast as Kit in every stat
 {
   const { T } = await import(path.join(root, 'src/game/tuning.js'));
   const { RONIN, SLOWER } = await import(path.join(root, 'src/game/ronin.js'));

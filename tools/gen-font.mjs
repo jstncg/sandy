@@ -1,5 +1,5 @@
-// Dev-only: rasterizes the HUD font into src/engine/font-hi.js (Justin, Dec 5: the 3x5 letters looked "completely
-// 8-bit" next to the 3x art; he wants pixel letters with many more pixels). Each glyph is drawn into a 12k x 15k art-px
+// Dev-only: rasterizes the HUD font into src/engine/font-hi.js (the 3x5 letters looked crude next to the 3x art,
+// so these are pixel letters with many more pixels). Each glyph is drawn into a 12k x 15k art-px
 // cell (k = 1..3, the old 3x5 cell's 4 x 5 world px at ART 3), hard-thresholded so it stays crisp pixels, no blur.
 // Font: JetBrains Mono ExtraBold (SIL Open Font License 1.1), only rendered to bitmaps here; nothing of it ships but
 // the bitmaps. Usage: node tools/gen-font.mjs [family] [weight]

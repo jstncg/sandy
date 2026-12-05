@@ -1,6 +1,5 @@
-// Floor 2, The Stacks: Justin's own layout (Dec 4), from his three drawings, rebuilt Dec 4 pm much wider (2.5 screens
-// each, 150 tiles) with more men, gunmen added, and a hand-built interior (district-s.js s5-s7). His drawings set the
-// beats; spacing is ours: every climb is a plain jump of 4 tiles up (Kit jumps 6), proven by tools/check-reach.mjs.
+// Floor 2, The Stacks: from three hand drawings, each section 2.5 screens wide (150 tiles), with a hand-built
+// interior (district-s.js s5-s7). The drawings set the beats; spacing is tuned in code: every climb is a plain jump of 4 tiles up (Kit jumps 6), proven by tools/check-reach.mjs.
 // This stage: shutter doors (slash one open on a man behind it and the flying panel kills him), corridors in the back
 // wall that alerted men use to change storeys, a switch that kills an electric wall, and the first gunmen.
 const T = (x, y, face, patrol = null) => ({ kind: 'thug', x, y, face, patrol, turnEvery: patrol ? 0 : undefined });
@@ -12,7 +11,7 @@ const corridor = (id, x, y, to) => ({ kind: 'corridor', id, x, y, to });
 export const FLOOR = {
   id: 2, name: 'THE STACKS', sub: 'BREAK IN, GET OUT',
   zones: [
-    // 2-1 (his drawing 1, room s5, 150x36): in from the alley through the back door (a man right behind it), the back
+    // 2-1 (drawing 1, room s5, 150x36): in from the alley through the back door (a man right behind it), the back
     // hall, up the switchback stairwell. Ground floor: the workshop past a second shutter, a gunman up on the cutting
     // gantry. Upper floor: the stair lobby, a shutter into the gambling den (a gunman on the dais), the arch into the
     // office (a gunman by the window). Corridors link the storeys: alerted men come up or down to Kit. Every man
@@ -23,7 +22,7 @@ export const FLOOR = {
       entry: { x: 16, y: 256 },
       gate: { tx: 149, ty: 10, tw: 1, th: 6 },
       next: { x0: 1192, y0: 80, x1: 1208, y1: 128 },
-      // Dec 4 slow-time pass: a shutter at tile 50 and one corridor pair (not two) split the floors into pockets, so one
+      // a shutter at tile 50 and one corridor pair (not two) split the floors into pockets, so one
       // alarm no longer brings both storeys. S4: the workshop gantry gunman fires as Kit comes through door 84: send the
       // shot back into him. S5: the dais gunman and the office gunman see the den arch from two heights at once: in
       // slow time send each bullet into the OTHER gunman.
@@ -46,19 +45,19 @@ export const FLOOR = {
       ],
       prompt: 'SLASH A DOOR OPEN ON A MAN BEHIND IT',
     },
-    // 2-2 (his drawing 2, room s6, 150x46): the block's electrical plant. Over the top along the gantry deck (a shutter
+    // 2-2 (drawing 2, room s6, 150x46): the block's electrical plant. Over the top along the gantry deck (a shutter
     // in the wall, a gunman at the deck's end) or down the shaft to the plant floor (live arcs to roll through, a
     // second shutter, a gunman under the switch house). The switch on the switch house kills the electric wall in front
     // of the exit: up 4 from the deck's end, or drums -> transformer -> bracket -> roof from the floor. Two men on the
-    // platform in the cable trench, one by the electric wall. Only the switch holds the exit (Justin: "the orange is a
-    // switch that users need to hit").
+    // platform in the cable trench, one by the electric wall. Only the switch holds the exit (the orange box
+    // on the drawing).
     {
-      id: '2-2', room: 's6', // no longer free (Justin, Dec 4: "dont let players progress until they kill all enemies")
+      id: '2-2', room: 's6', // no longer free
       box: { x0: 0, y0: 0, x1: 1200, y1: 368 },
       entry: { x: 16, y: 208 },
       gate: { tx: 149, ty: 30, tw: 1, th: 6 }, // the east exit, shut until every man is down
       next: { x0: 1192, y0: 240, x1: 1208, y1: 288 },
-      // Dec 4 pm (Justin: "just remove all those big electric walls and lever stages ... way too hard"): no electric
+      // no electric
       // wall and no lever any more; the east end is open and its guard is a plain fight. Doors split both floors into
       // pockets of two.
       pockets: {
@@ -77,7 +76,7 @@ export const FLOOR = {
       items: [{ kind: 'knife', x: 1000, y: 288 }],
       props: [door(50, 18, 6), door(62, 30, 6)],
     },
-    // 2-3 (his drawing 3, room s7, 150x48), the stage finale: in under the roof slab (the top floor), out to the loading
+    // 2-3 (drawing 3, room s7, 150x48), the stage finale: in under the roof slab (the top floor), out to the loading
     // bay, up the fire escape past a laser on the slab's end, west along the roof, up the scaffold plank, the water
     // tank and the sign gantry to the balcony on the west tower (a laser on the tower wall), then a running jump east
     // onto the skybridge and out the top right. Every man and both lasers down first.
@@ -87,7 +86,7 @@ export const FLOOR = {
       entry: { x: 16, y: 352 },
       gate: { tx: 149, ty: 0, tw: 1, th: 8 },
       next: { x0: 1192, y0: 0, x1: 1208, y1: 64 },
-      // Dec 4 slow-time pass. S7: the ground-floor gunman is a lookout facing away; if he sees Kit, three alarm shutters
+      // S7: the ground-floor gunman is a lookout facing away; if he sees Kit, three alarm shutters
       // roll down along the floor one after another. Roll under each in slow time, or get sealed in with that pocket's
       // men (a shutter rolls back up once the men on Kit's side of it are dead). S8: the wall laser at the west end and
       // the ceiling laser over the middle both cover the middle floor, the second 0.15 s behind: their shots land inside one

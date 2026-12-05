@@ -1,14 +1,10 @@
-// The street gang Kit fights (combat redesign): thugs with cleavers, gunmen with pistols, brutes with steel pipes and
-// a front guard, shotgunners (pellets can't be slashed back: roll through), parry thugs with a short bat (a frontal
-// slash bounces off him), and lookout turrets (wall or ceiling camera-guns: laser, one shot, cooldown).
-// One hit kills anyone, Kit included. Enemies patrol, notice Kit ("!") in 0.12 s, then fight. Every attack has a
-// tell (study rec 16). Dec 4 (Justin: "attack just a bit faster so im forced to use the sandevistan"), every tell
-// is 20% shorter: thug wind-up 0.16 s (was 0.2), parry 0.24 (0.3), brute 0.48 (0.6), gunman aim 0.18 (0.22), shotgunner
-// pump 0.24 (0.3), turret laser 0.32 (0.4). Dec 4 late (Justin: "make enemies much more aware ... swing faster and
-// shoot faster ... but dont speed it up too much"): about 18% quicker again: thug wind-up 0.13, parry 0.2, brute 0.4,
-// gunman aim 0.15 and 0.34 between shots, shotgunner pump 0.2, turret 0.27; recoveries and cooldowns likewise; notice
-// 0.06; a man feels Kit 48 px behind him (was 40). Bullet speeds are unchanged, so every deflect window is the same
-// (tools/check-enemy-tune.mjs). A slash kill cuts the body in two (upper half flies, both bleed); other kills knock out whole.
+// The street gang Kit fights: thugs with cleavers, gunmen with pistols, brutes with steel pipes and a front guard,
+// shotgunners (pellets can't be slashed back: roll through), parry thugs with a short bat (a frontal slash bounces off
+// him), and lookout turrets (wall or ceiling camera-guns: laser, one shot, cooldown).
+// One hit kills anyone, Kit included. Enemies patrol, notice Kit ("!"), then fight. Every attack has a tell: thug
+// wind-up 0.13 s, parry 0.2, brute 0.4, gunman aim 0.15 and 0.34 between shots, shotgunner pump 0.2, turret 0.27. A man
+// feels Kit 48 px behind him. Bullet speeds stay fixed so every deflect window is the same (tools/check-enemy-tune.mjs).
+// A slash kill cuts the body in two (upper half flies, both bleed); other kills knock out whole.
 // All updates take WORLD dt, so time slow slows them down. Deterministic: nothing here uses Math.random.
 import { approach, clamp, sign, rng, hash2, TILE, ART, W, H } from '../engine/core.js';
 import { moveX, moveY, onGround, lineOfSight, overlapsSolid, solidAtPx, tileAt, SOLID, ONEWAY, EMPTY } from './world.js';
@@ -29,9 +25,9 @@ export const ENEMY_KINDS = {
   turret: { w: 10, h: 8, walk: 0, run: 0, aim: 0.27, lock: 0.1, cool: 1.1, range: 250, bullet: 380, hop: 0 },
 };
 export const ENEMY_TUNE = {
-  SEE_FRONT: 320, SEE_BACK: 48, SEE_BACK_SNEAK: 24, SEE_DY: 130, // Dec 4 slow-time pass: blind backs (was 190), so a man on his own can be walked up on; Ctrl-walk gets closer
-  NOTICE: 0.06, // sharper eyes (0.07 until Dec 4 late) (Justin, Dec 3: 'completely clueless' up close)
-  LOSE_DIST: 320, LOSE_TIME: 3, // Dec 4 fix: these sat inside the comment above, so ET.LOSE_DIST was undefined and no man ever gave up a chase
+  SEE_FRONT: 320, SEE_BACK: 48, SEE_BACK_SNEAK: 24, SEE_DY: 130, // blind backs, so a man on his own can be walked up on; Ctrl-walk gets closer
+  NOTICE: 0.06,
+  LOSE_DIST: 320, LOSE_TIME: 3, // past this far for this long, a man gives up the chase
   GRAVITY: 830, MAX_FALL: 330, ACCEL: 700,
   KO_SPEED: 260, KO_UP: 120, KO_GRAVITY: 700, BULLET_LIFE: 3, THROW_LIFE: 4, THROW_GRAVITY: 300, THROW_STRAIGHT: 0.5, DEFLECT_MULT: 1.6,
   PARRY_PUSH: 30, PARRY_STAGGER: 0.35, // Kit after a parried / blocked slash
@@ -74,7 +70,7 @@ export function resetEnemy(e, force) {
 
 export const isAlive = (e) => !e.dead;
 // Turrets (and anything else mounted) don't hold the gate shut.
-export const countsForClear = (e) => e.kind !== 'turret' || !!e.mustKill; // a mustKill turret holds the gate too (Justin, Dec 4)
+export const countsForClear = (e) => e.kind !== 'turret' || !!e.mustKill; // a mustKill turret holds the gate too
 
 // A turret's def x, y is its mount point. mount: 'ceiling' (hangs below) or 'wall' (sticks out toward `face`).
 // Unset: decided on the first update from the room (solid just above the point = ceiling).
@@ -122,13 +118,13 @@ function safeAhead(room, e, d, allowDrop) {
 }
 
 // Any hazard across the body's height at column x (feet, waist, head): an arc at chest height kills as surely as a
-// live floor (Dec 4: "enemies should never kill themselves").
+// live floor.
 function bodyHazard(room, x, e, pad = 2) {
   for (let y = e.y - 2; y > e.y - e.h; y -= 6) if (hazardAt(room, x, y, pad)) return true;
   return hazardAt(room, x, e.y - e.h + 2, pad);
 }
-// Footing guard, run on every step a living enemy takes (Justin, Dec 4: "the enemies are literally jumping right off to
-// chase me" and "enemies should never kill themselves"). A step is refused when it would put any of the body into a
+// Footing guard, run on every step a living enemy takes, so enemies never jump off ledges to chase Kit or kill
+// themselves. A step is refused when it would put any of the body into a
 // hazard, or carry the leading foot past a ledge. In the air (a step-up hop, a startled hop) the leading foot must stay
 // over floor within 40 px below, so a hop can't carry him off an edge either. Men change storeys only by corridor.
 function footingOK(room, e, nx, ground) {
@@ -177,7 +173,7 @@ export function updateEnemy(e, p, room, dt, events, time, bullets) {
   if (e.kind === 'turret') { updateTurret(e, p, room, dt, events, bullets); return; }
   if (e.dead) { updateRagdoll(e, room, dt, events); return; }
   // live floors and pits kill enemies too, and that counts as a kill (a thug who jumps into a zap pit can't hold a gate)
-  if (hazardAt(room, e.x, e.y - 2, 0) || hazardAt(room, e.x, e.y - e.h / 2, 0) || e.y >= room.h - 1) { // the row below a room is solid to the engine: the bottom row is the pit (Dec 4)
+  if (hazardAt(room, e.x, e.y - 2, 0) || hazardAt(room, e.x, e.y - e.h / 2, 0) || e.y >= room.h - 1) { // the row below a room is solid to the engine: the bottom row is the pit
     e.styleTag = 'ENVIRONMENT';
     killEnemy(e, -(e.facing || 1) * 0.3, -1, events, { cut: false });
     events.push({ type: 'enemyZapped', x: e.x, y: e.y - 6, e });
@@ -262,14 +258,14 @@ export function hearNoise(e, x, y, radius) {
   return true;
 }
 // A body hits the floor: every man who SAW it (witnesses: forward view, clear line, no walls or floors between) is put
-// on alert at once, "!" over each head, staggered a little, and hunts to the end. Dec 4: no more plain radius, which
-// woke the floor below through the floor (Justin).
+// on alert at once, "!" over each head, staggered a little, and hunts to the end. Not a plain radius, which would wake
+// the floor below through the floor.
 export function aggroAll(enemies, src, p, events, zoneId, room) {
   let i = 0;
   for (const o of enemies) {
     if (o === src || o.dead || o.kind === 'turret') continue;
     if (zoneId != null && o.zone !== zoneId) continue;
-    // only men who saw it go down, or who can see Kit, wake up (Dec 4); the rest find the body later (spotBodies)
+    // only men who saw it go down, or who can see Kit, wake up; the rest find the body later (spotBodies)
     if (!room || !(witnesses(o, src.x, src.y - (src.h || 30) / 2, room) || witnesses(o, p.x, p.y - 9, room))) continue;
     o.hunt = true;
     if (o.state !== 'patrol') continue;
@@ -288,8 +284,8 @@ export function alertNearby(enemies, src, room, events, radius = 220) {
   }
 }
 
-// Who to face. Thugs and parry thugs turn instantly (Katana Zero rule); a brute is heavy and needs BRUTE_TURN s of Kit
-// being on his other side before he swings round, so rolling past him opens his back (fun check: 'he always turned').
+// Who to face. Thugs and parry thugs turn instantly; a brute is heavy and needs BRUTE_TURN s of Kit being on his other
+// side before he swings round, so rolling past him opens his back.
 const BRUTE_TURN = 0.3;
 function faceKit(e, dx, dt) {
   if (Math.abs(dx) <= 2) return;
@@ -305,7 +301,7 @@ function fightMelee(e, p, room, dt, events, K, dx, dy) {
     if (e.actT <= 0) { e.act = 'windup'; e.actT = K.windup; events.push({ type: 'windup', e }); }
   } else if (e.act === 'windup') {
     e.actT -= dt;
-    faceKit(e, dx, dt); // Katana Zero rule: they turn instantly, even mid wind-up
+    faceKit(e, dx, dt); // they turn instantly, even mid wind-up
     if (e.actT <= 0) { e.act = 'swing'; e.actT = K.swing; e.hitDone = false; events.push({ type: 'swing', e }); }
   } else if (e.act === 'swing') {
     e.actT -= dt;
@@ -341,7 +337,7 @@ function fightMelee(e, p, room, dt, events, K, dx, dy) {
 // ---------------------------------------------------------------------------------------------------------------
 // Routes (nav.js). steerEnemies plans, every NAV.REPLAN s per man, where an alerted man should go when he can't fight
 // from where he stands: a melee man whose target is on another run walks to it (hops, deliberate drops, corridors,
-// doors); a gunman with no clear shot (Justin: "gun enemies should run towards me and not just look up") walks to the
+// doors); a gunman with no clear shot walks to the
 // nearest spot on any reachable floor that has one. e.goTo is the next waypoint, e.navLink the link taken there.
 export function steerEnemies(nav, enemies, p, room, dt, zoneId) {
   if (!nav) return;
@@ -356,7 +352,7 @@ export function steerEnemies(nav, enemies, p, room, dt, zoneId) {
     const er = runAt(nav, e.x, e.y);
     if (!er || !kr) { e.goTo = null; e.navLink = null; continue; }
     const K = ENEMY_KINDS[e.kind];
-    // pockets (Dec 4 slow-time pass): a man with a leash only takes routes that end inside his pocket or a linked one,
+    // pockets: a man with a leash only takes routes that end inside his pocket or a linked one,
     // so an alarm stays local instead of emptying the floor onto Kit. The goal filter, not a second mover.
     const inLeash = (x, y) => leashOK(e, x, y);
     let route = null;
@@ -428,7 +424,7 @@ function followNav(e, room, dt, K) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Crowd tactics (Justin, Dec 4: "they're all just running into me one by one"). Each frame the melee men fighting Kit
+// Crowd tactics. Each frame the melee men fighting Kit
 // on his floor are sorted: the nearest on each side press (a pincer when both sides have men; two together when one
 // side does), the rest hold a ring 52-84 px out, stepping in and out, and fill the gap the moment a presser drops.
 // When a presser starts his wind-up, a partner within reach starts his within 0.1 s, so they swing together.
@@ -460,8 +456,8 @@ export function coordinate(enemies, p, room, zoneId) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Who saw it (Justin, Dec 4: "enemies shouldn't be insta aggroed just cause i kill one person above. line of sight
-// should be realistic and important"). A man sees a point inside his forward view (SEE_FRONT, SEE_DY) with a clear
+// Who saw it. Line of sight matters: killing one man doesn't alert the whole building. A man sees a point inside his
+// forward view (SEE_FRONT, SEE_DY) with a clear
 // line through no wall or floor; behind him he only senses it within BACK_SENSE px, still through clear air. A man
 // already fighting looks all round.
 const BACK_SENSE = 40;
@@ -495,7 +491,7 @@ export function hearShot(e, x, y, room) {
 }
 
 // Fire: one fast bullet (gunman, turret) or a 5-pellet fan (shotgunner). Every shot remembers its shooter (`from`),
-// so main can delete a dead shooter's bullets in flight (rec 6).
+// so main can delete a dead shooter's bullets in flight.
 function fire(e, K, bullets, events) {
   const m = muzzle(e), d = e.aimDir;
   if (bullets) {
@@ -589,8 +585,7 @@ function updateTurret(e, p, room, dt, events, bullets) {
 // ---------------------------------------------------------------------------------------------------------------
 // Guards: which slashes bounce off. Kit is "in front" when he is on the side the enemy faces (directly overhead
 // counts as behind, so jumping over a brute works).
-// Slash magnetism (Justin, Dec 5: "if ur super close to the enemy, just allow the character to just dash slightly forward
-// and hit the enemy ... they shouldn't be punished for just barely missing"). A new slash that would miss every man but
+// Slash magnetism: nobody should be punished for barely missing. A new slash that would miss every man but
 // would reach one with Kit up to MAGNET.RANGE px further along the swing's side carries Kit there in MAGNET.SPEED px/s
 // (a few frames, inside the cut's live window). Never into a wall, a hazard (blue arcs) or off a ledge; not toward a
 // guarded front (that would only bounce); men only (bosses and the Ronin aren't in the list). Gate: tools/check-magnet.mjs.
@@ -616,10 +611,10 @@ export function stepMagnet(p, room, dt) {
   if (p.caught || !p.slash || moveX(room, p, step) || Math.abs(m.x - p.x) < 0.5) p.magnet = null;
 }
 
-// Roll-behind grace (Justin, Dec 5: "a more generous hitbox for rolling behind the enemy and hitting them"): once Kit
-// crosses to a guarded man's other side (a roll under or through him, a jump over), for BACKSTAB.GRACE s a cut from that
-// side counts as his back even if he has already turned round, and Kit counts as behind until he is BACKSTAB.OVERLAP px in
-// front of his centre (was 1 px behind it). main runs trackBackstab every frame before the slash step. Gate: tools/check-backstab.mjs.
+// Roll-behind grace: once Kit crosses to a guarded man's other side (a roll under or through him, a jump over), for
+// BACKSTAB.GRACE s a cut from that side counts as his back even if he has already turned round, and Kit counts as behind
+// until he is BACKSTAB.OVERLAP px in front of his centre. main runs trackBackstab every frame before the slash step.
+// Gate: tools/check-backstab.mjs.
 export const BACKSTAB = { GRACE: 0.45, OVERLAP: 2 };
 export function trackBackstab(enemies, p, dt) {
   for (const e of enemies) {
@@ -640,7 +635,7 @@ const backOpen = (e, p) => {
 export function slashBlockedBy(e, p) {
   if (!e || e.dead) return null;
   if (e.kind === 'parry') return e.act === 'recover' || e.staggerT > 0 || backOpen(e, p) ? null : 'parry';
-  if (e.kind === 'brute') return backOpen(e, p) ? null : 'block'; // no front opening at all (Justin, Dec 3): slide under him and cut his back
+  if (e.kind === 'brute') return backOpen(e, p) ? null : 'block'; // no front opening at all: slide under him and cut his back
   return null;
 }
 // Kit's slash bounced: shove him PARRY_PUSH px away, stagger him PARRY_STAGGER s (player.js freeze), end the slash.
@@ -666,8 +661,7 @@ export function slashEnemies(enemies, p, hitFn, room, events) {
       knockBack(p, e, room);
       return; // the slash is spent
     }
-    // armoured wall guns break to a slash too (Justin, Dec 4 pm: "i should be able to slash it and itll break. it shouldnt be
-    // deflect only"); a deflected shot still breaks any turret
+    // armoured wall guns break to a slash too; a deflected shot still breaks any turret
     if ((e.kind === 'brute' || (e.kind === 'parry' && !(e.staggerT > 0) && e.act !== 'recover')) && backOpen(e, p)) e.styleTag = 'BACKSTAB'; // read by main's score
     else if (e.kind !== 'turret' && e.state === 'patrol' && !e.hunt) e.styleTag = 'UNSEEN'; // he never knew Kit was there
     killEnemy(e, p.slash.dx, p.slash.dy, events, { cut: e.kind !== 'turret' });
@@ -808,7 +802,7 @@ function lyingAngle(r) {
 // ---------------------------------------------------------------------------------------------------------------
 // Bullets and thrown items. Bullet: {x,y,vx,vy,owner:'enemy'|'player',t, kind?:'bullet'|'pellet'|'throw', item?,
 // life?, from?}. Pellets (shotgun) kill Kit and can't be slashed back. Rules on hitting enemies:
-// - turret: a slash or a deflected bullet breaks it (Dec 4); a throw only sparks off it;
+// - turret: a slash or a deflected bullet breaks it; a throw only sparks off it;
 // - brute: a deflected bullet into his front is stopped by the guard; a thrown item into his front staggers him
 //   (turns to face where it came from, guard down STAGGER s); a throw into his back kills;
 // - parry thug: throws and bullets kill (that's his counter).
@@ -845,7 +839,7 @@ export function updateBullets(bullets, enemies, room, p, dt, events) {
         const r = thrown ? 3 : 2;
         for (const e of enemies) {
           if (e.dead || !bodyHit(e, b.x, b.y, r)) continue;
-          if (e.kind === 'turret') { // a bullet Kit sent back blows the gun apart, same as a slash (Justin, Dec 4); a throw only sparks
+          if (e.kind === 'turret') { // a bullet Kit sent back blows the gun apart, same as a slash; a throw only sparks
             if (b.deflected) { killEnemy(e, b.vx, b.vy, events); events.push({ type: 'spark', x: b.x, y: b.y }); gone = true; break; }
             if (thrown) { events.push({ type: 'spark', x: b.x, y: b.y, item: b.item }); gone = true; break; }
             continue;
@@ -872,9 +866,9 @@ export function updateBullets(bullets, enemies, room, p, dt, events) {
 }
 
 // hitFn(x, y, r) -> true if the point is inside Kit's slash. Returns how many bullets were sent back.
-// Pellets are skipped (too many to deflect, rec 12): roll through a shotgun blast.
-// Parry aim assist (Justin, Dec 5: "aiming perfectly is way too difficult and forces them to stand still"; "very
-// forgiving, like if ur mouse is in the general direction"). A returned shot flies at the living man in clear sight
+// Pellets are skipped (too many to deflect): roll through a shotgun blast.
+// Parry aim assist: aiming perfectly is too hard and makes players stand still, so it's very forgiving. A returned shot
+// flies at the living man in clear sight
 // whose direction is closest to the slash, within ASSIST.CONE degrees of it; its own shooter within ASSIST.SHOOTER
 // degrees (the whole half the slash faces) and ASSIST.BONUS degrees ahead of the rest. Nobody in the cone: the slash.
 export const ASSIST = { CONE: 75, SHOOTER: 90, BONUS: 20, RANGE: 420 };
@@ -908,7 +902,7 @@ export function deflectBullets(bullets, hitFn, dx, dy, events, targets = null, r
   return count;
 }
 
-// Remove the bullets a dead shooter left in flight (fairness, rec 6). Main can call it on every enemyDown.
+// Remove the bullets a dead shooter left in flight (fairness). Main can call it on every enemyDown.
 export function dropShooterBullets(bullets, e) {
   for (let i = bullets.length - 1; i >= 0; i--) if (bullets[i].from === e && bullets[i].owner === 'enemy') bullets.splice(i, 1);
 }
@@ -1754,7 +1748,6 @@ function blit(D, sx, sy, f, rot, lift, pivotY, keepY, keep) {
       }
     }
     // a 1 art px ink contour outside the whole figure, so a thug reads against a busy, equally bright stall or shutter
-    // (Dec 4 contrast check: mid-tone hoods vanished into the 1-1 market stalls)
     for (const k of [...drawn]) {
       const X = (k % 16384) - 4096, Y = Math.floor(k / 16384) - 4096;
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {

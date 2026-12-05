@@ -9,7 +9,7 @@
 // follow tk = k^0.7 (one ConstantSource drives the detune of every music and ambience oscillator, the rain loops'
 // playbackRate follows tk, the scheduler's step length divides by tk), and tapeLP closes as k drops. One-shots
 // slow too (sfx bus: pitch and length scale by tk at the moment they fire), and a 3.4 s reverb swells in on world and
-// sfx while time is slow (Justin, Dec 3: "the music slows down and reverbs").
+// sfx while time is slow.
 //
 // Music: an original dark synthwave loop in D minor at 112 BPM, 16 bars per cycle (i-VI-iv-V with a VI-III-VII-V
 // turn in bars 9-12), four-on-the-floor kick with sidechain pump, snare on 2 and 4 with fills, 16th hats, a galloping
@@ -51,7 +51,7 @@ export function createAudio() {
   let musicOn = true, musicOut = null, musicDry = null, duck = null, padBus = null, arpBus = null, bassBus = null, drumBus = null;
   let snareBus = null, verbSend = null, delayIn = null, delay = null, crunch = null, mStep = 0, nextStep = 0;
   const RAIN_VOL = 0.7; // scales every room's rain bed and the ambient drops
-  const MUSIC_VOL = 0.68, TRACK_VOL = 0.55; // Dec 4 (Justin: 'make the music louder and the rain a little quieter'): 0.4 -> 0.68 is +4.6 dB, RAIN_VOL 0.7 is -3.1 dB on the rain (tools/mix-check.mjs). Earlier, measured: a mastered track at 1.1 gave output RMS 0.17 vs 0.06 for the synth loop and drowned the sfx
+  const MUSIC_VOL = 0.68, TRACK_VOL = 0.55; // 0.4 -> 0.68 is +4.6 dB, RAIN_VOL 0.7 is -3.1 dB on the rain (tools/mix-check.mjs). Earlier, measured: a mastered track at 1.1 gave output RMS 0.17 vs 0.06 for the synth loop and drowned the sfx
 
   // Per-viewer preference only: mute and volume survive a reload when storage works.
   try {
@@ -153,7 +153,7 @@ export function createAudio() {
     tone({ t, f0: f * 2.76, dur: dur * 0.45, vol: vol * 0.3, pan, attack: 0.001 });
     tone({ t, f0: f * 5.4, dur: dur * 0.2, vol: vol * 0.12, pan, attack: 0.001 });
   }
-  // ---------- recorded one-shots (Justin, Dec 4: "far better sound effects") ----------
+  // ---------- recorded one-shots ----------
   // Real CC0 recordings in sfx/ (sources and licences: sfx/SOURCES.md), fetched and decoded once at start. Each
   // effect layers a random take of each layer with a little pitch and level jitter, so no two swings or kills sound the
   // same. Until a file has loaded (or if it is missing) the old procedural sound plays instead.
@@ -165,7 +165,7 @@ export function createAudio() {
     flesh: ['flesh-1', 'flesh-2'], // the blade going in
     wet: ['wet-1', 'wet-2', 'wet-3'], // the wet splat
     squirt: ['squirt-1', 'squirt-2', 'squirt-3'], // the spray after it
-    // Dec 4, Justin: "replace all the sounds in the game with this ... literally all the sounds"
+    // footsteps and the world
     step: ['step-1', 'step-2', 'step-3'], stepWet: ['step-wet-1'], splash: ['splash-1', 'splash-2'],
     jump: ['jump-1', 'jump-2'], land: ['land-1', 'land-2', 'land-3'], roll: ['roll-1'], dash: ['dash-1', 'dash-2'],
     coin: ['coin-1', 'coin-2', 'coin-3'], pickup: ['pickup-1', 'pickup-2'], tvOn: ['tv-on'], tvOff: ['tv-off-1', 'tv-off-2'],
@@ -251,7 +251,7 @@ export function createAudio() {
       const cv = ctx.createConvolver(); cv.buffer = ir;
       slowSend = gain(0); chain(slowSend, filt('highpass', 180, 0.7), cv, filt('lowpass', 5200, 0.6), gain(0.9), master);
       world.connect(slowSend);
-      sfx = gain(1.35 * sfxVol); sfx.connect(master); sfx.connect(slowSend); // more punch on every effect (Justin, Dec 3); the limiter catches peaks
+      sfx = gain(1.35 * sfxVol); sfx.connect(master); sfx.connect(slowSend); // more punch on every effect; the limiter catches peaks
     }
     if (ctx.createConstantSource) { tapeNode = ctx.createConstantSource(); tapeNode.offset.value = 0; tapeNode.start(); }
     crunch = ctx.createWaveShaper();
@@ -528,15 +528,14 @@ export function createAudio() {
     if (Math.abs(kS - k) < 0.002) kS = k;
     if (ctx && Math.abs(kTarget - kSent) > 0.002) applyTape(false);
   }
-  // Real tracks (Justin, Dec 4): music/main.mp3 is the main theme and loops everywhere; music/boss.mp3 takes over for
+  // Real tracks: music/main.mp3 is the main theme and loops everywhere; music/boss.mp3 takes over for
   // a boss fight and music/ronin.mp3 for the Ronin. Each is fetched and decoded once, played through musicOut (so it
   // follows mute, the music toggle, the tape lowpass, the slow-time pitch drop and the reverb), and scenes crossfade
   // over about 1.5 s. The main theme keeps its place while a fight track plays; a fight track starts from its top.
   // Missing files: the procedural loop keeps playing.
   const TRACKS = { main: 'music/main.mp3', boss: 'music/boss.mp3', ronin: 'music/ronin.mp3' };
   // The fight tracks are mastered quieter than the theme (EBU R128: main -4.7, ronin -6.8, boss -7.8 LUFS), so each gets
-  // the difference back and the fights are as loud as the rest (Justin, Dec 4: "make the music louder ... also the
-  // collector and ???"). e2e-music measures the three within 1.5 dB of each other.
+  // the difference back and the fights are as loud as the rest. e2e-music measures the three within 1.5 dB of each other.
   const TRACK_GAIN = { main: 1, ronin: 1.9, boss: 1.26 }; // set from the in-game measure (LUFS alone left ronin 2.2 dB under)
   const tr = {}; // name -> { state: none|loading|ready|missing, buf, src, g }
   let scene = 'main';
@@ -703,7 +702,7 @@ export function createAudio() {
       if (!ctx) return;
       const t = now();
       if (sample('land', { t, vol: 0.5, rate: rnd(0.94, 1.06) })) return;
-      burst({ t, dur: 0.06, type: 'bandpass', f0: 1100, Q: 0.9, vol: 0.09 }); // a shoe scuff (Justin: no thumps)
+      burst({ t, dur: 0.06, type: 'bandpass', f0: 1100, Q: 0.9, vol: 0.09 }); // a shoe scuff
       burst({ t, dur: 0.05, type: 'lowpass', f0: 500, vol: 0.07 });
     },
     slide() {
@@ -721,7 +720,7 @@ export function createAudio() {
       bell(1568, t + 0.02, 0.09, 0.45, -0.1);
       bell(2093, t + 0.09, 0.08, 0.6, 0.1);
     },
-    pickup() { // a quick clack and a breath of air (no bells: Justin, Dec 3)
+    pickup() { // a quick clack and a breath of air
       if (!ctx) return;
       const t = now();
       if (sample('pickup', { t, vol: 0.45, rate: rnd(0.95, 1.05) })) return;
@@ -785,12 +784,12 @@ export function createAudio() {
     },
 
     // ---- combat one-shots ----
-    // Slash (Justin, Dec 3: "a hard shing, like a sword unsheathing"; no club, no thump): a metal scrape sweeping up,
+    // Slash: a metal scrape sweeping up,
     // a ringing blade (inharmonic partials, two of them detuned so they shimmer), and a thin air cut. Nothing low.
     slash() {
       if (!ctx) return;
       const t = now(), p = rnd(-0.25, 0.25), up = rnd(0.96, 1.08);
-      if (has('bladeAir')) { // recorded (Dec 4): steel cutting the air, with the blade's ring on top
+      if (has('bladeAir')) { // recorded: steel cutting the air, with the blade's ring on top
         sample('bladeAir', { t, vol: 0.8, rate: up, pan: p });
         sample('bladeRing', { t: t + 0.015, vol: 0.32, rate: rnd(0.97, 1.05), pan: p });
         burst({ t, dur: 0.012, type: 'highpass', f0: 6000, vol: 0.14, pan: p, attack: 0.0005 }); // the edge tick, kept
@@ -809,7 +808,7 @@ export function createAudio() {
     kill() {
       if (!ctx) return;
       const t = now(), p = rnd(-0.2, 0.2);
-      if (has('flesh')) { // recorded (Dec 4): the blade going in, then the squirt
+      if (has('flesh')) { // recorded: the blade going in, then the squirt
         sample('flesh', { t, vol: 0.75, rate: rnd(0.95, 1.1), pan: p });
         gore(t + 0.02, 1.1, p);
         return;
@@ -829,9 +828,9 @@ export function createAudio() {
       tone({ t, f0: 100, dur: 0.32, type: 'sawtooth', vol: 0.07, lp: 2200 });
       tone({ t, f0: 150, dur: 0.28, type: 'square', vol: 0.04, lp: 1600 });
     },
-    // Gunshot: loud and hard (Justin: "I should hear them"). A crack, a clipped blast through the crunch bus and a room
+    // Gunshot: loud and hard. A crack, a clipped blast through the crunch bus and a room
     // tail. A world sound, so it pitches down in time slow.
-    // ev: the 'shoot' event (ev.pellets = a shotgunner). Recorded takes since Dec 4 ("gunshots should sound like guns").
+    // ev: the 'shoot' event (ev.pellets = a shotgunner). Recorded takes.
     gunshot(ev) {
       if (!ctx) return;
       const t = now(), q = tk(), L = 1 / Math.sqrt(q), p = rnd(-0.3, 0.3);
@@ -848,7 +847,7 @@ export function createAudio() {
       burst({ t: t + 0.03 * L, dur: 0.6 * L, f0: 900 * q, f1: 200 * q, Q: 0.5, vol: 0.09, pan: -p, attack: 0.015 }); // room tail
     },
     // Deflect: a bullet hit back off the blade. A hard crack, a heavy clang body and a bright ringing ping on top,
-    // with a short ricochet whine. Loud on purpose: the best moment in the game (Justin, Dec 3: more impact).
+    // with a short ricochet whine. Loud on purpose: the best moment in the game.
     deflect() {
       if (!ctx) return;
       const t = now(), f = rnd(2050, 2250), p = rnd(-0.2, 0.2);
@@ -921,7 +920,7 @@ export function createAudio() {
       if (sample('roninTell', { t, vol: 0.75 })) return; // a blade drawn, about 0.5 s of rising scrape: the tell by ear
       burst({ t, dur: 0.12, f0: 6000, f1: 1800, Q: 2, vol: 0.18, attack: 0.005 });
       tone({ t, f0: 90, f1: 55, dur: 0.18, type: 'sine', vol: 0.35 });
-      tone({ t, f0: 520, f1: 1900, dur: 0.48, type: 'sawtooth', vol: 0.09 }); // Dec 4: a rising whine across the whole 0.5 s tell, learnable by ear
+      tone({ t, f0: 520, f1: 1900, dur: 0.48, type: 'sawtooth', vol: 0.09 }); // a rising whine across the whole 0.5 s tell, learnable by ear
     },
     // A missile leaving the tube: a hard pop, then a rising hiss of burning fuel.
     missile() {
@@ -952,7 +951,7 @@ export function createAudio() {
       burst({ t, dur: d, f0: 600, f1: 4200, Q: 4, vol: 0.12, attack: 0.02, out: master });
       tone({ t, f0: 220, f1: 1300, dur: d, type: 'sawtooth', vol: 0.035, lp: 2500, out: master });
     },
-    // Glitch (Justin, Dec 4): the replay jumping over a Sandevistan stretch, like a CRT tape skipping. A hard digital
+    // Glitch: the replay jumping over a Sandevistan stretch, like a CRT tape skipping. A hard digital
     // click, a stutter of bit-crushed buzz chopped into 12-30 ms slices at random pitches, a falling square chirp and a
     // short burst of hiss. d is roughly how long it lasts (s). Not on the sfx bus: it never slows or reverbs.
     glitch(d = 0.28) {
@@ -1012,8 +1011,7 @@ export function createAudio() {
       return Math.sqrt(s / d.length);
     },
   };
-  // Replays (Justin, Dec 4: "make sure that i can hear all sound effects, except for the sandevistan one"): every
-  // one-shot below reports itself to audio.onSfx(name, args, time) when one is set, so the replay can record the
+  // Replays: every one-shot below reports itself to audio.onSfx(name, args, time) when one is set, so the replay can record the
   // calls and fire them again with audio[name](...args) in sync. The Sandevistan in/out sounds are left out on purpose.
   // While the replay re-fires sounds it should clear onSfx (or ignore what comes back) so they aren't recorded twice.
   audio.sfxNames = ['step', 'splash', 'jump', 'land', 'slide', 'coin', 'pickup', 'tvOn', 'tvOff', 'clear', 'suspicious',

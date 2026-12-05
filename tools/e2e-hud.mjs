@@ -1,6 +1,5 @@
-// HUD layout (Justin, Dec 4 late): "remove the sandevistan text entirely ... the sandy bar should always be at the top.
-// the boss at the bottom so it doesnt confuse users", and "in the top right corner, it should say x enemies left" with
-// no way on until they're all down. Reads the HUD layer's pixels in both boss fights and a street section, and saves
+// HUD layout: no SANDEVISTAN label, the Sandevistan bar always at the top and the boss bar at the bottom so they
+// can't be confused, and "N ENEMIES LEFT" in the top right corner with no way on until they're all down. Reads the HUD layer's pixels in both boss fights and a street section, and saves
 // screenshots. Usage: node tools/e2e-hud.mjs [outdir]
 import { createRequire } from 'node:module';
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';

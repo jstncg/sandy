@@ -1,5 +1,4 @@
-// Roll-behind grace (Justin, Dec 5: "a more generous hitbox for rolling behind the enemy and hitting them so its a bit
-// easier to do the roll and slice behind"). Calls enemies.js trackBackstab/slashBlockedBy: after Kit crosses to a guarded
+// Roll-behind grace: rolling behind a man and cutting him should be easy to pull off. Calls enemies.js trackBackstab/slashBlockedBy: after Kit crosses to a guarded
 // man's other side, a cut from there lands for BACKSTAB.GRACE s even if he has turned to face Kit; Kit overlapping his
 // middle counts as behind. Usage: node tools/check-backstab.mjs
 import path from 'node:path';

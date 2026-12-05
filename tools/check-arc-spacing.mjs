@@ -1,5 +1,5 @@
-// Arc spacing (Justin, Dec 5: "i dont want people to ever be so close to the other side of the electric wall ... they
-// should be able to roll, get out of roll and then slash"). A slash cancels a roll, so slashing at a man standing just
+// Arc spacing: nobody stands right on the far side of a blue arc, so Kit can roll through, come out of the roll and
+// then slash. A slash cancels a roll, so slashing at a man standing just
 // past a blue arc means standing up inside the arc and dying. Rule: for every enemy on the floor an arc stands on, on
 // the far side from the zone's entry, Kit's whole roll (started with his front touching the arc) ends before the
 // enemy's body (spawn spot and patrol beat). Roll length comes from tuning.js, so a roll change re-checks every zone.

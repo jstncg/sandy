@@ -1,5 +1,5 @@
-// Parry aim assist (Justin, Dec 5: "aiming perfectly is way too difficult and forces them to stand still"; "very
-// forgiving, like if ur mouse is in the general direction"). Calls enemies.js deflectBullets on test rooms: a returned
+// Parry aim assist: aiming a deflect perfectly is too hard and makes players stand still, so the mouse only has to
+// point in the general direction. Calls enemies.js deflectBullets on test rooms: a returned
 // shot goes to its shooter when the slash points anywhere in his half, to another man within ASSIST.CONE degrees, never
 // to a man behind a wall, and straight along the slash when nobody is in the cone. Usage: node tools/check-parry-assist.mjs
 import path from 'node:path';

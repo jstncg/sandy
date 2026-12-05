@@ -1,4 +1,4 @@
-// Boss checks (the Collector, Justin's Dec 3 redesign + Dec 4 pace pass): phases after 3 hits each, frontal slashes and
+// Boss checks: phases after 3 hits each, frontal slashes and
 // deflected bullets blocked, phase 1 = cut his back after a wall-slam charge, phase 2 = slash his homing missiles back
 // at him (aimed: the rocket flies along the slash; aimed away it misses), phase 3 = an aimed rocket knocks him reeling
 // with his back to Kit and a back cut is the hit (a front cut is blocked), the charge skids short of the wall from
@@ -129,7 +129,7 @@ const shot = (page, name) => page.screenshot({ path: path.join(out, name + '.png
     let a = 0; while (a++ < 240 && B.state === 'idle') __step(1); out.attack = B.state; out.alive = g.state === 'play';
     return out;
   });
-  // Justin, Dec 4 late: "u immediately drop down and the boss fight starts. right now u need to walk down in"
+  // Kit drops straight into the arena and the fight starts at once, no walk-in
   check('entrance: Kit starts up the shaft, the grate gives way at once, he lands mid-floor within 1.2 s', r.startY < 40 && r.startState === 'enter' && Math.abs(r.landX - 240) < 12 && r.landY === 240 && r.landSecs < 1.2 && r.stillEntering, r);
   check('entrance: the Collector is already on his mark (no walk-in) and the fight starts within 0.3 s of landing', r.bossX0 === r.start && !r.walked && r.state !== 'enter' && r.secs - r.landSecs <= 0.3 && r.bossX === r.start && !r.hitDuringEntrance && r.attack !== 'idle' && r.alive, r);
   const d = await ev(() => {
@@ -161,12 +161,12 @@ const { page, errors, ev } = await open();
   });
   check('a frontal slash is blocked (no hit, Kit shoved back, Kit alive)', blk.blocked && blk.state === 'play' && blk.kitX < 300, blk);
   const d1 = await ev(() => __deflectHit());
-  check('a deflected bullet bounces off him (no damage, Justin Dec 3)', !d1.hit && !d1.caught, d1);
+  check('a deflected bullet bounces off him (no damage)', !d1.hit && !d1.caught, d1);
   const ch = await ev(() => {
     const { p, b, g } = __setup(200, 300, -1);
     p.x = 120; b.ai = 1; b.gapT = 0; // next attack in the list is the charge
     const tellOk = __waitState(() => b.state === 'chargeTell', 10) >= 0;
-    // Dec 5: a roll no longer passes through the dash; a tall jump over him does
+    // a roll no longer passes through the dash; a tall jump over him does
     __waitState(() => b.state === 'charge', 60); __waitState(() => Math.abs(b.x - p.x) < 110, 60); __key('Space', true);
     const stun = __waitState(() => b.state === 'stun', 120); __key('Space', false); __waitState(() => p.grounded, 60);
     const alive = g.state === 'play', face = b.facing;
@@ -192,7 +192,7 @@ const { page, errors, ev } = await open();
   const sk = await ev(() => {
     const { p, b, g } = __setup(120, 300, -1);
     b.state = 'chargeTell'; b.t = 0; b.dir = -1; b.facing = -1;
-    p.x = b.x + 120; // behind him: the dash kills through invulnerability (Dec 5), so Kit stays out of its path
+    p.x = b.x + 120; // behind him: the dash kills through invulnerability, so Kit stays out of its path
     __waitState(() => b.state === 'charge', 60);
     const n = __waitState(() => b.state !== 'charge', 120);
     p.invuln = 0;

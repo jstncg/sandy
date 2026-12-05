@@ -44,7 +44,7 @@
 ######################################################################################################################################################
 ######################################################################################################################################################
 ---
-# Justin's stage 1 drawing 2 (Dec 4), rebuilt wide. Start on the tenement roof (row 16). Over the top: drop to the
+# Stage 1 drawing 2, rebuilt wide. Start on the tenement roof (row 16). Over the top: drop to the
 # billboard walkway (35..47, row 20, two thugs; a 6 tile gap from the fire escape), up 4 to the market tower roof (53..80, row 16, thug). Or the street
 # (row 34) and the arcade passage through the tower (rows 30..33, thug inside). The tenement's fire escape (rows 30, 26,
 # 22) climbs back up. A wall laser on the tower's east face (row 24) must be cut too (jump-slash from the street).

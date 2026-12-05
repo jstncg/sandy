@@ -1,5 +1,4 @@
-// Training, floor 0 (Justin, Dec 5: "make a much larger, basic tutorial for swing and sandevistan. make them like fixed
-// areas that are easily repeatable like rooms or smth in the beginning so players get through the game easily").
+// Training, floor 0: a basic tutorial for the swing and the Sandevistan in small fixed rooms that are easy to repeat.
 // NEW GAME starts here, then goes straight on to stage 1; Level Select lists it first. Six one-screen bays in room m7
 // (docs/blockouts/m7.txt), each its own zone: the camera holds on the bay, its gate stays shut until its men are down,
 // and a death restarts only that bay, with a full Sandevistan meter. Three teach the swing (a man with his back turned,

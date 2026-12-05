@@ -1,4 +1,4 @@
-// Dev tool: one clean layout PNG per stage (floor), for Justin to redesign over (Dec 4).
+// Dev tool: one clean layout PNG per stage (floor), to sketch new layouts over.
 // Each room the floor uses is cropped to its zones and drawn on a tile grid with labels every 5 tiles:
 // walls/floors, one-way catwalks, zone boxes, start points, exits, gates, enemies, items, and a red outline on any
 // platform a plain jump (no wall jump, no slash) can't reach today (from tools/check-reach.mjs --nowall).
@@ -38,7 +38,7 @@ const reach = fs.existsSync(tmp) ? JSON.parse(fs.readFileSync(tmp, 'utf8')) : {}
 
 const floorDir = path.join(root, 'src/game/floors');
 // OVERLAY=<file.json> draws a design plan over the maps: { roomId: { notes: [..], items: [ {t:'pocket'|'beat'|'cut'|'add'|'new'|'line', ...} ] } }
-// (tile coords; see drawOverlay below). Used for the Dec 4 slow-time level proposal.
+// (tile coords; see drawOverlay below).
 const OVERLAY = process.env.OVERLAY ? JSON.parse(fs.readFileSync(process.env.OVERLAY, 'utf8')) : null;
 const files = fs.readdirSync(floorDir).filter((f) => /^floor\d+\.js$/.test(f)).sort((a, b) => parseInt(a.slice(5)) - parseInt(b.slice(5)));
 const pages = [];

@@ -1,4 +1,4 @@
-// The six floors, in order (6 = the sewers, the Ronin). Each floor<N>.js exports FLOOR (docs/ZONES-SPEC.md section 1).
+// The six floors, in order (6 = the sewers, the Ronin). Each floor<N>.js exports FLOOR.
 // `?testfloors` swaps in the engine's small fixture floors (floors/test/) that tools/e2e-zones.mjs is written against.
 import { FLOOR as FLOOR1 } from './floor1.js';
 import { FLOOR as FLOOR2 } from './floor2.js';

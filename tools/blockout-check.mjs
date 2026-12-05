@@ -14,7 +14,7 @@
 //   Climb (Grip Gloves): up a wall 9 tiles per grab, mantle onto the top, climb-jump (5 up) off the wall.
 //   Grapple (Kite Hook): to any S within 20 tiles (head to sign) in clear line of sight; hang 2-3 tiles below,
 //   swing up to 4 tiles either side, let go with a full jump. Refills the dash.
-// Calibration (flat test rooms, Dec 2): no abilities clears a 5-high ledge (not 6) and a 9-wide gap (not 10);
+// Calibration (flat test rooms): no abilities clears a 5-high ledge (not 6) and a 9-wide gap (not 10);
 // dash: 13 high (jump, wall jump off the ledge face, up-dash) and a 17-wide gap; dash + climb: 19 high.
 // Header lines: # room, # size WxH, # exits 1=<room>:<entry>[gate] ... (or 1=end), # doors D=<ability>|none,
 // # arrive <exit digit or P> <abilities>. Gated exits must be reachable with all abilities and are reported as a

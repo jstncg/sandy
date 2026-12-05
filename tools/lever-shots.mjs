@@ -1,4 +1,4 @@
-// Lever check (Dec 4, Justin: "make sure the lever is much more obvious right now i cant see the levers"): finds every
+// Lever check: finds every
 // zone on every floor with a breaker prop, holds the camera on it and its wire, screenshots the crop, and measures the
 // lever's mean brightness against a ring of its surroundings. Gate: lever at least 2x its surroundings.
 //   node tools/lever-shots.mjs <outDir>

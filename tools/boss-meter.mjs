@@ -1,5 +1,4 @@
-// Collector pace meter (Dec 4, Justin: "the lock-in is faster and the missile itself shoots faster... the jumps to be
-// faster... the time difference between attacks to be much faster"). Real game, step-driven: per phase, Kit hovers
+// Collector pace meter: how quick his lock-on, missiles, jumps and the gaps between attacks are. Real game, step-driven: per phase, Kit hovers
 // (untouchable) for 25 s while the Collector runs his list. Prints JSON per phase:
 //   cadenceMean / cadenceMin: time between attack starts (s); shortestTell: shortest wind-up seen (s); lockOn: mean
 //   lock-on time before a missile launch (s); missileTop: top missile speed (px/s); jump: crouch + flight of a leap,

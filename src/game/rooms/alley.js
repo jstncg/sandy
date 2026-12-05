@@ -2,7 +2,7 @@
 // a teal fish-shop sign and tank at the bottom, one warm window high up the shaft, a lookout's flashlight on a
 // fire-escape landing, everything else falling off to near-black. Kit finds the Grip Gloves by the fish tank and
 // wall-jumps up the narrow gap between two buildings to the roof.
-// Detail pass (Dec 2): every surface carries small readable things (tile cladding, brick under spalled render,
+// Detail pass: every surface carries small readable things (tile cladding, brick under spalled render,
 // curtained windows, meters, posters, plants, bikes, rooftop tanks), a hazy two-depth skyline, and a few cheap
 // animations in drawDyn (AC fan, sign flicker, TV glow, steam, a drip). Gameplay tiles, lights and actors unchanged.
 import { TILE, W, H, ART, rng, hash2 } from '../../engine/core.js';

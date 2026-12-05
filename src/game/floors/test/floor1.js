@@ -1,4 +1,4 @@
-// TEST floor (engine builder). Level designers replace this file; keep the shape (docs/ZONES-SPEC.md section 1).
+// TEST floor (engine builder). Level designers replace this file; keep the shape.
 // Three zones along the floor of m1 (floor top y = 328): two thugs, a thug and a gunman, a thug and a gunman.
 export const FLOOR = {
   id: 1, name: 'GOM MARKET', sub: 'LEARN THE BLADE',

@@ -1,4 +1,4 @@
-// Main menu checks (Justin, Dec 3): Continue / New Game / Level Select (only stages you can reach) / Settings / Controls,
+// Main menu checks: Continue / New Game / Level Select (only stages you can reach) / Settings / Controls,
 // Esc backs out of a page and never opens the pause overlay on the title, Quit to Menu lands here with Continue on,
 // every stage, the sewers (floor 6) included, is open. Step-driven (?test&saves), real DOM keys. Usage: node tools/e2e-menu.mjs [outDir]
 import { createRequire } from 'node:module';

@@ -60,7 +60,7 @@
 ##########################################################################################################################################################################
 ##########################################################################################################################################################################
 ---
-# Justin's stage 4 drawing 3 (Dec 4): back outside. Start on the den block's roof (row 20) at the left. Live arcs
+# Stage 4 drawing 3: back outside. Start on the den block's roof (row 20) at the left. Live arcs
 # 22..23 rows 1..19: roll under. The den (4..44, rows 28..35) opens onto the scaffold (boards every 4 rows, 54..84,
 # the bridge 45..62 row 36 into the den). Sign tower 92..102 (top row 20, 4 up from the top board), the electric pit
 # 103..110 (deadly), the last block 111..169 row 19, steps row 15 (140..) and row 11 (160..), exit top right.

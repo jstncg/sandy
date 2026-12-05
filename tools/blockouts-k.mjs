@@ -1,4 +1,4 @@
-// Writes docs/blockouts/k4.txt, k5.txt, k6.txt (Justin's stage 3, Dec 4) from K_PLANS in src/game/rooms/district-k.js,
+// Writes docs/blockouts/k4.txt, k5.txt, k6.txt from K_PLANS in src/game/rooms/district-k.js,
 // the same plan the Skyline art is painted from. Then run tools/blockouts-to-js.mjs. Usage: node tools/blockouts-k.mjs
 import fs from 'node:fs'; import path from 'node:path';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');

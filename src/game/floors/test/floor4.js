@@ -1,4 +1,4 @@
-// TEST floor (engine builder). Level designers replace this file; keep the shape (docs/ZONES-SPEC.md section 1).
+// TEST floor (engine builder). Level designers replace this file; keep the shape.
 // One zone back in m1 (floor top y = 328) with a single thug.
 export const FLOOR = {
   id: 4, name: 'THE TOWER', sub: 'EVERYTHING AT ONCE',

@@ -40,7 +40,6 @@ for (const a of order) {
     .replace(/^export const\s+(.*)$/gm, (m, rest) => {
       const code = rest.replace(/\/\/.*$/, '');
       // names declared at the top level of the line only: a default parameter inside an arrow's (...) is not an export
-      // (Dec 5: `export const f = (h, g = 1) =>` exported g, and the bundle died with "g is not defined")
       let depth = 0, top = '';
       for (const ch of code) { if ('([{'.includes(ch)) depth++; else if (')]}'.includes(ch)) depth--; else if (depth === 0) top += ch; }
       for (const k of top.matchAll(/(?:^|,)\s*([A-Za-z_$][\w$]*)\s*=/g)) names.push(k[1]);
@@ -50,8 +49,8 @@ for (const a of order) {
   body += `__m[${JSON.stringify(name)}] = (() => {\n${src}\nreturn { ${names.join(', ')} };\n})();\n`;
 }
 const loader = `\n'use strict';\n{\nconst __m = {};\ntry {\n${body.replace(/<\/script/g, '<\\/script')}\n} catch (e) { document.body.insertAdjacentHTML('beforeend', '<pre style="color:#f88;padding:16px">' + String(e && e.stack || e).replace(/[<&]/g, '') + '</pre>'); throw e; }\n}`;
-// Build stamp (daily review, Dec 5): commit + build time in the page, so tools/deploy.sh can prove the live site
-// serves this exact build (on Dec 4 a deploy line never went live and nobody noticed for an hour).
+// Build stamp: commit + build time in the page, so tools/deploy.sh can prove the live site serves this exact build
+// (a deploy once never went live and nobody noticed for an hour).
 const sha = (() => { try { return execSync('git rev-parse --short HEAD', { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() + (execSync('git status --porcelain --untracked-files=no', { cwd: root }).toString().trim() ? '-dirty' : ''); } catch (e) { return 'nogit'; } })();
 const stamp = sha + '@' + new Date().toISOString().replace(/\.\d+Z$/, 'Z');
 const html = `<meta charset="utf-8">
@@ -77,7 +76,7 @@ fs.writeFileSync(path.join(root, 'dist/index.html'), html);
 console.log('dist/index.html', (html.length / 1024).toFixed(1) + ' KB,', order.length, 'modules');
 // link preview image for the meta tags above
 fs.copyFileSync(path.join(root, 'docs/media/sandevistan.png'), path.join(root, 'dist/og.png'));
-// real music (Dec 4): music/main.mp3, boss.mp3 and ronin.mp3 ship next to the page (fetched at runtime; the synth loop
+// real music: music/main.mp3, boss.mp3 and ronin.mp3 ship next to the page (fetched at runtime; the synth loop
 // plays if one is missing)
 for (const name of ['main', 'boss', 'ronin']) {
   const src = path.join(root, `music/${name}.mp3`);
@@ -86,7 +85,7 @@ for (const name of ['main', 'boss', 'ronin']) {
   fs.copyFileSync(src, path.join(root, `dist/music/${name}.mp3`));
   console.log(`dist/music/${name}.mp3`, (fs.statSync(src).size / 1048576).toFixed(1) + ' MB');
 }
-// recorded sound effects (Dec 4): sfx/*.mp3 ship next to the page (fetched at runtime; the synth versions play if one
+// recorded sound effects: sfx/*.mp3 ship next to the page (fetched at runtime; the synth versions play if one
 // is missing). Sources and licences: sfx/SOURCES.md
 {
   const dir = path.join(root, 'sfx');

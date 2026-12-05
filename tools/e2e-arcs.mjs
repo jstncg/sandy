@@ -1,5 +1,4 @@
-// Arc roll check (Dec 4 cold play: a fresh player died 5+ times rolling through 1-1's arcs with "the same timing"; a
-// roll from the spawn ended 3 px inside the far edge). For every live arc strip ('z' tiles, arc hazards) in floors 1-4
+// Arc roll check (a roll from the 1-1 spawn once ended 3 px inside the far edge, so the same input could win or die). For every live arc strip ('z' tiles, arc hazards) in floors 1-4
 // that Kit can stand beside, roll at it from standing at every distance 2..64 px before its near edge, both ways where
 // there is floor: every roll must come out alive on the far side. Control: walking into it still kills.
 //   node tools/e2e-arcs.mjs

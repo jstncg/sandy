@@ -7,7 +7,7 @@ import { KOWSEO } from './kowseo.js';
 import { buildBossArena } from './boss-arena.js';
 import { buildSewer } from './sewer.js';
 
-// Look-only light lift (Dec 4, Justin: the art should show): stages 3, 4 and the sewer were the darkest rooms in
+// Look-only light lift: stages 3, 4 and the sewer were the darkest rooms in
 // tools/light-meter (means 20-28 vs 30-45 on stages 1-2), so their key lights and ambient render brighter. Gameplay
 // light (world.lightLevel, enemy sight) is unchanged.
 const LIFT = { k: [1.42, 1.4], t: [1.3, 1.3], sewer: [1.35, 1.4] };

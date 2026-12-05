@@ -1,7 +1,7 @@
-// Blood (Justin Dec 3: "the blood from Hotline Miami / Katana Zero"). Droplets fly from a kill along the cut, stick
-// where they hit a wall, floor or ceiling, and stay there as stains. Bodies leak a small pool once they come to rest.
-// Stains live per room. A death drops every stain made since Kit entered the zone, even after its CLEAR (Justin, Dec 4:
-// the level resets so it looks like nobody has died yet); stains are kept for good only once Kit moves on.
+// Blood. Droplets fly from a kill along the cut, stick where they hit a wall, floor or ceiling, and stay there as
+// stains. Bodies leak a small pool once they come to rest. Stains live per room. A death drops every stain made since
+// Kit entered the zone, even after its CLEAR, so the level looks like nobody has died yet; stains are kept for good
+// only once Kit moves on.
 //
 //   const B = createBlood();
 //   enterRoom(B, roomId)                     on room load (keeps each room's stains)
@@ -129,7 +129,7 @@ export function drawBlood(B, dyn, cam) {
 }
 
 // Art-res drops: a glossy bead (a hot catch light, a dark crimson rim) with a tapering streak behind it along its
-// motion, so blood reads on a red-and-white awning or a red sign instead of melting into it (Dec 4 contrast check).
+// motion, so blood reads on a red-and-white awning or a red sign instead of melting into it.
 const RIM = [46, 2, 12];
 function drawDropsHi(B, dyn, cam) {
   const S = dyn.s, BW = dyn.bw, BH = dyn.bh, mark = new Set();

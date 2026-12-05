@@ -1,5 +1,5 @@
-// Enemy speed-up, Dec 4 late (Justin: "make enemies much more aware ... swing faster and shoot faster ... but dont speed
-// it up too much"). Every tell, recovery and cooldown is 15-25% shorter than the Dec 4 pm values, and every bullet flies
+// Enemy speed-up: more aware, quicker swings and shots, but not too much. Every tell, recovery and cooldown is 15-25%
+// shorter than before, and every bullet flies
 // at the same speed, so the 1x deflect window is unchanged. Usage: node tools/check-enemy-tune.mjs
 import { ENEMY_KINDS, ENEMY_TUNE } from '../src/game/enemies.js';
 const BEFORE = {

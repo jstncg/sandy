@@ -1,12 +1,12 @@
-// Every platform in every zone can be climbed with plain movement (Justin, Dec 4: "all platforms are climbable without
-// the slash"). Unlike check-floors' rough jump model, this runs Kit's REAL controller (player.js updatePlayer, 60 fps)
+// Every platform in every zone can be climbed with plain movement (no platform needs the slash to reach).
+// Unlike check-floors' rough jump model, this runs Kit's REAL controller (player.js updatePlayer, 60 fps)
 // headless over each room: a search over standing spots and wall-slide spots, trying jumps with every held direction
 // and mid-air switch, wall jumps, walking off edges, dropping through catwalks and rolls (S). Hazards kill a path
 // (live arcs spare a roll). No slash, no Sandevistan.
 // A "platform" = a run of tiles Kit can stand on (solid or one-way top, 2 tiles of headroom) inside the zone's box.
 // Every platform must be reached from the zone's entry (gate open). Exit 1 if any platform is out of reach.
 // Usage: node tools/check-reach.mjs [floor ...] [--rooms] [--nowall] [--json out.json]
-// Zone flag wallHop: true = that zone is meant to be climbed with wall jumps (Justin's call), so --nowall keeps them there.
+// Zone flag wallHop: true = that zone is meant to be climbed with wall jumps, so --nowall keeps them there.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -19,7 +19,7 @@ console.log = log;
 const TILE = 8, DT = 1 / 60, MAX_F = 170, CAP = 600000;
 const args = process.argv.slice(2), verbose = args.includes('--verbose');
 const nums = args.filter((a) => /^\d+$/.test(a)).map(Number), wholeRoom = args.includes('--rooms');
-const noWall = args.includes('--nowall'); // plain jumps only: no wall jumps (Justin, Dec 4: 'lower so its easier')
+const noWall = args.includes('--nowall'); // plain jumps only: no wall jumps
 const MIN_W = 2; // a ledge narrower than 2 tiles isn't a platform (sign tops, lamp brackets)
 
 // scripted input: dir(f) -> -1/0/1, jump pressed on listed frames, jump held while holdUntil > f, down while downAt
@@ -38,7 +38,7 @@ function scripts(onWall, side) {
   const out = [];
   const D = [-1, 0, 1];
   if (!onWall) {
-    for (const d of D) for (const sw of [99, 6, 14, 22]) for (const d2 of (sw === 99 ? [d] : D.filter((x) => x !== d))) for (const hold of [30, 2]) // hold = the tall jump, a 2-frame tap = the short hop (Dec 5: two fixed heights)
+    for (const d of D) for (const sw of [99, 6, 14, 22]) for (const d2 of (sw === 99 ? [d] : D.filter((x) => x !== d))) for (const hold of [30, 2]) // hold = the tall jump, a 2-frame tap = the short hop
       out.push({ press: [0], hold, dir: (f) => (f < sw ? d : d2) });
     for (const d of [-1, 1]) out.push({ press: [], dir: () => d }); // walk off
     out.push({ press: [0], down: true, dir: () => 0 }); // drop through a catwalk
@@ -52,7 +52,7 @@ function scripts(onWall, side) {
 }
 
 // fence hazards (Z, an electric wall) count as switched off for the platform search; the switch itself must be
-// reachable with every fence still ON (checked below: Justin, Dec 4 pm, a lever behind its own wall was impossible)
+// reachable with every fence still ON
 let fencesOn = false;
 const hazardHit = (room, p) => (room.hazards || []).some((z) => (fencesOn || !z.fence) && !(z.arc && !z.fence && p.roll > 0) && p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - p.h < z.y + z.h);
 
@@ -104,7 +104,7 @@ for (const f of fs.readdirSync(dir).filter((f) => /^floor\d+\.js$/.test(f)).sort
     if (!ROOMS[z.room]) continue;
     console.log = console.warn = () => {}; const room = ROOMS[z.room](); console.log = log;
     const b = wholeRoom ? { x0: 0, y0: 0, x1: room.w, y1: room.h } : z.box, inBox = (x, y, m = 0) => x >= b.x0 - m && x <= b.x1 + m && y >= b.y0 - m && y <= b.y1 + m;
-    const { landed, sims, exit } = search(room, z.entry, inBox, z.next, noWall && !z.wallHop); // a zone Justin built around wall hops (wallHop: true) keeps them even with --nowall
+    const { landed, sims, exit } = search(room, z.entry, inBox, z.next, noWall && !z.wallHop); // a zone built around wall hops (wallHop: true) keeps them even with --nowall
     const exitBad = z.next && !noWall && !wholeRoom && !exit; // the way out may need wall jumps (1-3's shaft), so it's checked with every move
     // platforms inside the box
     const t = (x, y) => (x < 0 || y < 0 || x >= room.tw || y >= room.th ? SOLID : room.tiles[y * room.tw + x]);

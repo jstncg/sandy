@@ -1,5 +1,4 @@
-// Kit's movement (Justin, Dec 5: "two options, tap jump and hold jump ... both fixed heights", fast fall on Down, "as
-// fast as possible"). Runs the real controller (player.js, 60 fps) headless in flat test rooms and checks: every tap
+// Kit's movement: two fixed jumps (tap and hold), a fast fall on Down, and everything as quick as it can be. Runs the real controller (player.js, 60 fps) headless in flat test rooms and checks: every tap
 // gives exactly the short hop and every hold exactly the tall jump; the tall jump is no lower than the old full jump
 // (47.7 px), so no climb is lost; full run and a turn in 1-2 frames; a running slash and a roll keep the run; falling is
 // faster than rising; Down in the air starts a fast fall at once, even mid-rise, and lands grounded; coyote time and
@@ -36,7 +35,7 @@ check(`every tap (Jump held 1-5 frames) is the short hop: exactly ${T.JUMP_SHORT
 check(`every hold (6+ frames) is the tall jump: exactly ${T.JUMP_TALL} px`, holds.every((h) => Math.abs(h - T.JUMP_TALL) < 0.5), { holds });
 check('the tall jump reaches at least the old full jump (47.7 px), so no climb is lost', holds[0] >= 47.7, { tall: holds[0] });
 const tall = jump(60), short = jump(2);
-// before Dec 5 the full jump was 48 frames in the air (hang at the apex while Jump was held, fall at rise gravity)
+// the old full jump was 48 frames in the air (hang at the apex while Jump was held, fall at rise gravity)
 check('heavier fall: the tall jump comes down no slower than it went up, and is at most 40 frames in the air (was 48)', tall.fall <= tall.rise && tall.air <= 40, { tall, short });
 const run = sim({ dir: () => 1 }).hist, turn = sim({ dir: (f) => (f < 30 ? 1 : -1) }).hist.slice(30);
 const topF = run.findIndex((h) => h.vx >= T.RUN - 0.01) + 1, turnF = turn.findIndex((h) => h.vx <= -T.RUN + 0.01) + 1;

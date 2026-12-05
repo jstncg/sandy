@@ -1,4 +1,4 @@
-// The Collector's Dec 4 pm rules (Justin): never two missiles back to back, a gunshot in between included (MISSILE_GAP,
+// The Collector's rules: never two missiles back to back, a gunshot in between included (MISSILE_GAP,
 // set so the Sandevistan wins back ~15%); phase 2 leads with the gun; phase 3 jumps a lot, fires mid-jump, walks fast;
 // landing on a catwalk crushes Kit if he stands under the boots (a red marker shows where), and a jump away saves him.
 // Usage: node tools/e2e-collector.mjs
@@ -12,12 +12,12 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=sw
 let fails = 0, checks = 0; const MIN_CHECKS = 20; // vacuous-truth guard (tools/lint.mjs test-guard)
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 const { BOSS, spriteTop } = await import(root + '/src/game/boss.js');
-// his drawn head reaches the top of his hitbox in every pose that moves him, the dash included (Justin, Dec 4 evening:
-// the top of his head killed Kit on the catwalk above while the drawn head sat under the slab)
+// his drawn head reaches the top of his hitbox in every pose that moves him, the dash included (the top of
+// his hitbox once killed Kit on the catwalk above while the drawn head sat under the slab)
 {
   const b0 = { phase: 0, state: 'idle', t: 0.1, clock: 0, vx: 0, anim: 0, facing: 1, gunOut: false, aimDir: null, gunT: 0, mineT: 0, h: BOSS.H, w: BOSS.W, x: 100, y: 200 };
   const tops = Object.fromEntries(['idle', 'charge', 'leap', 'drop', 'volley'].flatMap((st) => [0, 2].map((ph) => [st + ph, spriteTop({ ...b0, state: st, phase: ph })])));
-  // the dash (Dec 5) runs bent low with a lower hitbox (CHARGE_H): his drawn top must still reach it, and sit close to it
+  // the dash runs bent low with a lower hitbox (CHARGE_H): his drawn top must still reach it, and sit close to it
   const tooLow = Object.entries(tops).filter(([k, t]) => t > -(k.startsWith('charge') ? BOSS.CHARGE_H : BOSS.H));
   check(`his drawn top (x${BOSS.SPRITE}) is at or above the hitbox top (${-BOSS.H}; ${-BOSS.CHARGE_H} bent low in the dash) in every moving pose`, !tooLow.length && tops.charge0 >= -BOSS.CHARGE_H - 4, { tops, tooLow });
 }
@@ -55,15 +55,14 @@ const fight = ([phase, secs]) => {
   check(`phase 2: missiles never closer than ${BOSS.MISSILE_GAP} s apart`, p2.launches >= 3 && p2.minGap >= BOSS.MISSILE_GAP - 0.02, p2);
   check(`phase 3: missiles never closer than ${BOSS.MISSILE_GAP} s apart`, p3.launches >= 3 && p3.minGap >= BOSS.MISSILE_GAP - 0.02, p3);
   check('the gap holds across gunfire: missile, gun, missile still waits the full gap', p2.gunBetween + p3.gunBetween >= 2, { p2: p2.gunBetween, p3: p3.gunBetween });
-  // phase 2 (Justin, Dec 5: "there should be a bit more jumps and gunshots and missiles", "make timing tighter in phase 2,
-  // but not as tight as phase 3"): missiles, gunfire, jumps (a shot at the top, a drop next to Kit with a missile) and
-  // shockwaves all show up; more attacks a minute than before (Dec 4: 52 in 60 s), fewer than phase 3
+  // phase 2: a bit more of everything, tighter than it was but looser than phase 3. Missiles, gunfire, jumps (a shot at the top, a drop next to Kit with a missile) and
+  // shockwaves all show up; more attacks a minute than before, fewer than phase 3
   const p2n = Object.values(p2.starts).reduce((a, b) => a + b, 0), p3n = Object.values(p3.starts).reduce((a, b) => a + b, 0);
   const jumps2 = (p2.starts.leap || 0) + (p2.starts.drop || 0);
   console.log('attacks per minute: phase 2', p2n, 'phase 3', p3n, '| phase 2 boss shots', p2.shots, 'missiles', p2.launches, 'jumps', jumps2);
   check('phase 2 mixes everything: missiles, gunfire, jumps (each at least 15% of attack starts) and shockwaves', p2.launches * 100 >= 15 * p2n && (p2.starts.volley || 0) * 100 >= 15 * p2n && jumps2 * 100 >= 15 * p2n && (p2.starts.stomp || 0) >= 2, { starts: p2.starts, launches: p2.launches });
   check('phase 2 is busier than it was (52 attacks a minute) but phase 3 stays the busiest', p2n > 52 && p3n > p2n && BOSS.GAP[1] > BOSS.GAP[2], { p2: p2n, p3: p3n, gaps: BOSS.GAP });
-  check('phase 2 jumps shoot: boss gunshots up on the Dec 4 build (30 in 60 s)', p2.shots > 30, { shots: p2.shots });
+  check('phase 2 jumps shoot: more boss gunshots than before (30 in 60 s)', p2.shots > 30, { shots: p2.shots });
   check('phase 3 jumps a lot: jumps are at least a third of its attacks', ((p3.starts.leap || 0) + (p3.starts.drop || 0)) * 3 >= Object.values(p3.starts).reduce((a, b) => a + b, 0), p3.starts);
   check(`phase 3 walks fast (${BOSS.P3_WALK} px/s, phase 1-2 ${BOSS.WALK})`, p3.walkMax >= BOSS.P3_WALK - 5 && p2.walkMax <= BOSS.WALK + 5, { p2: p2.walkMax, p3: p3.walkMax });
   await page.close();
@@ -93,7 +92,7 @@ const crush = (dodge) => {
   await page2.screenshot({ path: '/dev/null' }).catch(() => {});
   await page2.close();
 }
-// Missiles (Justin, Dec 4 evening): one that isn't sent back always kills, even when Kit hugs the Collector, and every one
+// Missiles: one that isn't sent back always kills, even when Kit hugs the Collector, and every one
 // can be sent back at normal speed with no Sandevistan (tight timing; the slow-mo only makes it easier). A bot fires a
 // missile at Kit from mid range and from right against the Collector, then tries a slash on every frame at 1x.
 const MISSILE_BOT = () => {
@@ -138,8 +137,8 @@ const MISSILE_BOT = () => {
   check('and when Kit hugs him: at least 100 ms of frames work on each side', hugL.ms >= 100 && hugR.ms >= 100, { left: hugL, right: hugR });
   await page.close();
 }
-{ // Justin, Dec 5: "are you able to sandy and roll through him during his dash? i don't want to make that possible".
-  // Before Dec 5 the roll's invulnerability let Kit roll straight through the charge, at 1x and in slow time.
+{ // no rolling or slowing time through his dash.
+  // The roll used to be invulnerable, which let Kit roll straight through the charge, at 1x and in slow time.
   const roll = async (slow) => { const page = await open(); const r = await page.evaluate((slow) => {
     const g = __game, b = g.boss, p = g.player, k = (c, d) => window.dispatchEvent(new KeyboardEvent(d ? 'keydown' : 'keyup', { code: c }));
     b.phase = 0; b.onLedge = null; b.y = b.ar.floorY; b.x = b.ar.x0 + 60; b.dir = 1; b.facing = 1; b.state = 'charge'; b.t = 0;
@@ -157,7 +156,7 @@ const MISSILE_BOT = () => {
   const r1 = await roll(false), r2 = await roll(true);
   check('rolling into his charge (the dash) kills Kit: no rolling through it at 1x or in slow time', r1.rolled && r1.dead && !r1.passed && r2.rolled && r2.dead && !r2.passed, { x1: r1, slow: r2 });
 }
-{ // ...and the way to beat the dash (Justin, Dec 5: "jump over or get on catwalk and jump over from there"): he runs bent
+{ // ...and the way to beat the dash: he runs bent
   // low (BOSS.CHARGE_H), so a timed tall jump clears him; standing still on the floor or on a low catwalk dies.
   const page = await open();
   const trial = (o) => page.evaluate((o) => {

@@ -1,4 +1,4 @@
-// Sound-effect check (Dec 4): boots the game, starts audio with the music playing, fires each combat sound, measures
+// Sound-effect check: boots the game, starts audio with the music playing, fires each combat sound, measures
 // its loudness against the music, and records a listen-check clip of the run.
 //   node tools/sfx-check.mjs <out.webm> [--synth]
 // --synth blocks sfx/*.mp3 so the old procedural sounds play (an A/B). Prints JSON: the music's RMS and, per sound,

@@ -1,5 +1,4 @@
-// Slash magnetism (Justin, Dec 5: "if ur super close to the enemy, just allow the character to just dash slightly forward
-// and hit the enemy ... they shouldn't be punished for just barely missing"). Calls enemies.js slashMagnet/stepMagnet on
+// Slash magnetism: a cut that barely misses a man right in front of Kit shouldn't be punished. Calls enemies.js slashMagnet/stepMagnet on
 // test rooms: a cut that just misses a man carries Kit up to MAGNET.RANGE px along the swing and lands inside the cut's
 // live window; never past a wall, a blue arc or a ledge, never toward a man behind Kit or a guarded front.
 // Usage: node tools/check-magnet.mjs

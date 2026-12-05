@@ -1,4 +1,4 @@
-// Static check of every floor file in src/game/floors (docs/ZONES-SPEC.md section 1). Run before you hand back.
+// Static check of every floor file in src/game/floors. Run before you hand back.
 // Usage: node tools/check-floors.mjs [N ...]        check floor<N>.js (default: every floor file present)
 //        node tools/check-floors.mjs --gaps <room>  list full-height empty columns and wall-to-wall empty rows
 //                                                   (gate candidates that can't be climbed around)
@@ -58,7 +58,7 @@ for (const f of files.sort((a, b) => parseInt(a.slice(5)) - parseInt(b.slice(5))
     const E = (m) => errs.push(m), W = (m) => warns.push(m);
     if (!ROOMS[z.room]) { console.log(`  ${z.id} SKIP: room '${z.room}' not registered yet`); return; }
     const warn = console.warn; console.log = console.warn = () => {}; const room = ROOMS[z.room](); console.log = log; console.warn = warn;
-    if (room.arena) { // the boss arena's side walls are straight and solid floor to ceiling: no alcove to hide in (Justin, Dec 4 pm)
+    if (room.arena) { // the boss arena's side walls are straight and solid floor to ceiling: no alcove to hide in
       const a = room.arena, holes = [];
       for (let y = 0; y < a.floorY / TILE; y++) for (let x = 0; x < room.tw; x++) if ((x < a.x0 / TILE || x >= a.x1 / TILE) && room.tiles[y * room.tw + x] !== SOLID) holes.push(x + ',' + y);
       if (holes.length) E(`boss arena side walls have ${holes.length} open tiles (${holes.slice(0, 4).join(' ')}): Kit can hide in them`);
@@ -185,7 +185,7 @@ function checkZone(z, room, E, W, nextZone) {
   }
   // rough platformer reach: up to UP tiles of rise and SIDE half-tiles of drift per airtime; falling refunds drift;
   // standing on a floor or touching a wall resets both (walls can be scaled by repeated wall jumps).
-  // Justin, Dec 3: the slash lunge is opt-in, so every route must work on plain jumps. A running jump covers ~10 tiles on
+  // the slash lunge is opt-in, so every route must work on plain jumps. A running jump covers ~10 tiles on
   // the flat (JUMP 290, GRAVITY 860, RUN 128); the model allows 8 for margin. SIDE=<half-tiles> overrides it.
   const UP = 6, SIDE = +process.env.SIDE || 16;
   function jump(shut, rects) {

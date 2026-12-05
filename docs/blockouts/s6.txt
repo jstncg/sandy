@@ -50,7 +50,7 @@
 ######################################################################################################################################################
 ######################################################################################################################################################
 ---
-# Justin's stage 2 drawing 2 (Dec 4), rebuilt 2.5 screens wide (Dec 4 pm). The block's electrical plant.
+# Stage 2 drawing 2, built 2.5 screens wide. The block's electrical plant.
 # In by the service corridor (floor row 26). Over the top: up 2 onto the long gantry deck (top row 24), slash the
 # shutter in the wall (tx 50 rows 18..23). Or drop down the shaft (x 12..15) to the plant floor (row 36), roll through
 # the live arcs (col 40), slash the lower shutter (tx 62 rows 30..35).

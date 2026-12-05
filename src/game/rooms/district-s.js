@@ -3,7 +3,7 @@
 // light in the court, three neon signs in the sky above the Crown. Same low-key look as the market detail pass:
 // 1 to 3 key lights per screen, everything else falls to near-black, every walkable top has a lit wet lip.
 // Gameplay (tiles, exits, pickups, guards) comes from docs/blockouts and is never changed here.
-// Dec 3 detail pass: lanterns replace the hook signs (wires and brackets only), about half the lights, darker
+// Detail: lanterns replace the hook signs (wires and brackets only), about half the lights, darker
 // parallax, and a detail kit on every wall (tags, stickers, bills, conduit, cracks, damp, scaffolds, puddles, bags).
 import { TILE, W, H, ART, rng, hash2 } from '../../engine/core.js';
 import { createLayer, hex, shade, mix, bayer, drawText } from '../../engine/painter.js';
@@ -121,7 +121,7 @@ function wallConcrete(L, x0, x1, y0, y1, seed, base = SP.concrete) {
   for (let k = 0; k < Math.floor((x1 - x0) / 14); k++) streak(L, r.int(x0, x1 - 2), y0 + r.int(0, 6), r.int(10, Math.max(12, Math.min(90, y1 - y0))), 70);
 }
 // ---------------------------------------------------------------------------------------------------------------
-// Detail kit (Dec 3 detail pass): small readable things for every wall. All dark and unlit; nothing here is a light.
+// Detail kit: small readable things for every wall. All dark and unlit; nothing here is a light.
 
 const GRAF = [hex('#7a3a6a'), hex('#3a6a72'), hex('#7a6a3a'), hex('#6a3a3a'), hex('#4a5a8a'), hex('#5a7a4a')];
 const PAPER = [hex('#8a7e6a'), hex('#6a3434'), hex('#2e4a6a'), hex('#76703c'), hex('#5a3a5a'), hex('#9c9282'), hex('#3c5a44')];
@@ -1125,7 +1125,7 @@ function shanty(L, x, base, w, h, seed) {
 // ---------------------------------------------------------------------------------------------------------------
 
 export function dress(room, id) {
-  if (id === 's5' || id === 's6' || id === 's7') return dressStage2(room, id); // Justin's stage 2 (Dec 4), hand-built below
+  if (id === 's5' || id === 's6' || id === 's7') return dressStage2(room, id); // stage 2, hand-built below
   if (!ROOMCFG[id]) return dressRoom(room, 'block', { seed: id.charCodeAt(1) * 13 + id.charCodeAt(0) });
   const cfg = ROOMCFG[id];
   const { tw, th, w, h, tiles } = room;
@@ -1278,7 +1278,7 @@ function buildDyn(room, cfg, out) {
 
 
 // ===============================================================================================================
-// Stage 2 (Justin's drawings, rebuilt Dec 4 pm): s5 Back Door, s6 Switch, s7 Climb Out. A tenement block broken into
+// Stage 2: s5 Back Door, s6 Switch, s7 Climb Out. A tenement block broken into
 // from the back alley: the stairwell, a garment workshop under a triad gambling den, the block's electrical plant,
 // then out over the roof to a skybridge. Hand-built per room: interior back walls with real finishes (HK two-tone
 // paint, wall tile, damask paper, timber), furniture with silhouettes you can name, the city and the rain through
@@ -1736,7 +1736,7 @@ function dressStage2(room, id) {
       for (let k = 0; k < 4; k++) { const ix = bx + 16 + k * 40; for (let j = 0; j < 30; j++) play.px(ix, by - j, hex('#6a5a4a')); for (let d = 0; d < 6; d++) play.rect(ix - 3, by - 6 - d * 4, 7, 2, hex('#8a7a6a')); play.cable(ix, by - 30, ix + 20, 24, 10, S2.ink); }
       hanziBoard(play, bx + 50, by + 20, 50, 14, 77, hex('#5a1010'), shade(hex('#ffe0c0'), 0.8)); }
     // warning signs (yellow triangles with a bolt)
-    // (the two bolt signs on the transformer bank went with the wall, Dec 4 evening)
+    // (the two bolt signs on the transformer bank went with the wall)
     for (const [x, y] of [[300, 252], [600, 154]]) { for (let j = 0; j < 9; j++) for (let i = -j; i <= j; i++) play.px(x + i, y + j, j === 8 || Math.abs(i) === j ? S2.ink : hex('#c8a020')); play.line(x, y + 3, x - 1, y + 5, S2.ink); play.line(x - 1, y + 5, x + 1, y + 5, S2.ink); play.line(x + 1, y + 5, x, y + 7, S2.ink); }
     // control panel on the deck's back wall, blinking
     { const x = 560, y = 150; play.rect(x, y, 56, 34, hex('#2a3034')); play.rect(x + 1, y + 1, 54, 32, hex('#3a4248')); for (let k = 0; k < 10; k++) { const lx = x + 4 + (k % 5) * 10, ly = y + 5 + Math.floor(k / 5) * 8; play.rect(lx, ly, 4, 3, hex('#1a1a1a')); out.blinks.push([lx + 1, ly + 1, k % 3 === 0 ? [80, 255, 120] : null]); } for (let k = 0; k < 4; k++) { play.rect(x + 6 + k * 12, y + 22, 8, 8, hex('#1e2224')); play.px(x + 9 + k * 12, y + 25, hex('#c8c0a0')); } }
@@ -1766,12 +1766,12 @@ function dressStage2(room, id) {
     for (const x of [180, 330, 470, 620]) tube(play, x, 36, x !== 470, lights, { radius: 150, chain: 6, flicker: x === 330 ? 0.05 : 0 });
     bulb(play, 220, 244, lights, S2.lamp, { flex: 4, radius: 90 }); bulb(play, 600, 244, lights, S2.lamp, { flex: 4, radius: 90 }); bulb(play, 860, 196, lights, hex('#ffb060'), { flex: 6, radius: 110 });
     lights.push({ x: 324, y: 264, radius: 90, r: 0.5, g: 0.8, b: 1.6, haze: 0.8, arc: true });
-    // Dec 4 evening: the electric wall's three blue glows went with it (Justin still read the lit transformer bank as one)
+    // the electric wall's three blue glows went with it
     lights.push({ x: 1196, y: 264, radius: 140, r: 0.3, g: 1.2, b: 1.1, haze: 0.9 });
     lights.push({ x: 940, y: 330, radius: 90, r: 1.2, g: 0.6, b: 0.25, haze: 0.5 }); // trench work lamp
     play.rect(936, 316, 8, 3, S2.steelD); play.rect(938, 319, 4, 2, hex('#ffb060')); play.emit(938, 319, 4, 2, 255);
     for (let j = 0; j < 48; j++) for (let i = 0; i < 6; i++) if (T((1186 + i) >> 3, (240 + j) >> 3) !== 1) play.set(1186 + i, 240 + j, mix(hex('#123a3a'), hex('#2a8a84'), i / 6), 70);
-    // Dec 4 polish (light meter: 2-2 mean 15.4, east hall the darkest): sodium high-bays hang off the crane rail over
+    // sodium high-bays hang off the crane rail over
     // the switch house and the transformer bank, the windows let the street's glow in, and a red neon over the switch
     // house names the plant.
     for (const x of [700, 800, 900, 1000, 1110]) {
@@ -1795,7 +1795,7 @@ function dressStage2(room, id) {
     wallHK(play, T, 48, 760, 272, 352, 7, { dado: 30 });
     for (const [x, n] of [[90, '701'], [210, '702'], [330, '703'], [450, '704'], [570, '705'], [690, '706']]) doorFlat(play, x, 352, x, n);
     for (const x of [140, 390, 640]) tube(play, x, 276, x !== 390, lights, { radius: 120, flicker: 0.03 });
-    // Dec 4 polish: lived-in flats light the corridor: a lit barred kitchen window by every other door, and the red
+    // lived-in flats light the corridor: a lit barred kitchen window by every other door, and the red
     // door-god lamp on the floor by the rest
     for (const [x, k] of [[90, 0], [210, 1], [330, 0], [450, 1], [570, 0], [690, 1]]) {
       if (k) { const wx = x + 24, wy = 352 - 24; play.rect(wx - 1, wy - 1, 12, 10, S2.ink); play.rect(wx, wy, 10, 8, hex('#ffc878')); play.emit(wx, wy, 10, 8, 170);
@@ -1884,7 +1884,7 @@ function finishStage2(room, o) {
   room.hooks = {
     ...(room.hooks || {}),
     // The room's practicals go into room.lights, which the frame takes FIRST; lights a hook returns come after the
-    // guide lamps and enemy lights and were cut by the 24-light cap (Dec 4 polish: in the darkest spots only 1-2 of
+    // guide lamps and enemy lights and were cut by the 24-light cap (in the darkest spots only 1-2 of
     // 5-8 visible lamps rendered). Refreshed here each frame (one frame behind the camera), nearest 12 to the view.
     lights(api) {
       const cam = api.game.cam, t = api.game.time, res = [], cx = cam.x + W / 2, cy = cam.y + H / 2;

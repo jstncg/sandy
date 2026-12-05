@@ -1,6 +1,5 @@
-// Enemy navigation (Justin, Dec 4: "gun enemies should run towards me and not just look up", "enemy pathing should be
-// smarter, gun guys on other floors that are aggroed should run towards me", "they can use doors as they please",
-// and "the enemies are literally jumping right off to chase me", "enemies should never kill themselves").
+// Enemy navigation: an alerted man, gunmen included, comes after Kit across floors and through doors, and never runs
+// off a ledge or into a hazard to get there.
 //
 // A graph built once per room from its tiles, so it holds in every stage with no per-level data:
 // - a RUN is a stretch of floor a man can stand on (floor tile, a body's height of open space above, no hazard).
@@ -30,7 +29,7 @@ function propHazards(props) {
   const out = [];
   for (const p of (props && props.list) || []) {
     if (p.kind === 'zap' || p.kind === 'puddle') out.push({ x0: p.x0, x1: p.x1, y0: p.y - 8, y1: p.y + 1 });
-    // a live cable kills on touch: small boxes along it, so men neither stand in it nor drop through it (Dec 4)
+    // a live cable kills on touch: small boxes along it, so men neither stand in it nor drop through it
     if (p.kind === 'cable') for (let k = 0; k <= 12; k++) { const q = cablePoint(p, k / 12); out.push({ x0: q.x - 4, x1: q.x + 4, y0: q.y - 4, y1: q.y + 4 }); }
   }
   return out;

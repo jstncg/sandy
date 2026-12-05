@@ -1,5 +1,5 @@
-// After a deploy: prove the live page serves the build just made (daily review, Dec 5: on Dec 4 a deploy line never
-// went live and Justin found it himself an hour later). Reads the stamp from dist/index.html (tools/build.mjs writes
+// After a deploy: prove the live page serves the build just made (a deploy once never went live and nobody
+// noticed for an hour). Reads the stamp from dist/index.html (tools/build.mjs writes
 // <meta name="sandy-build">), fetches the live page with a cache-buster until it shows the same stamp, and exits 1
 // loudly if it never does. Usage: node tools/verify-live.mjs [url] [--tries N] [--wait ms]
 import fs from 'node:fs'; import path from 'node:path';

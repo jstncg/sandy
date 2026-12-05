@@ -1,4 +1,4 @@
-// TEST floor (engine builder). The boss builder / level designers replace this file (docs/ZONES-SPEC.md sections 1, 5).
+// TEST floor (engine builder). The boss builder / level designers replace this file.
 // room 'boss' is the arena; until src/game/rooms/boss-arena.js registers it, main falls back to m1 (with a warning)
 // and the boss.js stub returns no boss, so this zone clears at once and the next rect ends the game.
 export const FLOOR = {

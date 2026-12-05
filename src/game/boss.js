@@ -1,20 +1,18 @@
-// The Collector: the floor 5 boss (docs/ZONES-SPEC.md section 5, katana-zero-study.md section 16). Our own design: a
-// heavy-set debt collector in a long dark coat with a steel coin box strapped to his back. 9 hits in 3 phases plus a
-// gory end. One hit still kills Kit. He blocks every frontal slash and every deflected bullet. Justin's redesign
-// (Dec 3): one way to hurt him, a slash in the back while he is dazed, and no help on screen:
+// The Collector, the floor 5 boss: a heavy-set debt collector in a long dark coat with a steel coin box strapped to his
+// back. 9 hits in 3 phases plus a gory end. One hit still kills Kit. He blocks every frontal slash and every deflected
+// bullet. There's one way to hurt him, a slash in the back while he is dazed, and no help on screen:
 //   Phase 1:   volleys and charges. Dodge a charge, he slams the wall and is dazed: cut his back. 3 times.
 //   Phase 2:   he has learned: his charge skids to a stop short of the wall. He fires homing missiles, much faster
-//              than his bullets. A slash sends one back along the slash, straight, no homing (Justin, Dec 4: "aiming the
-//              rocket reflection needs to be important"): aimed at him it hits, aimed anywhere else it's wasted. 3 hits.
+//              than his bullets. A slash sends one back along the slash, straight, no homing, so aiming the return
+//              matters: aimed at him it hits, aimed anywhere else it's wasted. 3 hits.
 //   Phase 3:   everything, chained: rockets straight into a volley, a leap onto one catwalk and a dash across to the
 //              other, shockwaves with a missile on top (be up high or in the air), drops with a missile. An aimed rocket
 //              no longer hurts him: it knocks him reeling with his back to Kit and the coin box glowing for STAGGER s,
-//              and a slash in the back is the hit (Justin: "do a rocket hit, then i need to go and hit him back"). 3 of
-//              those; the 9th hit blows him apart. A death restarts the whole fight (main.js).
-// Dec 4 pace pass (Justin: faster lock-on, faster missiles, faster jumps, "the time difference between attacks to be
-// much faster", more shockwaves, not more mines): every number below shrank; the shortest tell is 0.28 s.
-// Every attack has the same tell every time; the order inside a phase cycles a fixed shuffled list. Each phase is a
-// checkpoint (resetBossPhase). All updates take WORLD dt, so time slow slows him. No Math.random anywhere.
+//              and a slash in the back is the hit. 3 of those; the 9th hit blows him apart. A death restarts the whole
+//              fight (main.js).
+// The shortest tell is 0.28 s. Every attack has the same tell every time; the order inside a phase cycles a fixed
+// shuffled list. Each phase is a checkpoint (resetBossPhase). All updates take WORLD dt, so time slow slows him. No
+// Math.random anywhere.
 import { clamp, sign, hash2, ART } from '../engine/core.js';
 import { solidAtPx, tileAt, ONEWAY } from './world.js';
 import { killEnemy } from './enemies.js';
@@ -23,35 +21,33 @@ import { drawText, textWidth, scale3x, shade } from '../engine/painter.js';
 // ---------------------------------------------------------------------------------------------------------------
 // Tuning (world seconds, px)
 export const BOSS = {
-  W: 24, H: 58, // the hitbox (unchanged Dec 4 evening)
-  // the drawn figure is SPRITE x the painted one, scaled from his feet (Justin, Dec 4 evening: in the dash his head sat
-  // under the catwalk slab while the hitbox reached Kit's boots on it; now his cap shows above the catwalk top)
+  W: 24, H: 58, // the hitbox
+  // the drawn figure is SPRITE x the painted one, scaled from his feet, so in the dash his cap shows above the catwalk
+  // top while the hitbox reaches Kit's boots on it
   SPRITE: 1.08,
   WALK: 52, KEEP: 130, HITS: 9, PER_PHASE: 3, INTRO: 1.2,
-  GAP: [0.45, 0.2, 0.1], // breathers (were 0.7 / 0.55 / 0.4; phase 2 0.28 until Dec 5: "make timing tighter in phase 2 ... but not as tight as phase 3"); a chained attack follows after CHAIN_GAP
+  GAP: [0.45, 0.2, 0.1], // breathers per phase: phase 2 tighter than phase 1, phase 3 tightest; a chained attack follows after CHAIN_GAP
   CHAIN_GAP: 0.08,
-  LEAP_TELL: 0.28, LEAP_TIME: 0.6, DROP_TIME: 0.5, HOP_TIME: 0.6, SKID: 46, // 30% slower jumps (Justin, Dec 4: "make jumping slower"); were 0.42 / 0.36 / 0.42
+  LEAP_TELL: 0.28, LEAP_TIME: 0.6, DROP_TIME: 0.5, HOP_TIME: 0.6, SKID: 46,
   MISSILE_TELL: 0.36, MISSILE_LOCK: 0.3, MISSILES: [0, 1, 1], MISSILE_EVERY: 0.55, MISSILE_SPEED: 660, MISSILE_LAUNCH: 260, MISSILE_TURN: 6.5, // were 0.6 / 0.5 / 0.95 / 520 / 180 / 6
   MISSILE_LIFE: 3.2, MISSILE_BACK: 620,
-  // Justin, Dec 4 evening: a missile not sent back always kills, hugging him included. Its turn circle (660 / 6.5 = 100 px)
+  // a missile not sent back always kills, hugging him included. Its turn circle (660 / 6.5 = 100 px)
   // let it sail past a Kit standing still and into a wall, and at 11 px a frame it could hop over his 8 px body; now,
   // once it has flown MISSILE_ARM s, inside MISSILE_HOME px it turns straight at him, and the hit test sweeps its path. The lock-on (MISSILE_TELL) and the climb out of the launcher give the time to answer it.
   MISSILE_ARM: 0.1, MISSILE_HOME: 48,
-  // Justin, Dec 4 pm: never two missiles at once or back to back, gunshots in between included. Between any two
+  // never two missiles at once or back to back, gunshots in between included. Between any two
   // launches Kit gets MISSILE_GAP s, long enough to win back some Sandevistan: the meter refills after 0.6 s of not
   // using it at 1/7 of the bar a second (main.js SLOW), so 1.65 s = 15% of the bar. One missile per salvo now.
   MISSILE_GAP: 1.65,
-  // phase 3 only (Justin: "more jumps and abilities during jumps ... moves faster on the ground ... missiles mid jump
-  // or mid movement"): a fast walk on top of the slide, quicker breathers and jumps, a shot or a missile at the top of
+  // phase 3 only: a fast walk on top of the slide, quicker breathers and jumps, a shot or a missile at the top of
   // every jump, and he keeps walking while the launcher is up.
   P3_WALK: 120, P3_LEAP_TELL: 0.22,
-  // a landing on a catwalk crushes Kit if he's standing under the boots (Justin: "he can land on you and u need to jump
-  // and dodge"); a red marker on the catwalk shows where for the whole jump. Half-width past the body:
+  // a landing on a catwalk crushes Kit if he's standing under the boots, so he has to jump and dodge; a red marker on
+  // the catwalk shows where for the whole jump. Half-width past the body:
   CRUSH_PAD: 6,
   AIM_FIRST: 0.3, AIM_NEXT: 0.26, AIM_LOCK: 0.14, SHOTS: 3, BULLET: 330, // were 0.4 / 0.35 / 0.2
-  // the dash (Justin, Dec 5: "never be able to roll through collector. dash kills everything it runs towards/touches";
-  // dodge it by jumping over, from the floor or off a catwalk): he runs bent low, CHARGE_H tall, so Kit's tall jump (48)
-  // clears him with good timing; a roll or slow time does not save Kit.
+  // the dash kills whatever it touches. Dodge it by jumping over, from the floor or off a catwalk: he runs bent low,
+  // CHARGE_H tall, so Kit's tall jump (48) clears him with good timing; a roll or slow time does not save Kit.
   CHARGE_H: 42,
   CHARGE_TELL: 0.45, CHARGE_SPEED: 340, STUN: 1.4, // were 0.6 / 1.9; the stun is still long enough to run in and cut his back
   STAGGER: 1.8, // phase 3: an aimed rocket knocks him reeling, back to Kit, this long
@@ -66,11 +62,9 @@ const K = BOSS;
 // air at the right moment. 'hop' is a dash from one catwalk to the other. Mines stay as rare as before.
 export const ORDER = [
   ['volley', 'charge', 'volley>charge', 'volley', 'charge', 'stomp', 'charge'],
-  // phase 2 (Justin, Dec 5: "there should be a bit more jumps and gunshots and missiles", tighter but not phase 3):
-  // missiles as often as MISSILE_GAP allows, the gun in between instead of walking, shockwaves, and some jumps (no
-  // shot at the top: that stays phase 3's). Was Dec 4 late "mainly missiles" with no jumps and a walk while the gap ran.
-  // Jumps: a leap shoots once at the top ("jump and shoot"), and 'drop+missiles' comes down right next to Kit with a
-  // missile leaving as he lands ("jumps really close to the player and shoots the middle missile").
+  // phase 2: missiles as often as MISSILE_GAP allows, the gun in between instead of walking, shockwaves, and some jumps
+  // (no shot at the top: that stays phase 3's). A leap shoots once at the top, and 'drop+missiles' comes down right
+  // next to Kit with a missile leaving as he lands.
   ['missiles', 'volley', 'leap', 'drop+missiles', 'missiles', 'stomp', 'volley', 'missiles', 'leap>hop', 'volley', 'drop+missiles', 'missiles', 'stomp+missiles', 'volley'],
   // phase 3: jumps everywhere (each jump fires on the way up), missiles held to the gap
   ['leap>hop', 'volley', 'drop+missiles', 'leap>hop', 'charge', 'volley>leap', 'stomp', 'leap>hop', 'volley>missiles', 'drop', 'mines', 'leap>hop', 'stomp+missiles'],
@@ -93,12 +87,12 @@ export function createBoss(room) {
     waveSent: false, hurtT: 0, flashT: 0, barFlash: 0, gunOut: false, gunT: 0, bulletsRef: null, dead: false,
     shot: 0, aimT: 0, aimDir: null, dir: 1, minesLeft: 0, mineT: 0, blocked: 0, sparks: [], lastSlash: null,
   };
-  // The entrance (Justin's drawing, Dec 4): Kit starts on the skylight's last grate; it gives way and he drops down the
+  // The entrance: Kit starts on the skylight's last grate; it gives way and he drops down the
   // shaft to the middle of the floor; then the Collector walks out of the freight door on the right. After a death
   // (room.bossMet) Kit still drops in, but the Collector is already standing there.
   if (ar.grate) {
     for (let tx = ar.grate.tx0; tx < ar.grate.tx1; tx++) room.tiles[ar.grate.ty * room.tw + tx] = ONEWAY; // whole again
-    b.state = 'enter'; b.gapT = 999; b.walkIn = false; b.grateT = ENTER.BREAK; // Justin, Dec 4 late: "u immediately drop down and the boss fight starts": no walk-in, he's already there
+    b.state = 'enter'; b.gapT = 999; b.walkIn = false; b.grateT = ENTER.BREAK; // Kit drops straight in and the fight starts: no walk-in, he's already there
     if (b.walkIn) { b.x = ar.enter.x; b.facing = -1; }
   }
   return b;
@@ -107,7 +101,7 @@ export function createBoss(room) {
 export const ENTER = { BREAK: 0.05, REBREAK: 0.05, LAND: 0.1, WALK_IN: 85 }; // were 0.75 / 0.55 / 0.25 with a walk-in from the door
 
 // Restart the current phase (Kit died): his spot, the attack list from the top, and he gets back ONE hit, never past
-// the phase start (fun check: losing the whole phase to a shot in the back 'made me want to stop').
+// the phase start, so one shot in the back doesn't cost the whole phase.
 export function resetBossPhase(b) {
   const ar = b.ar, kept = Math.max(b.phase * K.PER_PHASE, b.hits - 1);
   Object.assign(b, {
@@ -257,8 +251,7 @@ export function updateBoss(b, ctx, dt, events) {
       const skid = b.phase > 0 ? K.SKID : 0; // phase 2 on: he stops short of the wall (he learned)
       const lim = b.dir > 0 ? ar.x1 - b.w / 2 - skid : ar.x0 + b.w / 2 + skid;
       b.x += b.vx * dt;
-      // the charge kills whatever it touches: no i-frames count, a roll's included (Justin, Dec 5: "never be able to roll
-      // through collector. dash kills everything it runs towards/touches/in its way", at 1x or in slow time)
+      // the charge kills whatever it touches: no i-frames count, a roll's included, at 1x or in slow time
       if (!p.caught && overlap(kitBox(p), bodyBox(b))) killKit(p, events, 'charge');
       if ((b.dir > 0 && b.x >= lim) || (b.dir < 0 && b.x <= lim)) {
         b.x = lim; b.vx = 0;
@@ -396,7 +389,7 @@ export function updateBoss(b, ctx, dt, events) {
   }
 
   fireSalvo(b, p, dt, events);
-  // lock-on before every missile (Justin, Dec 3: "more of an indicator"): a red reticle closes on Kit, a dashed line runs
+  // lock-on before every missile: a red reticle closes on Kit, a dashed line runs
   // from the launcher to him and a beep sounds; it turns white and blinks in the last beat before the launch
   let lk = -1;
   if (b.state === 'missilesTell') lk = (b.t - (K.MISSILE_TELL - K.MISSILE_LOCK)) / K.MISSILE_LOCK;
@@ -415,7 +408,7 @@ function startAttack(b, token, p, events) {
   const [head, ...rest] = String(token).split('>'), [a, add] = head.split('+');
   b.chain = rest.length ? rest.join('>') : null;
   if (add === 'missiles') b.comboMissile = true;
-  if (a === 'missiles' && b.phase === 1 && !b.chain && !missileReady(b, K.MISSILE_TELL + 0.25)) b.ai--; // phase 2 (Dec 5): the gun now, the missile stays next in line
+  if (a === 'missiles' && b.phase === 1 && !b.chain && !missileReady(b, K.MISSILE_TELL + 0.25)) b.ai--; // phase 2: the gun now, the missile stays next in line
   if (a === 'missiles' && !missileReady(b, K.MISSILE_TELL + 0.25)) { startAttack(b, 'volley' + (rest.length ? '>' + rest.join('>') : ''), p, events); return; } // too soon after the last one: the gun
   if (a === 'volley') { setState(b, 'volley'); b.shot = 0; b.aimT = K.AIM_FIRST; b.aimDir = null; events.push({ type: 'aim', boss: true }); }
   else if (a === 'charge') { b.dir = sign(dx) || b.facing; b.facing = b.dir; setState(b, 'chargeTell'); }
@@ -507,7 +500,7 @@ function updateMissiles(b, ctx, dt, events, room) {
       if (hitKit) { killKit(p, events, 'missile'); boom(); continue; }
     } else if (alive(b) && inBox(m.x, m.y, bodyBox(b), 3)) {
       boom();
-      // one hit per opening, ever (Justin, Dec 3): the hit ends the salvo and the rest of it fizzles; a missile that
+      // one hit per opening, ever: the hit ends the salvo and the rest of it fizzles; a missile that
       // lands while he is still reeling is blocked
       const fizzle = () => { b.salvo = 0; b.salvoT = 0; b.chain = null; for (const o of b.missiles) if (o !== m && o.state !== 'boom') { o.state = 'boom'; o.t = 0; events.push({ type: 'bossMissileBoom', x: o.x, y: o.y }); } };
       if (b.phase === 2 && vulnerableState(b) && !['reel', 'leap', 'drop', 'stun'].includes(b.state)) { // phase 3: it knocks him reeling, back to Kit
@@ -583,7 +576,7 @@ function checkBullets(b, ctx, events) {
         setState(b, 'dead'); b.dead = true; b.flashT = 0.3; b.barFlash = 1;
         events.push({ type: 'bossDead', x: b.x, y: b.y - 30 }); events.push({ type: 'shake', k: 8 });
       } else block(b, q.x, q.y, events);
-    } else block(b, q.x, q.y, events); // deflected bullets don't hurt him (Justin, Dec 3)
+    } else block(b, q.x, q.y, events); // deflected bullets don't hurt him
   }
 }
 
@@ -603,7 +596,7 @@ export function slashBoss(b, hitFn, dx, dy, player, events) {
     if (m.state !== 'fly' || m.lastSlash === slash) continue;
     if (!hitFn(m.x, m.y, 6) && !hitFn(m.px, m.py, 6)) continue;
     m.lastSlash = slash; m.state = 'back'; m.t = 0;
-    // it goes where the slash points, straight (Dec 4: the reflection is aimed, not homing)
+    // it goes where the slash points, straight
     const n = Math.hypot(dx, dy); let ux = n ? dx / n : 0, uy = n ? dy / n : 0;
     if (!n) { const sp = Math.hypot(m.vx, m.vy) || 1; ux = -m.vx / sp; uy = -m.vy / sp; }
     m.vx = ux * K.MISSILE_BACK; m.vy = uy * K.MISSILE_BACK;
@@ -736,7 +729,7 @@ function pose(b) {
   if (s === 'idle' || s === 'sweepWalk') { P.step = Math.abs(b.vx || (s === 'sweepWalk' ? 1 : 0)) > 1 ? Math.sin(b.anim * 7) : 0; }
   if (s === 'volley') { P.arm = b.aimDir; P.recoil = b.gunT > 0 ? 1 : 0; }
   if (s === 'chargeTell') { const k = clamp(t / K.CHARGE_TELL, 0, 1); P.crouch = 6 * k; P.lean = 5 * k; P.flare = k; }
-  if (s === 'charge') { P.crouch = 10; P.lean = 12; P.hunch = 12; P.flare = 1; // Dec 5: runs bent low (CHARGE_H) so a timed jump clears him
+  if (s === 'charge') { P.crouch = 10; P.lean = 12; P.hunch = 12; P.flare = 1; // runs bent low (CHARGE_H) so a timed jump clears him
     P.step = Math.sin(b.anim * 16); }
   if (s === 'stun') { P.lean = -3; P.hunch = 2; }
   if (s === 'reel') { P.lean = -4 + Math.sin(b.clock * 9); P.hunch = 3; P.crouch = 3; }
@@ -1060,8 +1053,8 @@ export function drawBossGun(D, item, sx, sy, t) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// HUD: the name and one plain bar at the top that drains as he's hurt (Justin, Dec 4: no segments, so the player can't
-// count the hits left).
+// HUD: the name and one plain bar that drains as he's hurt (no segments, so the player can't count the
+// hits left).
 export function drawBossBar(b, hud) {
   if (!b || b.state === 'dead' && b.barFlash <= 0) return;
   drawHealthBar(hud, b, 'THE COLLECTOR', 1 - b.hits / 9, [230, 50, 60], [255, 150, 150], b.barFlash > 0 ? [255, 230, 220] : [235, 200, 200]);
@@ -1069,8 +1062,7 @@ export function drawBossBar(b, hud) {
 // A smooth bar: the bright part snaps to the new value, a pale chunk behind it drains after (shown on the object).
 export const BAR_TOP = 246; // 270 - 24: the boss bar's panel top (tools/e2e-hud.mjs)
 export function drawHealthBar(hud, o, name, frac, col, hi, nameCol) {
-  // always at the bottom of the screen, over the floor under the arena (Justin, Dec 4: "the boss hp bars should always
-  // sit at the bottom of the screen ... under the floor"); the Sandevistan meter owns the top
+  // always at the bottom of the screen, over the floor under the arena; the Sandevistan meter owns the top
   const W = 480, w = 180, x0 = Math.floor((W - w) / 2), top = BAR_TOP, y = top + 12;
   frac = Math.max(0, Math.min(1, frac));
   if (o.barTrail == null || o.barTrail < frac) o.barTrail = frac;

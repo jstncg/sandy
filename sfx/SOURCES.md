@@ -1,8 +1,8 @@
 # Sound effect sources
 
 Every recording here (66 files, about 0.9 MB) is **CC0 1.0** (public domain, no attribution required, fine in a commercial game). Each licence
-was checked on its Freesound page on Dec 4, 2026 (the page links `creativecommons.org/publicdomain/zero/1.0/`).
-Nothing was bought. Files were pulled from Freesound's HQ previews through Aside on the MacBook Air, then trimmed,
+was checked on its Freesound page in December 2026 (the page links `creativecommons.org/publicdomain/zero/1.0/`).
+Nothing was bought. Files were taken from Freesound's HQ previews, then trimmed,
 high-passed, normalised to about -14 dBFS over the loudest 100 ms (peaks under -1 dBFS) and encoded mono MP3 96 kbps.
 
 | File | Freesound sound | Author | Trim (s) |
@@ -80,7 +80,7 @@ high-passed, normalised to about -14 dBFS over the loudest 100 ms (peaks under -
 - **Gunshot:** a random `gun` take, or `shotgun` when the shoot event has `pellets`, with a small synth thump under it.
 - **Kill:** a `flesh` take (the blade going in), then a `wet` splat and a `squirt` spray. `splat()` and the player's
   `death()` use the wet and squirt layers too.
-- **Everything else** (Dec 4, Justin: "replace all the sounds ... literally all the sounds"): steps (a wet squelch and
+- **Everything else** is recorded too: steps (a wet squelch and
   splash on top in puddles), jump, land, roll (its own take, `dash('roll')`), dash, splash, coin, pickup, CRT on/off,
   room clear, alert, missile lock (one beep take at three pitches), missile, explosion, zap, deflect (clang +
   ricochet), Sandevistan in (slow-down sweep + heartbeat) and out (reverse whoosh), the Ronin's tell (a blade drawn),

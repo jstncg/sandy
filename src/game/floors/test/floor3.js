@@ -1,4 +1,4 @@
-// TEST floor (engine builder). Level designers replace this file; keep the shape (docs/ZONES-SPEC.md section 1).
+// TEST floor (engine builder). Level designers replace this file; keep the shape.
 // One breather zone in m3 (floor top y = 296): no enemies, no gate, walk right.
 export const FLOOR = {
   id: 3, name: 'GUTTER RUN', sub: 'THROW AND LURE',

@@ -1,5 +1,4 @@
-// The text font (Justin, Dec 5: the fonts "look like completely 8-bit", "increase the number of pixels used so they
-// look like much better letters ... throughout the entire thing"). At art x3 the HUD layer draws text from the
+// The text font: smoother letters everywhere. At art x3 the HUD layer draws text from the
 // 12x15-art-px font (src/engine/font-hi.js, rasterized by tools/gen-font.mjs), at 2x and 3x sizes too, in the same
 // 4x5 world-px cell so every layout stays put. QUALITY LOW (art x1) keeps the old 3x5 font, which reads at that size.
 // Usage: node tools/check-font.mjs

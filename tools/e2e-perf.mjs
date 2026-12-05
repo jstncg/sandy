@@ -1,12 +1,11 @@
-// Slow-time frame cost check (Justin, Dec 4: "people are saying the mouse is laggy in slow mo ... fix all latency
-// issues so this runs on lower end devices"). Step-driven, art x3 (the live look), 1-1's street with the enemies gone.
+// Slow-time frame cost check (the mouse felt laggy in slow time on slower machines). Step-driven, art x3 (the live look), 1-1's street with the enemies gone.
 // Kit runs back and forth and jumps with Shift held (meter kept full) until his Sandevistan trail is long, then the
 // same is done at 1x. It reads game.paintMs: the main-thread ms the frame spends drawing its layers in JS before the
 // GPU part (the GPU side is measured on a real machine with ?fps, not under SwiftShader). Prints JSON, then gates:
 //   trail      the trail really grew (>= 150 afterimages), so the slow run measured what players see
 //   ghostCost  paint ms the trail adds (same frame, trail on vs off) <= 1.5x the frame without it
 //              (each afterimage used to rebuild Kit's whole rig every frame: 71 of them added 15 ms to an 8 ms frame;
-//              Dec 4 after the fix, 234 add about 3 ms to 2.3 ms on the cloud box)
+//              after the fix, 234 add about 3 ms to 2.3 ms on the cloud box)
 //   slowVs1x   slow-time paint p95 <= 3x the 1x paint p95
 //   tape       the replay tape stores no afterimages (it used to copy every one of them every step)
 //   cursor     the crosshair is the system cursor (a CSS cursor image), so it moves with the hand at any frame rate

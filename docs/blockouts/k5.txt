@@ -52,7 +52,7 @@
 ##########....##############################################################################################################################################################
 ##########....##############################################################################################################################################################
 ---
-# Justin's stage 3 drawing 2, rebuilt Dec 4 at 2.9 screens: from the low step up onto the substation roof
+# Stage 3 drawing 2, built at 2.9 screens: from the low step up onto the substation roof
 # (row 40). Two electric pits (cols 46-53 and 104-111): a touch is death, jump them. Under the elevated line two
 # electric walls (live arcs, cols 88 and 148) from the line's feeders: roll through. Machine rooms (row 36) and gantries
 # over the pits (row 32) hold men. Up: machine room 1 -> gantry 1 -> the high left deck (row 28) -> the bracket deck

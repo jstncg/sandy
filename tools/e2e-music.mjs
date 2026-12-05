@@ -1,4 +1,4 @@
-// Fight music (Dec 4, Justin: "i thought the music would change at the two boss fights"): the Collector's fight plays
+// Fight music: the Collector's fight plays
 // music/boss.mp3 and the ??? fight plays music/ronin.mp3, crossfading from the main theme. Checks the scene the game
 // asks for and that the fight track itself is the one playing. A missing boss.mp3 falls back to the theme (WARN).
 import { createRequire } from 'node:module'; import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';

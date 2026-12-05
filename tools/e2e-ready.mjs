@@ -1,4 +1,4 @@
-// Ready gate + replay checks (Justin, Dec 3): a scene starts with Kit planted for a beat and a key held across the start
+// Ready gate + replay checks: a scene starts with Kit planted for a beat and a key held across the start
 // does nothing until it is pressed again; replays cut out every frame Kit spent in the Sandevistan (the camera can't see
 // it) with a static burst, and never show the slow-time grade. Step-driven (?play&test&zone=1-1). Usage: node tools/e2e-ready.mjs
 import { createRequire } from 'node:module';

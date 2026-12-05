@@ -1,20 +1,21 @@
-// The ??? fight (the Ronin): the last fight, in the sewers under the tower. Art: Justin's sprites
-// (refs/ronin-sprites/, converted into ronin-sprites.js by tools/ronin-from-png.py). He is Kit's mirror: he never
-// stands still, runs Kit down, jumps to the catwalks, kicks off walls, rolls through Kit's swings, blocks everything
-// else, and attacks with the slash lunge (a cut that dashes along its aim). Every movement number is Kit's times 0.9
-// (Justin, Dec 4: always exactly 10% slower than Kit), read from tuning.js so it holds after any retune.
+// The ??? fight (the Ronin): the last fight, in the sewers under the tower. Art: refs/ronin-sprites/, converted into
+// ronin-sprites.js by tools/ronin-from-png.py. He is Kit's mirror: he never stands still, runs Kit down, jumps to the
+// catwalks, kicks off walls, rolls through Kit's swings, blocks everything else, and attacks with the slash lunge (a
+// cut that dashes along its aim). He moves exactly as fast as Kit: every movement number is read from tuning.js, so it
+// holds after any retune.
 //
-// Justin's Dec 4 design:
+// How the fight goes:
 // - He can only be hurt inside a timed Sandevistan. His tell (eyes flare, two rings close in) starts his own time; if
 //   Kit's Sandevistan isn't switched on within the window, Kit never sees him move and is cut (blink).
 // - Matched: he walks at Kit at a normal pace. Kit's cut knocks him back, dazed for a moment (daze). Kit runs in and a
 //   second cut lands a hit; he shoves Kit straight off and his time ends. 5 rounds like that.
 // - One hit from done, the finale: a tighter window. When Kit matches it and swings on him, time freezes; Kit watches
-//   him walk behind him with his trail, blade up. A long, forgiving PRESS SHIFT prompt; then a 5 s blade lock where
-//   Kit mashes left click (scripted to swing hard / easy / winning / much harder; it can't be lost). Both are thrown
-//   apart, he says his line, and the fight ends. Missing the prompt kills Kit; the retry starts at the finale.
-// One cut from him kills Kit; a death before the finale restarts the whole fight (main.js). Takes WORLD dt except while
-// his own time runs (main.js passes real dt then: roninRealTime); the frozen finale runs on real dt from main.js.
+//   him walk behind him with his trail, blade up. A PRESS SHIFT prompt; then a blade lock where Kit mashes left click
+//   against his pressure (hard, easy, winning, much harder). Both are thrown apart, he says his line, and the fight
+//   ends.
+// One cut from him kills Kit, and any death restarts the whole fight at full health, the finale included (main.js).
+// Takes WORLD dt except while his own time runs (main.js passes real dt then: roninRealTime); the frozen finale runs
+// on real dt from main.js.
 // Tile physics (world.js). No Math.random.
 import { clamp, sign, ART } from '../engine/core.js';
 import { drawText, textWidth, scale3x, shade } from '../engine/painter.js';
@@ -23,19 +24,18 @@ import { drawHealthBar } from './boss.js';
 import { T } from './tuning.js';
 import { RONIN_PAL, RONIN_ANIMS, RONIN_EM, RONIN_EYE } from './ronin-sprites.js';
 
-export const SLOWER = 1.0; // Justin, Dec 4 (later): "i want to make ??? as fast as me" (was 0.9, "10% slower"; Dec 4 evening he tried 0.9 again and took it back: "dont make the ronin 10% slower")
+export const SLOWER = 1.0; // his speed as a share of Kit's. 0.9 made the fight too easy.
 export const RONIN = {
   SLOWER,
   ROUNDS: 5, HITS: 6, // 5 rounds of hits; the bar has a 6th sliver left for the finale, which he walks away from
   W: 8, H: 28, INTRO: 0.6,
   UP_X: 90, UP_Y: 96, UP_TELL: 0.08, UP_CD: 0.3, // the chase up (upChase): jump at Kit on a catwalk above and cut on the way up
   STALL_T: 1.6, STALL_H: 60, SUPER_TELL: 0.32, SUPER_T: 0.5, SUPER_ARC: 18, // the anti-camping leap (stallCheck)
-  // movement, derived from Kit's (tuning.js): every speed is Kit's x SLOWER (1.0 since Dec 4: "i want to make ??? as fast
-  // as me"). Gravity is Kit's x SLOWER^2 so a jump always reaches Kit's height. Air dash and slide match Kit's roll.
-  RUN: T.RUN * SLOWER, ACC: T.ACCEL * SLOWER, WALK: T.RUN * SLOWER * 0.4, // WALK: his walk at Kit in the slow (Dec 4 pm: a brisk walk, not a stroll)
+  // movement, derived from Kit's (tuning.js): every speed is Kit's x SLOWER. Gravity is Kit's x SLOWER^2 so a jump always reaches Kit's height. Air dash and slide match Kit's roll.
+  RUN: T.RUN * SLOWER, ACC: T.ACCEL * SLOWER, WALK: T.RUN * SLOWER * 0.4, // WALK: his walk at Kit in the slow
   JUMP: T.JUMP * SLOWER,
-  G: T.GRAVITY * SLOWER * SLOWER, MAX_FALL: T.MAX_FALL * SLOWER, FALL_G: T.FALL_G, APEX_V: T.APEX_V * SLOWER, APEX_G: T.APEX_G, // Kit's heavier fall (Dec 5)
-  BRAKE: 3400, // his slides to a stop (after a cut, clash, block, intro): fight timing, kept at the old value when Kit's acceleration went instant (Dec 5); he speeds up at ACC like Kit
+  G: T.GRAVITY * SLOWER * SLOWER, MAX_FALL: T.MAX_FALL * SLOWER, FALL_G: T.FALL_G, APEX_V: T.APEX_V * SLOWER, APEX_G: T.APEX_G, // Kit's heavier fall
+  BRAKE: 3400, // his slides to a stop (after a cut, clash, block, intro): fight timing, kept at the old value when Kit's acceleration went instant; he speeds up at ACC like Kit
   WJ_VX: T.WALL_JUMP_AWAY_VX * SLOWER, WJ_VY: T.WALL_JUMP_VY * SLOWER,
   ROLL: T.ROLL_SPEED * SLOWER, ROLL_T: T.ROLL_TIME, SLIDE: T.ROLL_SPEED * SLOWER, AIR_DASH: T.ROLL_SPEED * SLOWER,
   SANDE_RUN: T.RUN * SLOWER,
@@ -47,23 +47,20 @@ export const RONIN = {
   SANDE_MAX: 2.0, // he walks at Kit this long at most, then cuts from wherever he is
   RECOVER: 0.5, // a whiffed strike (Kit rolled through it) leaves him turning: a cut there dazes him
   // Kit's Sandevistan must go on within WINDOWS[round] of the tell starting (holding it from before doesn't count); the
-  // tell's rings close over TELLS[round]. Dec 4 pm (Justin: 'the timing feels a little too easy... the last two should
-  // both be that fast'): rounds 1-5 then the finale; was tell 0.5 / window 0.8, 0.72, 0.66, 0.6, 0.55, finale 0.36 / 0.42.
-  // Dec 4 evening (Justin: "make it 500, 450, 400, 380, 370 ... i want things to be faster"): windows per bar, each tell
-  // shrunk by the same ratio as its window (was tells 0.42, 0.4, 0.38, 0.37, 0.36, 0.36 / windows 0.5, 0.47, 0.45, 0.44, 0.42, 0.42).
-  TELLS: [0.42, 0.383, 0.338, 0.32, 0.317, 0.317], WINDOWS: [0.5, 0.45, 0.4, 0.38, 0.37, 0.37],
+  // tell's rings close over TELLS[round]. Rounds 1-5, then the finale; each window is a little tighter than the last.
+  TELLS: [0.42, 0.383, 0.338, 0.32, 0.317, 0.317], WINDOWS: [0.5, 0.45, 0.4, 0.37, 0.33, 0.33],
   SANDE_GAPS: [2.8, 2.2, 3.4, 2.5, 3.1, 2.0, 3.6, 2.6], // seconds between his Sandevistans: varied, not a beat to count (was 4-6.5)
   BLINK_T: 0.12, LOST_T: 0.2, // Kit let go of his Sandevistan mid-round: a beat, then he is through Kit
-  DAZE_PUSH: 240, DAZE_HOP: 90, DAZE_T: 0.9, // Kit's first cut: knocked back, dazed (real seconds; Justin, Dec 4 evening: keep 900 ms)
+  DAZE_PUSH: 240, DAZE_HOP: 90, DAZE_T: 0.9, // Kit's first cut: knocked back, dazed
   SHOVE: 330, SHOVE_UP: 170, SHOVE_T: 0.2, // the second cut lands; he shoves Kit off at once
   SLIDE_T: 0.26, PARRY_EVERY: 3, PARRY_STAGGER: 0.15, COUNTER_TELL: 0.2,
   REFILL: 2.8, // Kit's meter refill time in this fight (7 elsewhere): his Sandevistans come every 2-3.6 s now
   AIR_DASH_T: 0.16, AIR_DASHES: 2, // air dashes: up to 2 in a row, chained into a cut
-  // the finale (real seconds; the world is frozen and goes black and white except him). Dec 4 pm (Justin): the round's
+  // the finale (real seconds; the world is frozen and goes black and white except him). The round's
   // daze, Kit runs in and swings, and on that swing: a flash, time stops, and an ~8 s show. He walks slowly in front
   // of Kit, holds, walks round behind him, twirls, and winds up a very slow swing. PRESS SHIFT for 1.5 s just before it
-  // lands. Then a real mash (left click): about 7.5 clicks/s holds him, 5 loses. Failing either kills Kit; the retry
-  // starts at the cinematic.
+  // lands. Then a real mash (left click): about 7.5 clicks/s holds him, 5 loses. Failing either kills Kit, and the
+  // whole fight starts over.
   FIN_SWING_R: 64, // Kit's swing within this of him (dazed, in the finale round) freezes time
   // the walk: [offset from Kit along Kit's facing (+ in front), seconds]; holds keep the offset
   FIN_PATH: [[40, 1.5], [40, 0.5], [-24, 1.9]], FIN_TWIRL: 0.8, FIN_RAISE: 1.5, FIN_BEHIND: 15,
@@ -71,9 +68,9 @@ export const RONIN = {
   LOCK_T: 0.4, MASH_T: 5.5, MASH_GAIN: 0.06, MASH_START: 0.5,
   // his pressure through the lock, in clicks per second Kit has to beat: hard, easier, winning, much harder, back and forth
   MASH_PRESSURE: [[0, 7.5], [1, 5], [2, 4], [2.8, 9.5], [3.8, 6], [4.5, 8.5]],
-  RETRY_BEAT: 0.7, // a retry: Kit back at the entry, a beat, then the cinematic starts over
+  RETRY_BEAT: 0.7, // finRetry (unused while every death restarts the fight): a beat, then the cinematic again
   PART_PUSH: 260, LINE_T: 2.8, LEAVE: 900,
-  LINE: 'WE CAN CONTINUE THIS ANOTHER TIME..', // Justin's line
+  LINE: 'WE CAN CONTINUE THIS ANOTHER TIME..',
 };
 const K = RONIN;
 const finale = (r) => r.hits >= K.ROUNDS;
@@ -92,8 +89,8 @@ function arenaOf(room) {
   return { floorY: fy, x0: 24, x1: room.w - 24, cx: room.w / 2, ledges: [], ledgeY: fy - 56, bossStart: { x: room.w - 120, y: fy, face: -1 } };
 }
 
-// Every death restarts the whole fight at full health, the finale included (Justin, Dec 4 evening: "it should reset his
-// hp all the time"; the finale used to be a checkpoint that kept him one hit from done). prev is ignored.
+// Every death restarts the whole fight at full health, the finale included (the finale is not a checkpoint). prev is
+// ignored.
 export function createRonin(room, prev) { // eslint-disable-line no-unused-vars
   const ar = arenaOf(room), atFinale = false, retryCine = false; void prev;
   const r = {
@@ -102,7 +99,7 @@ export function createRonin(room, prev) { // eslint-disable-line no-unused-vars
     aim: null, line: null, gone: false, flashT: 0, barFlash: 0, sparks: [], lastSlash: null, dropT: 0, wall: 0,
     checkpoint: atFinale, mash: 0.5, mashClicks: [], fin: null,
   };
-  if (retryCine) { r.state = 'finRetry'; r.matched = true; } // failed the QTE or the mash: straight back into the cinematic
+  if (retryCine) { r.state = 'finRetry'; r.matched = true; } // never set now: the finale is not a checkpoint
   return r;
 }
 
@@ -144,7 +141,7 @@ export function updateRonin(r, ctx, dt, events) {
   const ghost = (k = 0.25) => r.ghosts.push({ x: r.x, y: r.y, f: r.facing, fr: frameOf(r), t: k, k });
   let grav = true;
   if (FIN.includes(r.state)) { updateFinale(r, p, ctx.fin || {}, dt, events); return; }
-  // the finale round: he's dazed, Kit runs in and swings, and the swing freezes time (Justin: "the game should detect this")
+  // the finale round: he's dazed, Kit runs in and swings, and the swing freezes time
   if (finale(r) && r.state === 'daze' && p.slash && p.slash !== r.lastHitBy && p.slash.t < 0.08 && !p.caught && dist < K.FIN_SWING_R) { finFreeze(r, p, events); return; }
   if (r.state === 'finRetry') { r.vx = 0; face(); if (r.t >= K.RETRY_BEAT && !p.caught) finFreeze(r, p, events); else physics(r, dt); return; }
 
@@ -235,7 +232,7 @@ export function updateRonin(r, ctx, dt, events) {
       if (r.t >= tellT(r)) { set(r, 'sandeWalk'); r.lostT = 0; events.push({ type: 'roninSlow', x: r.x, y: r.y - 20 }); }
       break;
     }
-    case 'sandeWalk': { // his own time. Matched: he walks at Kit at a normal pace (Justin), climbing if Kit is up high
+    case 'sandeWalk': { // his own time. Matched: he walks at Kit at a normal pace, climbing if Kit is up high
       if (!r.matched) { // Kit hasn't answered: he stands ready until the window closes, then he is through Kit
         if (r.tellAt == null || now - r.tellAt > win(r)) { blink(r, p, events); break; }
         r.vx = approach(r.vx, 0, K.BRAKE * dt); face(); break;
@@ -314,8 +311,7 @@ function climbGoal(r, p) {
   return { x: side, tol: 8, y: t.y, cx };
 }
 
-// No camping up high (Justin, Dec 4: "if the user is on that top platform for longer, the ronin just does a strong jump
-// all the way up there and continues to run around"). Kit standing on a perch STALL_H above the floor that the Ronin
+// No camping up high: Kit standing on a perch STALL_H above the floor that the Ronin
 // isn't on, for STALL_T: a crouch with afterimages (superTell), then one scripted leap (superJump) that lands on Kit's
 // perch beside him, then back to hunting. tools/e2e-ronin.mjs camps the top and the corner shelves.
 function stallCheck(r, p, dt, calm) {
@@ -371,8 +367,8 @@ function hunt(r, p, dt, dx, dy, dist, calm, events) {
   if (r.actT > 0) return;
   r.n++;
   const pick = r.n % 6;
-  // never while Kit is in his Sandevistan, nor in the beat after it (Justin, Dec 5: having to drop slow time and hit it
-  // again in 0.x s when he flashes blue made it impossible). Gate: tools/e2e-ronin.mjs.
+  // never while Kit is in his Sandevistan, nor in the beat after it (dropping slow time and hitting it again within a
+  // fraction of a second is not fair). Gate: tools/e2e-ronin.mjs.
   if (r.sandeT <= 0 && r.grounded && dist < 230 && r.kitClearT >= K.SANDE_CLEAR) { set(r, 'sandeTell'); r.tellAt = r.now; r.matched = false; events.push({ type: 'roninSlowTell', x: r.x, y: r.y - 22, final: finale(r) }); return; }
   if (r.climbT > 0 && !r.grounded) { r.actT = 0.05; return; } // mid-climb: get up there first
   if (!r.grounded && dist < 220 && (r.airDashes || 0) < K.AIR_DASHES) { airDash(r, p, events, pick); return; } // in the air: dash
@@ -393,8 +389,7 @@ function hunt(r, p, dt, dx, dy, dist, calm, events) {
   r.actT = [0.22, 0.3, 0.18, 0.34, 0.26, 0.2][pick];
 }
 
-// The chase up (Justin, Dec 5: "make him chase down the player more. so if the player is in the middle platform, don't
-// just run at the bottom. immediately jump up and slash"). Kit standing on a catwalk up to UP_Y above him: he runs in
+// The chase up: he doesn't wait at the bottom while Kit is on a catwalk. Kit standing on a catwalk up to UP_Y above him: he runs in
 // under Kit (within UP_X), jumps at him and, near the top of the jump, cuts up along a short tell (UP_TELL), aimed so
 // he ends just over the catwalk's edge (one-way catwalks let him through from below). Solid wall shelves keep the climb
 // from their open side (climbGoal); the anti-camping leap (stallCheck) stays the last resort. Gate: tools/e2e-ronin.mjs.
@@ -469,7 +464,7 @@ function spark(r, p, events, type) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// The finale (Justin, Dec 4). main.js freezes the world while r.state is in FIN and passes real dt and
+// The finale. main.js freezes the world while r.state is in FIN and passes real dt and
 // fin = { shift, click } (pressed this step). Kit stays frozen mid-swing until the lock.
 
 function finFreeze(r, p, events) {
@@ -554,7 +549,7 @@ function updateFinale(r, p, fin, dt, events) {
     default: break;
   }
 }
-function failCine(r, p, events) { // too slow on Shift, or the mash gave: his blade goes through. The retry starts at the cinematic
+function failCine(r, p, events) { // too slow on Shift, or the mash gave: his blade goes through; Kit dies
   r.cineFailed = true; r.fin = null; if (p.slash && p.slash.pose) p.slash = null;
   blink(r, p, events);
 }
@@ -605,7 +600,7 @@ export function slashRonin(r, hitFn, p, events, slowOn) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Art: Justin's Ronin frames (tools/ronin-from-png.py), flipped by facing; afterimages in aqua; the tell ring; sparks.
+// Art: the Ronin frames (tools/ronin-from-png.py), flipped by facing; afterimages in aqua; the tell ring; sparks.
 
 const ANIM = { intro: 'idle', hunt: 'dash', superTell: 'roll', superJump: 'jump', vault: 'jump', airDash: 'dash', blink: 'slash', slide: 'roll', counter: 'slash', lungeTell: 'slash', lunge: 'slash', lungeEnd: 'slash', clash: 'slash', block: 'slash', roll: 'roll', kick: 'jump', sandeTell: 'slash', sandeWalk: 'dash', sandeWind: 'slash', sandeStrike: 'slash', sandeRecover: 'slash', daze: 'idle', shove: 'slash', parting: 'idle', leave: 'dash', finWalk: 'dash', finTwirl: 'roll', finRetry: 'idle', finRaise: 'slash', finQte: 'slash', finLock: 'slash', finMash: 'slash' };
 function frameOf(r) {
@@ -643,7 +638,7 @@ function blitFrame(D, fr, sx, sy, f, tint, alpha = 255, em = 0) {
   }
 }
 
-// Art res: Justin's frames are kept as drawn, Scale3x'd (smooth diagonals, no new colours), a catch light on top
+// Art res: the frames are kept as drawn, Scale3x'd (smooth diagonals, no new colours), a catch light on top
 // edges, a darker underside and a 2 art px ink line round the figure so he holds against the arena.
 function blitFrameArt(D, F, ax, sx, sy, f, tint, em) {
   const col = (x, y) => { if (x < 0 || y < 0 || x >= F.w || y >= F.h) return null; const ch = F.rows[y].charCodeAt(x); if (ch === 46) return null; return RONIN_PAL[ch >= 97 ? ch - 97 : ch - 39]; };
@@ -685,7 +680,7 @@ export function drawRonin(r, D, cam, t) {
   const tell = r.state === 'sandeTell', ex = sx + f * RONIN_EYE[0], ey = sy + RONIN_EYE[1];
   if (tell || roninSandeOn(r) || FIN.includes(r.state)) {
     for (const [ox, oy] of [[0, 0], [f, 0], [0, -1], [0, 1], [-f, 0]]) { D.px(ex + ox, ey + oy, [170, 255, 255]); D.aux(ex + ox, ey + oy, 0, 255); }
-    if (tell) { // Dec 4: two big rings closing on him over the whole tell (0.5 s), so it reads mid-fight
+    if (tell) { // two big rings closing on him over the whole tell (0.5 s), so it reads mid-fight
       for (const [r0, lag] of [[64, 0], [40, 0.12]]) {
         const k = clamp((r.t - lag) / (tellT(r) - lag), 0, 1), rr = r0 * (1 - k) + 4, n = Math.ceil(rr * 6);
         for (let i = 0; i < n; i += 2) { const a = i / n * 6.283, x = Math.round(sx + Math.cos(a) * rr), y = Math.round(sy - 14 + Math.sin(a) * rr); D.px(x, y, [90, 240, 255], 230); D.aux(x, y, 0, 240); }
@@ -728,7 +723,7 @@ export function roninLights(r) {
 // HUD: '???' and one plain bar; his line in a small box over his head (screen space).
 export function drawRoninBar(r, hud) {
   if (!r || r.gone || r.state === 'leave' && !r.line) return;
-  // Justin, Dec 4: one plain bar (no segments) and no name: he is '???'
+  // one plain bar (no segments) and no name: he is '???'
   drawHealthBar(hud, r, '???', 1 - r.hits / K.HITS, [70, 210, 240], [190, 250, 255], r.barFlash > 0 ? [230, 255, 255] : [190, 235, 245]);
 }
 export function drawRoninLine(r, hud, cam) {

@@ -1,9 +1,8 @@
-# Rules
+# Working on Sandy
 
-- `PROMPT.md` is the brief.
-- Read `STATUS.md` before any work and update it after. Reread it after every compaction.
-- You can't make images. Ask for them in `REQUESTS.md` as exact GPT Image prompts.
+- Read `docs/DESIGN.md` first.
 - No runtime libraries. Dev-only tools are fine if nothing from them ships.
-- Critics judge real screenshots of the running build against `refs/locked/`, not the code.
-- `node tools/test.mjs` runs every check (`--list` to see them). A behavior fix gets a `tools/e2e-*.mjs` or
-  `tools/check-*.mjs` test that fails without it; `tools/lint.mjs` is for repo rules. Don't add rules to docs.
+- `node tools/test.mjs` runs lint, the build and the core suites (`--all` for everything, `--list` to see them).
+- A behavior fix comes with a `tools/e2e-*.mjs` or `tools/check-*.mjs` test that fails without it. Repo rules go in
+  `tools/lint.mjs`, not in docs.
+- Never reset the leaderboard. Keep secrets and personal details out of the repo; it's public.

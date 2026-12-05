@@ -1,7 +1,7 @@
 // Gom Market (M1 + M2). Built to match refs/main-ref/KOWSEO.png and refs/locked/market/market.png:
 // shuttered shop fronts, rusty awnings, one magenta sign, one sodium streetlight cone, a bulb-lit stall with a
 // fish tank, everything else falling off to near-black.
-// Detail pass (Dec 2, round 2): same lights, tiles and positions; every surface now carries small readable things
+// Detail pass: same lights, tiles and positions; every surface now carries small readable things
 // (brick courses, tiled facades, stained concrete, windows with interiors, AC units with fans, pipes, meters,
 // posters, painted shop boards, clutter you can name), rooflines that open onto two parallax layers of towers,
 // and a little cheap life in hooks.drawDyn (an AC fan, steam, drips, a TV, fish, a dying sign letter).

@@ -1,6 +1,5 @@
-// Floor 5, the Collector (study section 16). Justin's boss-entrance drawing (Dec 4): Kit drops down the skylight shaft
-// and lands in the middle of the arena, then the Collector walks in through the freight door on the right
-// (boss.js state 'enter'). The old breather zone (5-0, the end of Jade Hall) is in git history (before Dec 4).
+// Floor 5, the Collector. Kit drops down the skylight shaft and lands in the middle of the arena, and the fight starts
+// at once (boss.js state 'enter').
 export const FLOOR = {
   id: 5, name: 'THE COLLECTOR', sub: 'LAST FLOOR',
   zones: [

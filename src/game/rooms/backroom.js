@@ -384,7 +384,7 @@ function sideStuff(L, F) {
   F.rect(646, GY - 62, 11, 3, B.coat); F.rect(648, GY - 65, 7, 3, B.coat); // hat
 }
 
-// ---------- detail pass (Dec 2, round 2) ----------
+// ---------- detail pass ----------
 // Invented Hanzi-like characters, drawn as real strokes. 7x7 for signs and scrolls, 5x5 for labels and notices.
 const HZ7 = [
   ['...#...', '.#.#.#.', '#######', '..#.#..', '.#####.', '..#.#..', '.#####.'],

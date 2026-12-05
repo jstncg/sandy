@@ -1,11 +1,10 @@
-// Zone props (ZONES-SPEC section 3, study recs 19 to 23): the rainy city as a weapon.
+// Zone props: the rainy city as a weapon.
 //   door    { tx, ty, th, face }        a metal shop shutter, tile-aligned, th tiles tall. SOLID in room.tiles while
 //                                       closed. A slash flings it open along the slash; the flying panel kills enemies
 //                                       within 40 px on the far side (propKill); noise r 140.
-//   breaker { x, y, links: [ids] }      a big wall lever (box centre x, y; Justin Dec 4: "make it like a huge lever thats
-//                                       super obvious"): a 14x18 box, a 14 px handle with a pulsing red knob and glow, and
-//                                       a live wire with light running along it to every fence tile / turret it controls.
-//                                       Thrown: the handle drops, the glow and the wire go dead. Slash it: every linked
+//   breaker { x, y, links: [ids] }      a big, obvious wall lever (box centre x, y): a 14x18 box, a 14 px handle with a
+//                                       pulsing red knob and glow, and a live wire with light running along it to
+//                                       every fence tile / turret it controls. Thrown: the handle drops, the glow and the wire go dead. Slash it: every linked
 //                                       cable / zap goes dead and every linked turret (enemy def id) is disabled.
 //   cable   { id, x0, y0, x1, y1 }      a live cable sagging between two anchors. Touching it kills anyone. A slash
 //                                       cuts it: both ends swing down; a live end that lands in a puddle makes that
@@ -18,7 +17,7 @@
 //                                       alerted men use it to change storeys (corridors.js). Drawn behind everyone.
 //   steam   { x, y, w, h, on, off, phase? }  food-stall steam, rect top-left x, y. On for `on` s, off for `off` s
 //                                       (phase = start offset, s). Blocks sight and aim lines while on.
-//   beam    { x0, y0, x1, y1, on, off, phase?, warn? }  a security laser between two emitters (Dec 4 slow-time pass).
+//   beam    { x0, y0, x1, y1, on, off, phase?, warn? }  a security laser between two emitters.
 //                                       Live for `on` s, dark for `off` s (phase = start offset); kills Kit (even in a
 //                                       roll) and anyone in it. The gaps are meant to be too short to use at normal
 //                                       speed (0.15 s = 0.75 s in slow time). Enemies treat a beam as always live.
@@ -37,7 +36,7 @@ import { solidAtPx, tileAt, SOLID, ONEWAY, EMPTY } from './world.js';
 
 const W = 480, H = 270;
 const DOOR_KILL = 40, DOOR_HOLD = 4, DOOR_NOISE = 140, SIGN_NOISE = 160, PUDDLE_LIVE = 1.0, GRAV = 700;
-const SIGN_COLORS = [[255, 70, 190], [255, 170, 60], [255, 64, 80], [190, 110, 255]]; // never teal (rec 24)
+const SIGN_COLORS = [[255, 70, 190], [255, 170, 60], [255, 64, 80], [190, 110, 255]]; // never teal
 
 // Which moves Kit has used this run (main's game.used, the same object for the whole run): glyphs read it.
 let USED = {};
@@ -218,8 +217,8 @@ export function updateProps(state, ctx, dt, events) {
         if (p.cutAt) for (const s of p.strands) stepStrand(s, room, dt, state, p, events);
         if (!p.live) break;
         for (const q of cableSamples(p)) {
-          // a hanging live cable is a fixed hazard; once cut, its swinging ends only hurt enemies (Justin, Dec 4 pm: nothing
-          // that moves because Kit cut or triggered it may hurt Kit, only static hazards like the arcs)
+          // a hanging live cable is a fixed hazard; once cut, its swinging ends only hurt enemies (nothing that moves
+          // because Kit cut or triggered it may hurt Kit)
           if (pl && !p.cutAt && inKit(pl, q.x, q.y)) { killKit('cable'); break; }
         }
         for (const e of enemies) if (alive(e) && cableSamples(p).some((q) => inBody(e, q.x, q.y))) events.push({ type: 'propKill', e, dx: 0, dy: -1, by: 'cable' });
@@ -328,7 +327,7 @@ export function alarmProps(state, name, events) {
   return any;
 }
 // A shot Kit sent back (deflected bullet) or a thrown item, moving from (x0, y0) to (x1, y1) this frame, hits props
-// the way a slash does: throws a lever, cuts a cable, drops a sign, flings a shutter door open (Dec 4 slow-time pass).
+// the way a slash does: throws a lever, cuts a cable, drops a sign, flings a shutter door open.
 export function shotProps(state, x0, y0, x1, y1, events) {
   const dx = x1 - x0, dy = y1 - y0, L2 = dx * dx + dy * dy || 1, len = Math.sqrt(L2);
   const hitFn = (px, py, r) => {
@@ -435,7 +434,7 @@ export function drawProps(state, D, cam, t) {
 const FONT3 = { S: ['111', '100', '111', '001', '111'], H: ['101', '101', '111', '101', '101'], I: ['111', '010', '010', '010', '111'],
   F: ['111', '100', '110', '100', '100'], T: ['111', '010', '010', '010', '010'] };
 function drawGlyph(p, P0, t) {
-  // drawn at 2x (Dec 4 cold play: a fresh player never noticed the 11 px keycap)
+  // drawn at 2x
   const G = 2, P = (x, y, ...r) => { for (let b = 0; b < G; b++) for (let a = 0; a < G; a++) P0(p.x + (x - p.x) * G + a, p.y + (y - p.y) * G + b, ...r); };
   const label = p.key, w = Math.max(11, label.length * 4 + 3), h = 11, x0 = Math.round(p.x - w / 2), tx = x0 + Math.floor((w - label.length * 4 + 1) / 2);
   const pulse = 0.5 + 0.5 * Math.sin(t * 6 + p.idx), y0 = Math.round(p.y - h - 2 - Math.round(pulse * 1.5));

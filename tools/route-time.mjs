@@ -1,7 +1,7 @@
 // Route-time bot: the fastest movement-only path through every zone (entry to the exit rect), found by a shortest-time
 // search over Kit's REAL controller (player.js, 60 fps): runs, tall and short jumps with mid-air turns, fast falls, walk
 // offs, rolls and wall jumps, the same moves as check-reach. Enemies, gates and slashes are ignored, so this is the
-// movement floor of a run, for comparing movement tunings (Dec 5: "make things as fast as possible").
+// movement floor of a run, for comparing movement tunings.
 // Usage: node tools/route-time.mjs [repoRoot]   (prints seconds per zone and the total)
 import fs from 'node:fs';
 import path from 'node:path';

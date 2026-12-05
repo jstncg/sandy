@@ -1,4 +1,4 @@
-// The Collector's counting floor (floor 5 boss arena, docs/ZONES-SPEC.md section 5, study section 16).
+// The Collector's counting floor (the floor 5 boss arena).
 // One screen (60x34 tiles): two 20-tile side walls for wall jumps under heavy overhangs, two hanging one-way catwalks
 // at mid height, a steel door in an alcove on each side (door waves), a lantern by each wall, rain through a broken
 // skylight, lit mostly by one hard red sign. Triad Tower look: poured concrete, red and jade neon, near-black.
@@ -15,7 +15,7 @@ const TW = 60, TH = 34;
 export const ARENA = {
   floorRow: 30, wallL: 3, wallR: 57, overhang: 10, ceil: 3, sky0: 25, sky1: 35,
   ledgeRow: 23, ledges: [[14, 22], [38, 46]], doorRows: [25, 30],
-  // Dec 4 (Justin's boss-entrance drawing): Kit drops in through the skylight shaft and lands mid-floor; the Collector
+  // Kit drops in through the skylight shaft and lands mid-floor; the Collector
   // walks in through the freight door on the right. Every platform is a plain jump: a hanging step under the outer
   // end of each catwalk (3 up from the floor, then 4 up to the catwalk; the catwalks alone were 7 up).
   grate: [27, 33], grateRow: 2, steps: [[6, 10], [50, 54]], stepRow: 27, freightRows: [22, 30],
@@ -49,7 +49,7 @@ function layoutRows() {
       else if (x < A.wallL || x >= A.wallR) c = '#';
       else if (y < A.overhang && (x < A.overhang + 1 || x >= TW - A.overhang - 1)) c = '#';
       else if (y < A.ceil) c = '#';
-      // no door alcoves in the side walls any more (Justin, Dec 4 pm: Kit could hide in them and slide through): both
+      // no door alcoves in the side walls any more: both
       // walls are straight and solid. The doors are painted on; the Collector's walk-in and the door gunmen don't
       // need open tiles (boss.js moves him by x; the gunmen spawn just inside the walls).
       if (y < A.ceil && x >= A.sky0 && x < A.sky1) c = '.'; // skylight well: the shaft Kit drops down
@@ -206,7 +206,7 @@ function paint(room) {
   for (let k = 0; k < 6; k++) { play.rect(204, FL - 30 + k * 2, 18, 1, P.steelD); for (let b = 0; b < 4; b++) play.px(206 + ((k * 5 + b * 4) % 14), FL - 30 + k * 2, b % 2 ? P.red : P.ivory); } // abacus
   play.rect(202, FL - 32, 1, 13, P.woodD); play.rect(223, FL - 32, 1, 13, P.woodD);
   ledgerStack(play, 232, FL - 20, 4, 2);
-  // (no coin sacks on the floor: red-lit, they read as the charge's warning chevrons; fun check)
+  // (no coin sacks on the floor: red-lit, they read as the charge's warning chevrons)
   // pinned debt notices and posters, old ledger scribbles on the wall
   for (const [x, y] of [[92, 186], [118, 172], [360, 178], [384, 190], [182, 112], [282, 116]]) poster(play, x, y, 9, 12, x + y);
   for (const [x, y] of [[180, 128], [270, 132]]) scribble(play, x, y, 30, 3, shade(P.paper, 0.6), x, 140, 3);

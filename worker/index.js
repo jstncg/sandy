@@ -1,12 +1,12 @@
 // Sandy's speedrun leaderboard API, on the same Worker that serves the game (static assets in dist/ answer the rest).
-// Time only (Justin, Dec 4: "it should just be a timer for speed. theres no score").
+// Time only.
 // Storage: one D1 database (binding DB, free tier). Tables are made on first use, so a deploy needs no migration step.
 //   POST /api/signup  { name }                 -> { name, token }   a name is claimed once (no password)
 //   POST /api/rename  { token, name }          -> { name }
 //   POST /api/start   { token, stage }         -> { run }           the server notes when the stage began
 //   POST /api/finish  { token, run, stage, time } -> { board }      time in ms
 //   GET  /api/board   [?stage=N]  (x-sandy-token) -> a stage's fastest times, or the full-run board
-// Light guards (he doesn't mind people gaming times): name rules + word filter (src/game/names.js), per-IP rate limits,
+// Light guards (it's a game, not a bank): name rules + word filter (src/game/names.js), per-IP rate limits,
 // a finish must use an unused run of its own that was opened at least `time` ago.
 import { cleanName, nameProblem } from '../src/game/names.js';
 

@@ -1,7 +1,7 @@
 // Stage-end flow on the BUILT bundle (dist/index.html), the path players hit and ?test runs skip: for every floor,
 // clear each zone (enemies down, walk into the next rect; the Collector's death for the boss floor), let the stage
 // replay play (Space skips once input unlocks), and check the next stage (or the sewers, or the end card) starts
-// with no page errors. Added Dec 3 after a crash on every stage end (game.zone was null right after nextZone()).
+// with no page errors. Added after a crash on every stage end (game.zone was null right after nextZone()).
 // Usage: node tools/build.mjs && node tools/e2e-stages.mjs
 import { createRequire } from 'node:module';
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
@@ -19,7 +19,7 @@ for (const n of [1, 2, 3, 4, 5]) {
   await page.goto(`http://localhost:${server.address().port}/dist/index.html?play&test&replays&zone=${n}-${n === 5 ? 0 : 1}`);
   await page.waitForFunction(() => window.__game && window.__step && __game.zone);
   const r = await page.evaluate(() => {
-    // Justin, Dec 4 (Katana Zero): each section's replay plays the moment its exit is reached, then the next section
+    // each section's replay plays the moment its exit is reached, then the next section
     const g = __game, n0 = g.floor.n, seen = []; let replays = 0;
     const press = (code) => { window.dispatchEvent(new KeyboardEvent('keydown', { code })); __step(1); window.dispatchEvent(new KeyboardEvent('keyup', { code })); };
     const sitThrough = () => { // let a replay run, then switch it off
@@ -41,7 +41,7 @@ for (const n of [1, 2, 3, 4, 5]) {
     for (let i = 0; i < 60; i++) __step(1);
     return { from: n0, zones: new Set(seen).size, replays, state: g.state, floor: g.floor && g.floor.n, room: g.room && g.room.id };
   });
-  const want = n === 5 ? { state: 'end', floor: 5 } : { state: 'play', floor: n + 1 }; // the Collector ends on the thanks card (FIGHT ??? is a choice there, Dec 4)
+  const want = n === 5 ? { state: 'end', floor: 5 } : { state: 'play', floor: n + 1 }; // the Collector ends on the thanks card (FIGHT ??? is a choice there)
   check(`stage ${n}: every section plays its replay at its exit, then ${n === 5 ? 'the thanks card' : 'stage ' + (n + 1)} starts, no errors`, r.replays >= r.zones - (n === 5 ? 1 : 0) && r.replays >= 1 && r.state === want.state && r.floor === want.floor && (!want.room || r.room === want.room) && !errors.length, { ...r, errors: errors.slice(0, 2) });
   await page.close();
 }

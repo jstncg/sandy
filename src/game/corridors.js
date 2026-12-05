@@ -1,6 +1,5 @@
-// Corridors (Justin, Dec 4, stage 2): "the black boxes are basically corridors, enemies can come downstairs and upstairs
-// from corridors if they're alerted and they insta aggro". A corridor is a dark doorway in a building's back wall that
-// links two storeys. A man who is fighting (alerted) and whose target stands on another storey walks to the nearest
+// Corridors: the black boxes on the stage drawings. Alerted enemies use them to come up or down a storey. A corridor
+// is a dark doorway in a building's back wall that links two storeys. A man who is fighting (alerted) and whose target stands on another storey walks to the nearest
 // corridor on his floor whose other end is nearer Kit's height, ducks in, and steps out of the linked one TRAVEL s later
 // already fighting and never giving up. Men who haven't noticed Kit just patrol as usual.
 // Defs live in the zone's props: { kind: 'corridor', id, x, y, to } (x = doorway centre, y = the floor top it stands on,

@@ -1,4 +1,4 @@
-// Mix check (Dec 4, Justin: "make the music louder and the rain a little quieter"): boots the game in a room, starts
+// Mix check: boots the game in a room, starts
 // the audio at the default volume, and measures the output (audio.meter(): RMS after the limiter, 23 ms windows):
 //   total = music + ambience, rain = ambience alone (music off), music = sqrt(total^2 - rain^2) (power difference;
 //   the two are uncorrelated), and the loudest window seen. Prints JSON in dBFS.

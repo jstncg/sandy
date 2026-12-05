@@ -1,5 +1,5 @@
 // Kit: controller (game-feel numbers in tuning.js) and a procedural pixel rig drawn every frame.
-// Katana Zero style controls: slash toward the aim (no lunge: a slash never moves Kit, Justin Dec 3), dodge roll on S/Down, wall slide + wall jump, walk on Ctrl, fast fall on Down in the air.
+// Katana Zero style controls: slash toward the aim, dodge roll on S/Down, wall slide + wall jump, walk on Ctrl, fast fall on Down in the air.
 // While time is slowed (p.slowmo, set by main) and during a lunge, Kit leaves Sandevistan afterimages.
 import { T, launchSpeed } from './tuning.js';
 import { approach, clamp, sign, TILE, ART } from '../engine/core.js';
@@ -61,8 +61,8 @@ export function slashHit(p, x, y, r = 0) {
 }
 
 const headroom = (room, p) => !overlapsSolid(room, p.x, p.y, p.w, T.HIT_H);
-// A live arc ('z' tile) under Kit's standing body: a roll that would end inside one carries on through (Dec 4 cold play:
-// a roll begun from the 1-1 spawn ended 3 px short of the far edge and killed him, so the same input won or died).
+// A live arc ('z' tile) under Kit's standing body: a roll that would end inside one carries on through (a
+// roll begun from the 1-1 spawn once ended 3 px short of the far edge and killed him, so the same input won or died).
 const inArc = (room, p) => !!(room.hazards && room.hazards.some((z) => z.arc && !z.fence && !z.off
   && p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - T.HIT_H < z.y + z.h));
 
@@ -86,15 +86,15 @@ function startSlash(p, input, room, cam, events) {
   p.slashCD = T.SLASH_COOLDOWN;
   if (Math.abs(a.x) > 0.15) p.facing = sign(a.x);
   if (p.grounded) p.airSwings = 0;
-  // Justin, Dec 3: Kit has no slash lunge at all (the Ronin has it). A slash never moves Kit: on the ground he plants
+  // Kit has no slash lunge at all (the Ronin has it). A slash never moves Kit: on the ground he plants
   // his feet, in the air his jump carries on, with a short hang on the first swing so a cut at the apex can still land.
   const boost = false;
-  if (p.grounded) dust(p, 4, -(Math.abs(a.x) > 0.15 ? sign(a.x) : p.facing)); // Dec 5: a running slash keeps the run (was vx x 0.35)
+  if (p.grounded) dust(p, 4, -(Math.abs(a.x) > 0.15 ? sign(a.x) : p.facing)); // a running slash keeps the run (was vx x 0.35)
   else {
     const f = Math.pow(0.5, p.airSwings || 0);
     p.airSwings = (p.airSwings || 0) + 1;
     if (p.vy > 0) p.vy *= 1 - (1 - T.SLASH_AIR_FLOAT) * f;
-    // Justin, Dec 4: the cut is strong enough to nudge Kit along it, very slightly. Up: at most n px/s of rise
+    // the cut is strong enough to nudge Kit along it, very slightly. Up: at most n px/s of rise
     // (about 3 px), never added on top of a jump's rise. Sideways: capped just over a run, and the carry drag fades it.
     const n = T.SLASH_NUDGE * f, vx0 = Math.abs(p.vx);
     p.vx += a.x * n; if (Math.abs(a.x) > 0.2) p.nudgeT = T.SLASH_NUDGE_T; // the side push eases off instead of being braked at once
@@ -244,9 +244,9 @@ function stepPlayer(p, input, room, dt, events, cam) {
     if (p.nudgeT > 0) p.nudgeT -= dt;
     if (p.wallLock > 0) p.wallLock -= dt;
     else if (p.nudgeT > 0 && !p.grounded && (dir === 0 || dir === sign(p.vx)) && Math.abs(p.vx) > (dir ? max : 0)) {
-      p.vx = approach(p.vx, dir * max, T.SLASH_NUDGE_DRAG * dt); // an air slash's nudge fading (Dec 4)
+      p.vx = approach(p.vx, dir * max, T.SLASH_NUDGE_DRAG * dt); // an air slash's nudge fading
     } else if (Math.abs(p.vx) > max && (dir === sign(p.vx) || (dir === 0 && !p.grounded && p.fling))) {
-      // Dec 5 (Justin: "as fast as possible"): speed above a run (roll, roll-jump, wall kick) is kept while Kit pushes
+      // speed above a run (roll, roll-jump, wall kick) is kept while Kit pushes
       // the same way and fades, instead of the instant acceleration snapping it back to a run
       p.vx = approach(p.vx, sign(p.vx) * max, (p.grounded ? T.GROUND_DRAG : T.CARRY_DRAG) * dt);
     } else if (dir !== 0) {
@@ -276,7 +276,7 @@ function stepPlayer(p, input, room, dt, events, cam) {
       events.push({ type: 'walljump', x: p.x, y: p.y, dir: -wd });
     }
   }
-  // two fixed heights (Justin, Dec 5): Jump let go within JUMP_HOLD of the press snaps the rise to the short arc;
+  // two fixed heights: Jump let go within JUMP_HOLD of the press snaps the rise to the short arc;
   // held that long, the tall arc is committed and letting go no longer matters
   if (p.jumping && p.vy < 0) {
     if (!input.jumpHeld()) {
@@ -329,7 +329,7 @@ function animate(p, dt) {
 
 // Afterimages: a pose snapshot every GHOST_EVERY while time is slowed or Kit is lunging.
 // In slow time (Sandevistan) every snapshot stays: none age until time speeds up again, so the whole path Kit took
-// hangs behind him as a trail (Justin, Dec 3: "i want to see all my traces behind me, literally every single one").
+// hangs behind him as a trail.
 const TRAIL_EVERY = 0.012, TRAIL_MAX = 260, TRAIL_GAP = 11;
 function trackGhosts(p, dt) {
   if (p.ghosts.length) p.ghosts = p.slowmo && !p.caught ? p.ghosts : p.ghosts.filter((g) => (g.life -= dt) > 0);
@@ -497,7 +497,7 @@ function poseFor(s, f, time) {
     const sp = Math.abs(s.vx), k = clamp(sp / T.RUN, 0, 1);
     if (sp > 6) {
       const ph = (s.anim || 0) * 2.0, s1 = Math.sin(ph), c1 = Math.cos(ph);
-      // Dec 4 (Justin: 'sprinting low like the ronin'): at full speed the hips drop about 2 px and the chest pitches
+      // at full speed the hips drop about 2 px and the chest pitches
       // well forward, longer strides, hands trailing back: a low, sleek sprint.
       const hip = [1.0 * k, -10.5 + 1.9 * k - 0.7 * k * Math.abs(s1)];
       const chest = add(hip, [4.0 * k + 0.3, -6.8 + 1.4 * k]);
@@ -751,7 +751,7 @@ function blitMask(D, sx, sy, mask, col, emit, skip, lvl, gi) {
   }
 }
 
-const GHOST_STOPS = [[0, [150, 255, 125]], [0.3, [60, 240, 232]], [0.65, [255, 70, 220]], [1, [125, 40, 205]]]; // Sandevistan green (Justin, Dec 3: keep the green)
+const GHOST_STOPS = [[0, [150, 255, 125]], [0.3, [60, 240, 232]], [0.65, [255, 70, 220]], [1, [125, 40, 205]]]; // Sandevistan green
 function ghostColor(a) {
   for (let i = 1; i < GHOST_STOPS.length; i++) {
     const [t1, c1] = GHOST_STOPS[i], [t0, c0] = GHOST_STOPS[i - 1];

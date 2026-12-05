@@ -40,7 +40,7 @@
 ######################################################################################################################################################
 ######################################################################################################################################################
 ---
-# Justin's stage 2 drawing 1 (Dec 4), rebuilt 2.5 screens wide (Dec 4 pm). A tenement block, broken into from the back.
+# Stage 2 drawing 1, built 2.5 screens wide. A tenement block, broken into from the back.
 # The alley (x 0..15) -> the back door (shutter, tx 17) with a man behind it -> the back hall (x 18..39) -> the
 # switchback stairwell (x 40..57: landings rows 28, 24, 20, 16, 4 tiles apart) -> two storeys, both 12 tiles tall.
 # Ground floor (floor row 32): the workshop, a shutter door in the partition at x 84, a cutting-table gantry (row 28).

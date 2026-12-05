@@ -50,7 +50,7 @@
 ##############.......###############################################################################################################################################
 ##############.......###############################################################################################################################################
 ---
-# Justin's stage 3 drawing 1, rebuilt Dec 4 at 2.7 screens: out of the block onto its roof (row 18), over the
+# Stage 3 drawing 1, built at 2.7 screens: out of the block onto its roof (row 18), over the
 # gap (a fall is death) to roof 1 (row 24, a gunman on the water tank, live arcs under it), down a step to roof 2
 # (row 27); under the billboard deck (row 20, two men on it) live arcs to roll through. Up the tower's fire escape
 # (rows 23, 19) to its top (row 15), drop to the street (row 40, a brute with his back turned), out under the overhang.

@@ -52,7 +52,7 @@
 ####################################################################################################################################
 ####################################################################################################################################
 ---
-# Justin's stage 1 drawing 3 (Dec 4), the stage finale, rebuilt wide. Start high on the canal bank (row 30) and walk
+# Stage 1 drawing 3, the stage finale, rebuilt wide. Start high on the canal bank (row 30) and walk
 # down its steps into the canal (floor row 44). Two transformer cages (44..54 and 78..88, roof row 36) stand on columns of
 # live arcs: roll through them on the floor, or climb the pump house (60..72, row 40) and jump up to either roof. Thugs
 # on the floor, both cage roofs, the pump house, the gantry and in the shaft; a service gantry (11..98, row 26) runs under

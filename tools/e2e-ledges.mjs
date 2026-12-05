@@ -1,4 +1,4 @@
-// Standable surfaces read at a glance (Justin, Dec 4 pm: "make it SUPER obvious what users can use for platforms").
+// Standable surfaces read at a glance.
 // Every zone of every stage: each tile top Kit can stand on (a solid or one-way tile with open air above it) carries
 // the bright lip in the room art, at both art scales, and the open wall right under a ledge is darkened. Tiles as the
 // room loads: gates and doors that close later are drawn as gates and doors.

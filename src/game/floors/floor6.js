@@ -1,4 +1,4 @@
-// Floor 6, the sewers (Justin, Dec 3): after the Collector falls Kit drops into the sewers under the tower, and the
+// Floor 6, the sewers: after the Collector falls Kit drops into the sewers under the tower, and the
 // Ronin is waiting. One zone; the sewer builder owns the geometry, ronin.js runs the fight. Entry on the left.
 export const FLOOR = {
   id: 6, name: 'THE SEWERS', sub: 'SOMEONE IS WAITING',

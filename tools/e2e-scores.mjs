@@ -1,4 +1,4 @@
-// Speedrun leaderboard checks (Justin, Dec 4: usernames, a global leaderboard every time, "just a timer for speed").
+// Speedrun leaderboard checks.
 // 1. names: the word filter and the name rules (src/game/names.js), no browser.
 // 2. game UI with made-up boards (?scoresmock): the sign-up box takes typed keys (the menu under it doesn't move), a
 //    stage start opens a run, a stage clear lands on the stage's fastest board.
@@ -68,7 +68,7 @@ await page.evaluate(() => { __advanceZone(__game.floor.def.zones.length); }); aw
 st = await page.evaluate(() => ({ me: __scores.S.stage[1].me, top: __scores.S.stage[1].time[0] }));
 check('a faster run goes to the top of the fastest board', st.me && st.me.rank === 1 && st.top.name === 'KITFAN' && st.top.time === 50200, st);
 await page.screenshot({ path: path.join(out, 'results.png') });
-// the LEADERBOARD page (Justin, Dec 5): a click on the title's full-run panel expands into every board
+// the LEADERBOARD page: a click on the title's full-run panel expands into every board
 await page.evaluate(() => { __game.state = 'title'; __game.menu = null; __step(3); });
 st = await page.evaluate(() => ({ items: __menuItems().map((i) => i.id) }));
 check('the main menu has a LEADERBOARD item', st.items.includes('board'), st);

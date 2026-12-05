@@ -1,5 +1,5 @@
 // Gom Market human-like playthroughs (m1, m2, m3). Real Playwright keyboard input, ~0.25 s reaction delays between
-// decisions, all moves available from the start (no ?all: Justin's Dec 2 choice), each run starting at the room's
+// decisions, all moves available from the start, each run starting at the room's
 // arrival entry. Every scenario asserts explicit state: the room id after the exit, __game.state, never caught.
 // Usage: PW=/opt/node-tools/node_modules/playwright/index.js node tools/e2e-m.mjs [filter]
 import { createRequire } from 'node:module';

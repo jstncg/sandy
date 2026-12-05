@@ -1,4 +1,4 @@
-// Zone checks (docs/ZONES-SPEC.md section 2): floor/zone start, identical zone restart, gates, next rects, rewind
+// Zone checks: floor/zone start, identical zone restart, gates, next rects, rewind
 // time, meter rules, the fairness rule, floor results, settings. Reads explicit state (window.__game.floor / .zone).
 // Step-driven (?test), real DOM key and mouse events. Usage: PW=... node tools/e2e-zones.mjs <outDir>
 import { createRequire } from 'node:module';
@@ -78,7 +78,7 @@ async function open(q) {
   check('restart (auto in test mode) rewinds the tape to control within 1.5 s', r1.died && r1.ms < 1500 && !r1.caught, { ms: r1.ms });
   check('restart puts Kit at the entry and respawns the zone enemies at their def positions', r1.at[0] === r1.entry[0] && r1.at[1] === r1.entry[1]
     && r1.enemies.length === r1.defs.length && r1.enemies.every((e, i) => e[0] === r1.defs[i][0] && e[1] === r1.defs[i][1] && !e[2]) && r1.bullets === 0 && r1.meter === 1 && r1.grace > 0.9, r1);
-  // Justin, Dec 4: a death resets the section so it looks like nobody has died yet, even after the zone's CLEAR
+  // a death resets the section so it looks like nobody has died yet, even after the zone's CLEAR
   const rg = await ev(() => {
     const g = __game, B = __blood; __step(70);
     const base = B.stains.size;
@@ -106,7 +106,7 @@ async function open(q) {
     const killedB = __slashKill(b); __step(2);
     return { killed, afterKill: +afterKill.toFixed(3), afterAct: +afterAct.toFixed(4), on, k: +k.toFixed(2), gateBefore, killedB, gateAfter: __gateTiles(), cleared: g.zone.cleared, pop: g.clearPop > 0 };
   });
-  check('a kill gives the Sandevistan nothing back (Justin, Dec 3)', r2.killed && r2.afterKill >= 0.29 && r2.afterKill <= 0.31, r2);
+  check('a kill gives the Sandevistan nothing back', r2.killed && r2.afterKill >= 0.29 && r2.afterKill <= 0.31, r2);
   check('slow engages the frame Shift goes down and costs 0.05', r2.on && r2.k <= 0.21 && r2.afterAct > 0.5 - 0.05 - 0.005 && r2.afterAct < 0.5 - 0.05 + 0.0001, r2);
   check('gate SOLID before clear, EMPTY after, with the CLEAR pop', r2.gateBefore.every((t) => t === 1) && r2.killedB && r2.gateAfter.every((t) => t === 0) && r2.cleared && r2.pop, r2);
   await page.evaluate(() => { const p = __game.player; p.x = 470; p.y = 328; __step(20); });
@@ -136,7 +136,7 @@ async function open(q) {
     __tap('Digit1'); __tap('Digit2'); __tap('Escape');
     return { paused, s0, saved, back: { ...g.settings }, unpaused: !g.paused };
   });
-  check('pause: 1 toggles shake, saved to localStorage; hit pause is always on (2 does nothing, Dec 4)', r5.paused && r5.saved && r5.saved.shake === !r5.s0.shake && r5.saved.hitpause === r5.s0.hitpause && r5.back.shake === r5.s0.shake && r5.unpaused, r5);
+  check('pause: 1 toggles shake, saved to localStorage; hit pause is always on (2 does nothing)', r5.paused && r5.saved && r5.saved.shake === !r5.s0.shake && r5.saved.hitpause === r5.s0.hitpause && r5.back.shake === r5.s0.shake && r5.unpaused, r5);
   check('no page errors (floor 1)', !errors.length, errors.slice(0, 3));
   await page.close();
 }
@@ -152,7 +152,7 @@ async function open(q) {
     return { start, cleared, res, results };
   });
   await page.screenshot({ path: path.join(out, '2a-results.png') });
-  // replay (rec 28): R on the results card plays the clearing try back; no impact frames (Justin, Dec 3)
+  // replay: R on the results card plays the clearing try back; no impact frames
   const rp = await ev(() => {
     const g = __game, before = { room: g.roomId, x: g.player.x, n: g.enemies.length };
     __tap('KeyR'); const st = g.state, frames = g.replay ? g.replay.segs.reduce((a, s) => a + s.frames.length, 0) : 0;
@@ -186,7 +186,7 @@ async function open(q) {
     while (g.replay && g.replay.t < 1.05) __step(1); __tap('KeyX'); __step(50);
     return { sp0, fast, adv4, back, still, after: g.state };
   });
-  check('replays start at 1x (Justin, Dec 4); J / L change the speed (4x forward, rewind) without skipping it', rp4.sp0 === 2 && rp4.fast === 4 && rp4.adv4 >= 30 && rp4.back < 0 && rp4.still && rp4.after === 'results', rp4);
+  check('replays start at 1x; J / L change the speed (4x forward, rewind) without skipping it', rp4.sp0 === 2 && rp4.fast === 4 && rp4.adv4 >= 30 && rp4.back < 0 && rp4.still && rp4.after === 'results', rp4);
   const r2 = await ev(() => {
     const g = __game;
     __tap('Space'); __step(2);

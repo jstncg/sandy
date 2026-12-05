@@ -1,4 +1,4 @@
-// Gom Market district art (m1 Gom Market Gate, m2 Night Stalls, m3 Gutter Run; stage 1 rooms m4-m6 from Justin's drawings). Owned by the Gom Market builder
+// Gom Market district art. Owned by the Gom Market builder
 // (docs/DISTRICT-BUILD.md). Collision comes from docs/blockouts/m*.txt and is never changed here: this file only
 // paints what each tile already is (street, building mass, fire escape, awning, drain) and adds lights and life.
 // Look: the approved market detail pass. 1 to 3 key lights per screen, everything else falls to near-black, every
@@ -296,7 +296,7 @@ function cageLamp(L, x, y, len, col = hex('#ffd890')) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Dec 3 detail pass helpers (Katana Zero-style action game): denser walls, deeper backgrounds, fewer lights.
+// Detail helpers: denser walls, deeper backgrounds, fewer lights.
 
 // Where a paper lantern hangs (old grapple spots; main.js draws the lantern and its wire from y-16): a steel bracket
 // off a wall, or a drop from a cable or a vault chain. Nothing here reads as a hook point.
@@ -539,7 +539,7 @@ function commonDyn(room, api, dyn, cam, A) {
   // a violet halo, crawling arcs that jump up off the cable and bright sparks. Nothing else in the district uses it.
   for (const z of room.hazards) {
     if (!vis(z.x, z.y) || z.off) continue;
-    if (z.arc) { // live arcs (Justin's z, Dec 4): jagged white-blue bolts jumping top to bottom of the tile; a roll gets through
+    if (z.arc) { // live arcs: jagged white-blue bolts jumping top to bottom of the tile; a roll gets through
       for (let k = 0; k < 2; k++) {
         const fr = Math.floor(t * 24) + k * 7; let ax = z.x + 1 + Math.floor(hash2(z.x + k + z.y, fr) * (z.w - 2));
         for (let j = 0; j < z.h; j++) {
@@ -1376,7 +1376,7 @@ function drawStencil(L, x, y, s) {
 const STENCIL = { M: '101111111101101', S: '011100010001110', P: '110101110100100', 1: '010110010010111', 2: '110001010100111', 3: '110001010001110' };
 
 // ---------------------------------------------------------------------------------------------------------------
-// Stage 1 rebuild (Dec 4, Justin's drawings, wide pass): m4 Gom Market Gate, m5 Gom Market Roofs, m6 Gom Market Shaft.
+// Stage 1 rebuild: m4 Gom Market Gate, m5 Gom Market Roofs, m6 Gom Market Shaft.
 // Collision comes from docs/blockouts/m4..m6.txt; every solid here is painted as the real thing it is (stall canopies,
 // a box truck, the gate tower and its jammed shutter, pallets, a scaffold, a car park, a billboard, fire escapes,
 // transformer cages, a pump house, a light well). Floor data: src/game/floors/floor1.js.
@@ -1640,7 +1640,7 @@ function puddles(room, L, gy, spans) {
   }
 }
 
-// m4 Gom Market Gate (150x45, Justin's drawing 1): the market street at night. Stall canopies, a box truck, the gate
+// m4 Gom Market Gate: the market street at night. Stall canopies, a box truck, the gate
 // tower over the street with its shutter jammed two tiles open and a torn cable arcing under it, then the climb east:
 // pallets, a scaffold, the car park (two decks), the gate tower walkway, a billboard catwalk, the stair hut door.
 function buildM4(room) {
@@ -1680,7 +1680,7 @@ function buildM4(room) {
   stall(S, 326, 402, { cloth: [330, 360] }); styroBox(S, 404, GY0 - 7, 12, 7, 9);
   scooter(S, 420); bicycle(S, 444);
   poster(S, 542, 170, 10, 14, 5); poster(S, 554, 176, 8, 10, 6); gasCan(S, 548);
-  // the open stretch before the gate (Justin, Dec 4: more room): a noodle bar, a shuttered shop, a bike rack
+  // the open stretch before the gate: a noodle bar, a shuttered shop, a bike rack
   shutterFront(S, 582, 98, 176, 7); hanziBoard(S, 590, 164, 80, 12, 81, D.boardGreen, D.ink, true);
   stall(S, 584, 676, { steamer: true });
   stool(S, 592, C.stoolRed); stool(S, 626, C.stoolBlue); stool(S, 660, C.stoolRed);
@@ -1710,7 +1710,7 @@ function buildM4(room) {
   });
   streetGround(play, 8, w - 8, gy, h);
 
-  // ---- the start shop (Dec 4 teaching beat): Kit wakes inside a dark noodle shop; its roll shutter is jammed 2 tiles off
+  // ---- the start shop: Kit wakes inside a dark noodle shop; its roll shutter is jammed 2 tiles off
   // the street (x 64..96) and a torn cable fills the gap with live arcs, so the only way out is a roll. The building above it carries windows and the blade sign.
   {
     blockFace(play, 0, 0, 96, 268, 41, { lit: [[30, 168], [54, 78]], step: 24, pipe: false });
@@ -1874,7 +1874,7 @@ function roofTop(L, x0, x1, ry, seed, opts = {}) {
   return out;
 }
 
-// m5 Gom Market Roofs (150x40, Justin's drawing 2): the tenement roof start, its fire escape, the billboard walkway on a
+// m5 Gom Market Roofs: the tenement roof start, its fire escape, the billboard walkway on a
 // steel truss, the market tower (roof, arcade passage at street level, the wall laser on its east face), a van, the
 // right block's fire escape landing and roof, out east over the roof.
 function buildM5(room) {
@@ -1985,7 +1985,7 @@ function buildM5(room) {
   });
 }
 
-// m6 Gom Market Shaft (132x48, Justin's drawing 3), the stage finale: the stepped canal bank, the canal (a back
+// m6 Gom Market Shaft, the stage finale: the stepped canal bank, the canal (a back
 // retaining wall with outfalls under the city), two transformer cages on columns of live arcs, the pump house, the
 // building hanging over the canal with a culvert under it, the light well (wall-hop shaft) out to the sky.
 function buildM6(room) {
@@ -2089,7 +2089,7 @@ function buildM6(room) {
   A.gush.push({ x: 1006, y: gy - 1, len: 1 });
   laundry(play, 978, 1022, 150, 61);
 
-  // the service gantry under the street lip (row 26, x 88..792, Justin Dec 4: fill the top): steel grating on brackets
+  // the service gantry under the street lip: steel grating on brackets
   // bolted to the retaining wall, hanging work lamps, a cable tray along the wall above it, warning stencils; and the
   // fire-escape ladder (100..105, landings rows 40, 36, 32, 28) back up to it from the canal floor
   {

@@ -1,4 +1,4 @@
-// Difficulty curve per section (Dec 4: "enemies ramp up... report numbers"). Threat = sum of per-kind weights:
+// Difficulty curve per section. Threat = sum of per-kind weights:
 // thug 1, turret 1.5, gunman 2, shotgunner 2.5, brute 3, parry 3. Also the longest stretch along x (tiles) with no enemy
 // and no hazard: one screen (60 tiles) or more of nothing is a dead stretch. Exits 1 when a stage's threat does not rise
 // over the stage before it, or when a section has a dead stretch. Usage: node tools/difficulty.mjs

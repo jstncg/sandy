@@ -52,7 +52,7 @@
 ######################################################################################################################################################
 ######################################################################################################################################################
 ---
-# Justin's stage 2 drawing 3 (Dec 4), rebuilt 2.5 screens wide (Dec 4 pm), the stage finale. In under the roof slab
+# Stage 2 drawing 3, built 2.5 screens wide, the stage finale. In under the roof slab
 # (the top floor, floor row 44), out to the loading bay, up the fire escape on the east side (rows 40, 36, 32) past
 # a laser on the slab's end, back west along the roof (top row 28), then up: scaffold plank (24), the water tank (20),
 # the sign gantry (16), the balcony on the west tower (12, a laser on the tower wall), and a running jump east onto the

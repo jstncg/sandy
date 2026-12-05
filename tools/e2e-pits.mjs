@@ -1,5 +1,4 @@
-// Pits are death (Justin, Dec 4: "there are holes in between buildings. falling in is supposed to kill you. you arent
-// supposed to fall into those holes and be able to stand on stuff"). For every PIT and HAZARD landing that
+// Pits are death: a hole between buildings kills, it never hides a floor to stand on. For every PIT and HAZARD landing that
 // tools/check-pits.mjs finds in every zone of every stage, the real game drops Kit into it from the edge he would fall
 // off (every enemy cleared, no grace) and checks he dies within 2 s. Also checks the static finder found no SUMP (a pit
 // with a floor in it). Usage: PW=... node tools/e2e-pits.mjs

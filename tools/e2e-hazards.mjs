@@ -1,4 +1,4 @@
-// Hazard rule (Justin, Dec 4 pm, twice): only the blue electric arcs hurt Kit. The second pass removed the live wire
+// Hazard rule: only the blue electric arcs hurt Kit. The second pass removed the live wire
 // strips, hanging cables, puddles and the red beams from every level; an alarm shutter rolling down pushes Kit out. Also: Down on a thin ledge drops through
 // (S or the down arrow standing still, or S+Space). Usage: node tools/e2e-hazards.mjs
 import { createRequire } from 'node:module';
@@ -13,9 +13,8 @@ const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; 
 const errors = [];
 const open = async (zone) => { const page = await browser.newPage(); page.on('pageerror', (e) => errors.push(String(e))); await page.goto(base + `index.html?play&test&deadwait&zone=${zone}&art=1`); await page.waitForFunction(() => window.__game && window.__tick, null, { timeout: 60000 }); return page; };
 const prep = `const g = __game, p = g.player; const fresh = () => { __resetZone('restart'); g.state = 'play'; g.enemies.length = 0; g.lesson = null; g.readyT = 0; g.respawnFreeze = 0; g.revealT = 0; g.titleCard = null; p.invuln = 0; p.graceT = 0; p.idleGrace = 0; p.vx = 0; p.vy = 0; p.rollCD = 0; p.dropThrough = 0; p.buffer = 0; };`;
-{ // Justin, Dec 4 pm: "i dont want no enviornemtnal hazards aside from the normal blue electric thing". Every zone of
-  // every stage: the only things that hurt Kit are the small blue arcs (z). No big electric walls (Z) or levers (Justin,
-  // Dec 4 pm: "way too hard"), no live wire strips (^), no hanging cables, no live puddles, no zap strips, no red beams.
+{ // Every zone of every stage: the only things that hurt Kit are the small blue arcs (z). No big electric walls (Z)
+  // or levers, no live wire strips (^), no hanging cables, no live puddles, no zap strips, no red beams.
   const { ROOMS } = await import(root + '/src/game/rooms/index.js');
   const { FLOORS } = await import(root + '/src/game/floors/index.js');
   const bad = [], seen = [];

@@ -9,7 +9,7 @@ const out = path.resolve(process.argv[2] || 'test-results/solve'); fs.mkdirSync(
 const server = http.createServer((req, res) => { const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(p)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(p).pipe(res); }).listen(0);
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-let fails = 0, checks = 0; const MIN_CHECKS = 50; // every stage's bots (Dec 4 merge: 50)
+let fails = 0, checks = 0; const MIN_CHECKS = 50; // every stage's bots
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 const HELPERS = () => {
   window.__key = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code }));
@@ -24,10 +24,10 @@ async function open(zone) {
   await page.evaluate(HELPERS);
   return { page, errors, ev: (fn, a) => page.evaluate(fn, a) };
 }
-// Dec 4 pm: stage 2 rebuilt (s5-s7, 150 tiles wide, gunmen back). Its bots below: the back door, a shot slashed back
+// stage 2 rebuilt (s5-s7, 150 tiles wide, gunmen back). Its bots below: the back door, a shot slashed back
 // into the gunman on the cutting gantry (the shot-deflection bot), a corridor run, the live arcs, the switch and the
 // electric wall, the laser on the slab's end, and the running jump onto the skybridge. Floor 3's bots (3-x) and 2-5
-// are off: those zones were replaced by Justin's layouts. Each stage rebuild adds bots for its own new zones.
+// are off: those zones were replaced by the hand-drawn layouts. Each stage rebuild adds bots for its own new zones.
 const clearBut = (keep) => { for (const q of __game.enemies) if (!keep.includes(q) && q.kind !== 'turret') { q.dead = true; q.x = -999; } };
 { // 2-1: walk up to the back door from the alley and slash it open into the man standing behind it
   const { page, ev } = await open('2-1');
@@ -69,7 +69,7 @@ const clearBut = (keep) => { for (const q of __game.enemies) if (!keep.includes(
   check('2-1: an alerted ground-floor man takes a corridor up to Kit\'s storey within 7 s', r.went && r.y === 128, r);
   await page.close();
 }
-{ // 2-1: pockets keep an alarm local (Dec 4 slow-time pass): the hunting man in pocket b (ground floor, linked to
+{ // 2-1: pockets keep an alarm local: the hunting man in pocket b (ground floor, linked to
   // nothing) stays on his floor instead of coming up to Kit
   const { page, ev } = await open('2-1');
   const r = await ev((a) => {
@@ -110,7 +110,7 @@ const clearBut = (keep) => { for (const q of __game.enemies) if (!keep.includes(
     await page.close();
   }
 }
-{ // 2-2 (S6, Dec 4 pm): Justin removed the big electric wall and its lever ("way too hard"). With the men down, Kit walks
+{ // 2-2 (S6): the big electric wall and its lever are gone (too hard). With the men down, Kit walks
   // straight out east along the plant floor into 2-3
   const { page, ev } = await open('2-2');
   const r = await ev((a) => {
@@ -123,7 +123,7 @@ const clearBut = (keep) => { for (const q of __game.enemies) if (!keep.includes(
   check('2-2 (S6): no electric wall and no lever; the east floor leads straight out to 2-3', r.walls === 0 && r.levers === 0 && r.zone === '2-3' && r.deaths === 0, r);
   await page.close();
 }
-// 2-3 (S8, Dec 4 slow-time pass): the wall laser at the west end and the ceiling laser over the middle both cover the
+// 2-3 (S8, slow-time pass): the wall laser at the west end and the ceiling laser over the middle both cover the
 // middle floor; the ceiling one fires 0.15 s later, so their shots land about 0.1 s apart. Slash cooldown is 0.32 s of
 // real time: at normal speed Kit can send back one shot and the other kills him; in slow time he sends both home.
 for (const slow of [true, false]) {
@@ -234,7 +234,7 @@ if (false) { // 3-6: (thugs already down) walk at the shotgunner, roll through t
       for (; f < 600 && !p.caught && !e.dead; f++) {
         if (rolled < 0 && Math.abs(e.x - p.x) < 90) __key('KeyD', false);
         if (rolled < 0 && e.act === 'aim' && e.actT < lead) { __key('KeyD', true); __key('KeyS', true); __step(1); __key('KeyS', false); __key('KeyD', false); rolled = f; continue; }
-        if (rolled >= 0 && (!(p.roll > 0) || Math.sign(e.x - p.x) !== p.rollDir)) { // no slash lunge (Dec 3): once past him, cut out of the roll or step back in
+        if (rolled >= 0 && (!(p.roll > 0) || Math.sign(e.x - p.x) !== p.rollDir)) { // no slash lunge: once past him, cut out of the roll or step back in
           const d = e.x - p.x, tk = d < 0 ? 'KeyA' : 'KeyD', ok = d < 0 ? 'KeyD' : 'KeyA'; __key(ok, false); __key(tk, Math.abs(d) > 20);
           if (Math.abs(d) < 28 && !p.slash && p.slashCD <= 0 && (e.kind !== 'parry' || e.act === 'recover')) { if (slashed < 0) slashed = f; __click(e.x, e.y - 12); }
         }
@@ -248,7 +248,7 @@ if (false) { // 3-6: (thugs already down) walk at the shotgunner, roll through t
     await page.close();
   }
 }
-// Stage 4 (Justin's Dec 4 layout: 4-1 Annex Climb, 4-2 Counting House, 4-3 Pagoda Roofs). Each bot clears the other
+// Stage 4. Each bot clears the other
 // men so it tests the one answer it names.
 const ISOLATE = (keep) => { for (const q of __game.enemies) if (!keep.includes(q)) { q.dead = true; q.x = -999; } };
 { // 4-1: the parry thug at the foot of the light-well: stop short, roll through his swing, cut him in recovery
@@ -310,7 +310,7 @@ const ISOLATE = (keep) => { for (const q of __game.enemies) if (!keep.includes(q
     await page.close();
   }
 }
-// Shared stage 4 bots, run on every section so each one's answers are proven (Dec 4).
+// Shared stage 4 bots, run on every section so each one's answers are proven.
 async function arcsBot(zone, start, dir, roll) { // walk at a curtain of live arcs and roll through it (or don't)
   const { page, ev } = await open(zone);
   const r = await ev(([start, dir, roll, iso]) => {
@@ -364,7 +364,7 @@ async function rollCutBot(zone, kind, pickX, from, lead) { // stop short of a pa
   await page.close(); return r;
 }
 {
-  // 4-1: the mast's live arcs on the annex roof are gone (Justin, Dec 4 pm): Kit just walks on past the mast
+  // 4-1: the mast's live arcs on the annex roof are gone: Kit just walks on past the mast
   const o41 = await open('4-1');
   let r = await o41.ev((iso) => {
     const g = __game, p = g.player; eval(iso)([]); p.x = 330; p.y = 144; __step(30);
@@ -399,7 +399,7 @@ async function rollCutBot(zone, kind, pickX, from, lead) { // stop short of a pa
   check('4-3: a fall into the live pit in the alley ends the try within 4 s', r.deaths === 1 && r.secs <= 4, r);
   await page.close();
 }
-if (false) { // 2-5: from the clothesline a plain jump up into the roof gap hands over to 2-6 (fun check: never left the zone)
+if (false) { // 2-5: from the clothesline a plain jump up into the roof gap hands over to 2-6 (a playtest never left the zone)
   const { page, ev } = await open('2-5');
   const r = await ev(() => {
     const g = __game, p = g.player; __step(5); p.x = 352; p.y = 48; p.vy = 0; __step(30);
@@ -419,14 +419,14 @@ if (false) { // 3-7: falling into the electric pit below the walkway ends the tr
   check('3-7: a fall into the electric pit ends the try within 4 s', r.deaths === 1 && r.secs <= 4, r);
   await page.close();
 }
-{ // 5-1: jump over his charge (Dec 5: a roll no longer passes through the dash), chase him to the wall and cut his back while he is stunned
+{ // 5-1: jump over his charge, chase him to the wall and cut his back while he is stunned
   const { page, ev } = await open('5-1');
   const r = await ev(() => {
     const g = __game, p = g.player, B = g.boss; let f = 0;
-    while (f++ < 400 && B.state === 'enter') __step(1); // the drop-in entrance (Dec 4)
+    while (f++ < 400 && B.state === 'enter') __step(1); // the drop-in entrance
     p.x = 76; // Kit lands mid-floor now; this answer baits the charge from near the left wall (the old entry point)
     while (f++ < 1500 && B.state !== 'chargeTell') { p.invuln = 1; __step(1); }
-    // he chains now (boss2, Dec 4): a gun volley fired while the bot stood invulnerable can still be in the air when the
+    // he chains now (boss2): a gun volley fired while the bot stood invulnerable can still be in the air when the
     // charge tell starts. This answer is about the charge, so clear what he fired before it.
     g.bullets.length = 0; for (const k of ['missiles', 'mines', 'waves']) if (Array.isArray(B[k])) B[k].length = 0;
     p.invuln = 0; const hits0 = B.hits, dir = B.dir; const dbg = []; const D = (t) => dbg.push([t, Math.round(p.x), Math.round(B.x), B.state, p.roll > 0]);
@@ -444,7 +444,7 @@ if (false) { // 3-7: falling into the electric pit below the walkway ends the tr
   check('5-1: jump his charge, run him down and cut his back during the stun', r.hit && r.alive && r.stateAtReach === 'stun', r);
   await page.close();
 }
-{ // 5-1: a death restarts the whole fight (Justin, Dec 3)
+{ // 5-1: a death restarts the whole fight
   const { page, ev } = await open('5-1');
   const r = await ev(() => {
     const g = __game, p = g.player, B = g.boss; __step(30); while (B.state === 'enter') __step(1); B.hits = 4; B.phase = 1; B.waveSent = true; p.graceT = 0; p.invuln = 0;
@@ -466,7 +466,7 @@ if (false) { // 3-7: falling into the electric pit below the walkway ends the tr
   check('5-1: rolling into the Collector comes out behind him', r.side1 === -r.side0 && r.alive, r);
   await page.close();
 }
-{ // 5-1: the boss's first volley: a shot slashed back at him bounces off (Justin, Dec 3: deflects never hurt him)
+{ // 5-1: the boss's first volley: a shot slashed back at him bounces off
   const { page, ev } = await open('5-1');
   const r = await ev(() => {
     const g = __game, p = g.player, B = g.boss; let f = 0, deflected = false;
@@ -481,7 +481,7 @@ if (false) { // 3-7: falling into the electric pit below the walkway ends the tr
   check('5-1: a volley shot slashed back at him bounces off (no hit)', r.deflected && r.hits === 0, r);
   await page.close();
 }
-// Stage 1 (Justin's Gom Market, wide rebuild Dec 4). Bots for its lessons: roll under the gate's live arcs, kill
+// Stage 1. Bots for its lessons: roll under the gate's live arcs, kill
 // everything (the wall laser holds the gate too), wall-hop up the light well out of the finale.
 // Rolls through live arcs: [zone, start x, floor y, roll at x (null = walk in, the control), x to reach past the arcs]
 for (const [zone, x0, y0, rollAt, past, what] of [
@@ -514,7 +514,7 @@ for (const slow of [true, false]) {
     for (const q of g.enemies) if (!pair.includes(q)) { q.dead = true; q.x = -999; }
     p.x = 540; p.y = 296; __step(2); p.graceT = 0; p.idleGrace = 0; __key('KeyD', true); let f = 0, landed = -1, slowSeen = false;
     for (; f < 600 && !p.caught && !pair.every((q) => q.dead); f++) {
-      if (slow && !p.grounded && !g.slow.on) __key('ShiftLeft', true); // Dec 4 late (enemies ~18% quicker): slow time goes on as Kit leaves the truck
+      if (slow && !p.grounded && !g.slow.on) __key('ShiftLeft', true); // slow time goes on as Kit leaves the truck
       if (landed < 0 && p.grounded && p.y > 320) { landed = f; __key('KeyD', false); if (slow) __key('ShiftLeft', true); }
       if (landed >= 0) {
         const live = pair.filter((q) => !q.dead).sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x))[0];
@@ -532,7 +532,7 @@ for (const slow of [true, false]) {
   await page.close();
 }
 for (const [zone, kx, ky] of [['1-2', 662, 272], ['1-3', 884, 352]]) {
-  // Armored wall lasers (Dec 4 slow-time pass, S2/S4). Justin, Dec 4 pm: a slash breaks them too, not only a deflect
+  // Armored wall lasers: a slash breaks them too, not only a deflect
   const { page, ev } = await open(zone);
   const r = await ev(([kx, ky]) => {
     const g = __game, p = g.player, zid = g.zone.id; let t = g.enemies.find((q) => q.zone === zid && q.kind === 'turret');
@@ -589,7 +589,7 @@ for (const [zone, kx, ky] of [['1-2', 662, 272], ['1-3', 884, 352]]) {
   check('1-3: under the hanging wall and up the light well on wall hops (D held, W on each wall touch) clears stage 1', r.cleared && r.state === 'results' && r.alive && r.deaths === 0, r);
   await page.close();
 }
-// ---- Stage 3 (Skyline, Justin's rebuilt k4-k6, Dec 4) ----
+// ---- Stage 3 ----
 { // 3-1: down on the street the brute has his back turned: walk up behind him and cut him (a BACKSTAB), Kit alive
   const { page, ev } = await open('3-1');
   const r = await ev(() => {
@@ -615,7 +615,7 @@ for (const [zone, kx, ky] of [['1-2', 662, 272], ['1-3', 884, 352]]) {
   check('3-1: walking off the start roof into the gap is death within 4 s', r.deaths === 1 && r.secs <= 4, r);
   await page.close();
 }
-{ // 3-2: the pits in Justin's drawing 2 lost their live wire strips (Dec 4 pm: only the blue arcs hurt). A drop into the
+{ // 3-2: the pits in drawing 2 lost their live wire strips. A drop into the
   // first one is safe now, and Kit jumps straight back out (no soft lock)
   const { page, ev } = await open('3-2');
   const r = await ev(() => {
@@ -697,7 +697,7 @@ for (const lead of [0.05, 0.3]) { // 3-3: on the skybridge the shotgunner faces 
   check('3-1: slow time and slash the tank gunman\'s shot back into him, Kit alive', r.dead && r.alive, r);
   await page.close();
 }
-{ // 3-3: the drops between the stacks are falls to death (every gap in Justin's drawing 3)
+{ // 3-3: the drops between the stacks are falls to death
   const { page, ev } = await open('3-3');
   const r = await ev(() => {
     const g = __game, p = g.player; __step(5); p.x = 480; p.y = 300; p.vx = 0; p.vy = 0; p.graceT = 0; p.invuln = 0; let f = 0;
@@ -707,7 +707,7 @@ for (const lead of [0.05, 0.3]) { // 3-3: on the skybridge the shotgunner faces 
   check('3-3: falling into the drop between the stacks is death within 4 s', r.deaths === 1 && r.secs <= 4, r);
   await page.close();
 }
-for (const roll of [false, true]) { // 3-1: the live arcs under the billboard (round 2, Justin): walking into them is death, a roll gets through
+for (const roll of [false, true]) { // 3-1: the live arcs under the billboard: walking into them is death, a roll gets through
   const { page, ev } = await open('3-1');
   const r = await ev((roll) => {
     const g = __game, p = g.player; for (const e of g.enemies) { e.dead = true; e.x = -999; } __step(2);

@@ -1,4 +1,4 @@
-// Crowd meter (Dec 4, Justin: "later levels are just everyone surrounding you and mashing left click"). Dev tool, real
+// Crowd meter. Dev tool, real
 // game, step-driven, deterministic. For every zone of floors 1-4 it measures two things:
 //   1. Crowd per opener. For each man (turrets aside) Kit is put 40 px in front of him on his floor, untouchable and
 //      standing still, so that man notices. One second in, that man is killed the way a slash kills (witnesses wake,

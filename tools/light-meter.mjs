@@ -1,4 +1,4 @@
-// Brightness of every playable room, measured from real frames (Dec 4: "report numbers, not adjectives").
+// Brightness of every playable room, measured from real frames.
 // For each zone (and the old hand-built reference rooms) the camera visits a grid of spots across the room; each frame
 // is saved as a PNG, and tools/light-meter.py turns them into mean luminance, the dark share (pixels under 18/255) and
 // the lit share (over 90/255) per room. Usage: node tools/light-meter.mjs <outdir> [zone ...]

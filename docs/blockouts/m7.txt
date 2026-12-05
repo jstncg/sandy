@@ -38,7 +38,7 @@
 #############################################################################################################################################################################################################################################################################################################################################################################
 #############################################################################################################################################################################################################################################################################################################################################################################
 ---
-# Training (Justin, Dec 5: "a much larger, basic tutorial for swing and sandevistan ... fixed areas that are easily
-# repeatable like rooms ... in the beginning"). Six one-screen bays of 60 tiles, ground row 30. Each bay is its own zone
+# Training: a basic tutorial for the swing and the Sandevistan in fixed rooms that are easy to repeat.
+# Six one-screen bays of 60 tiles, ground row 30. Each bay is its own zone
 # (floor 0, src/game/floors/training.js): its gate (col 58 of the bay) holds until its men are down, a death restarts
 # only that bay. Bay 4 (cols 180..239) has a crate (14..22, 4 tall) to drop off between the pincer pair.

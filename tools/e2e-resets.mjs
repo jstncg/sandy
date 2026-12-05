@@ -1,6 +1,6 @@
-// Every reset gives a clean slate (Justin, Dec 4: "when people play new game, all tutorials should be back", "completely
-// remove gore remaining, everytime a level resets, new stage, all conditions", the timer "should just pause" on the
-// death screen, "remove that impact frame of the slash", and the leaderboard and name must not reset).
+// Every reset gives a clean slate: NEW GAME brings all the tutorials back, gore is wiped on every death and every new
+// stage, the timer pauses on the death screen, there is no full-screen impact frame on a slash, and the leaderboard and
+// the player's name never reset.
 // One invariant: NEW GAME after playing matches NEW GAME on a first launch, except the name and the boards.
 // Usage: node tools/e2e-resets.mjs
 import { createRequire } from 'node:module';

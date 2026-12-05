@@ -1,6 +1,5 @@
-// Enemy AI sweep (Dec 4, Justin: "the enemies are literally jumping right off to chase me", "enemies should never kill
-// themselves", "enemies shouldn't be insta aggroed just cause i kill one person above", "gun guys on other floors that
-// are aggroed should run towards me"). Every zone of every floor, real game, step-driven:
+// Enemy AI sweep: enemies never kill themselves or jump off ledges to chase Kit, a kill doesn't wake men who couldn't
+// see it, and alerted gunmen on other floors come after Kit. Every zone of every floor, real game, step-driven:
 //   - Kit (untouchable, standing still) is placed on up to 5 floor runs spread over the zone; every man is alerted and
 //     hunts for 8 s. No man may die (Kit never attacks, so any death is a self-kill: arc, pit, live strip, fall), and
 //     no man may fall more than 10 px except on a planned drop (nav.js, after a pause at the edge).
