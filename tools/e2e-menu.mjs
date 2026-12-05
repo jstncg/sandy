@@ -56,7 +56,7 @@ await page.evaluate(() => __press('Escape'));
 // new game
 await page.evaluate(() => { const g = __game; g.menu.sel = 1; __press('Enter'); __step(5); });
 const ng = await page.evaluate(() => ({ state: __game.state, floor: __game.floor && __game.floor.n, saved: localStorage.getItem('small-change-floor') }));
-check('New Game starts stage 1 and saves it', ng.state === 'play' && ng.floor === 1 && ng.saved === '1', ng);
+check('New Game starts the training floor (0) and saves it', ng.state === 'play' && ng.floor === 0 && ng.saved === '0', ng);
 // pause -> quit to menu
 await page.evaluate(() => { __press('Escape'); });
 const paused = await page.evaluate(() => __game.paused);

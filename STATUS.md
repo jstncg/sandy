@@ -16,6 +16,18 @@ The full history is in git (`git log`, and this file's own history: `git log -p 
 - Checks: `node tools/test.mjs` (lint, build, core suites; `--all` for every suite). Known flaky: `e2e-stages` times
   out under heavy CPU load (seen Dec 4 during the doc audit), so rerun it alone before calling it a failure.
 
+## Dec 5, 04:30 UTC: TRAINING floor, Shift-only Sandevistan, HD by default (integrator, on main)
+
+- NEW GAME now starts on floor 0, TRAINING (`src/game/floors/training.js`, room `docs/blockouts/m7.txt`): six
+  one-screen bays, each its own zone with its lesson as keycaps at the top, gate shut until its men are down, a death
+  restarting only that bay with a full meter. Bays 1-3 teach the swing, 4-6 the Sandevistan. Then straight to stage 1.
+  Untimed: no leaderboard run opens and no clock shows. Level Select lists it first; pause offers SKIP TRAINING.
+  Stage numbers and boards stay 1-6. Test: `tools/e2e-training.mjs`.
+- Sandevistan is Shift only. Q was a silent alternate key from the Dec 3 combat redesign (a72d91f), never shown.
+- QUALITY: HD (art x3) by default; only the player's own LOW POWER choice drops to art x1. The old automatic
+  drop to low on slow frames is gone and an old saved 'auto-low' is ignored (e2e-settings).
+- The camera rework is a separate thread; it hands its branch to the integrator.
+
 ## Dec 5, 01:30 UTC: hi-res text font, LEADERBOARD page (integrator, on main)
 
 - Text: at art x3 every HUD/menu string draws from a 12x15-art-px font rendered from JetBrains Mono 800 (OFL,

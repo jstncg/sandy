@@ -2,13 +2,13 @@
 // Contract: docs/ZONES-SPEC.md section 2. Floor data: src/game/floors/floor<N>.js (section 1).
 import { TILE, W, H, clamp } from '../engine/core.js';
 import { SOLID } from './world.js';
-import { FLOORS } from './floors/index.js';
+import { FLOORS, TRAINING } from './floors/index.js';
 import * as EN from './enemies.js';
 
-export { FLOORS };
+export { FLOORS, TRAINING };
 export const TEAL = [90, 230, 220]; // reserved for gates, exits and "go here" (study rec 24)
 
-export function getFloor(n) { return FLOORS.find((f) => f && f.id === n) || FLOORS[n - 1] || null; }
+export function getFloor(n) { if (n === 0) return TRAINING; return FLOORS.find((f) => f && f.id === n) || FLOORS[n - 1] || null; }
 export function zoneIndex(floor, id) { const i = floor.zones.findIndex((z) => z.id === id); return i < 0 ? 0 : i; }
 
 // Turrets (and anything enemies.js says) don't count for clear-all.

@@ -53,7 +53,7 @@ await page.screenshot({ path: path.join(out, 'title.png') });
 await page.reload(); await page.waitForFunction(() => window.__game && window.__step); await page.evaluate(() => __step(5));
 st = await page.evaluate(() => ({ entry: !!__scores.S.entry, me: __scores.S.me && __scores.S.me.name }));
 check('next launch remembers the name and does not ask again', !st.entry && st.me === 'KITFAN', st);
-await page.evaluate(() => { __game.menu.sel = 1; }); await press('Enter'); await page.evaluate(() => __step(60)); await sleep(30);
+await page.evaluate(() => { const g = __game; g.menu = { page: 'levels', sel: 0 }; g.menu.sel = __menuItems().findIndex((i) => i.id === 'floor' && i.n === 1); }); await press('Enter'); // stage 1 from Level Select (NEW GAME starts the untimed training, e2e-training) await page.evaluate(() => __step(60)); await sleep(30);
 st = await page.evaluate(() => ({ state: __game.state, run: __scores.S.run }));
 check('starting a stage opens a run for it', st.state === 'play' && st.run && st.run.stage === 1 && st.run.id === 'mock', st);
 await page.evaluate(() => { __game.floor.t = 83.4; __step(1); });
@@ -138,7 +138,7 @@ if (up) {
   await gp.keyboard.type('NEONRAT'); await gp.keyboard.press('Enter'); await gp.evaluate(() => __step(1)); await sleep(500); await gp.evaluate(() => __step(1));
   g = await gp.evaluate(() => ({ entry: !!__scores.S.entry, me: __scores.S.me && __scores.S.me.name }));
   check('the game signs up through the real Worker', !g.entry && g.me === 'NEONRAT', g);
-  await gp.evaluate(() => { __game.menu.sel = 1; window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Enter' })); __step(1); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Enter' })); __step(2); });
+  await gp.evaluate(() => { const g = __game; g.menu = { page: 'levels', sel: 0 }; g.menu.sel = __menuItems().findIndex((i) => i.id === 'floor' && i.n === 1); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Enter' })); __step(1); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Enter' })); __step(2); });
   await sleep(600);
   g = await gp.evaluate(() => ({ state: __game.state, run: __scores.S.run }));
   check('starting stage 1 in the game opens a run on the server', g.state === 'play' && g.run && /^[0-9a-f]{32}$/.test(g.run.id || ''), g);

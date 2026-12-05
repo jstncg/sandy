@@ -1,5 +1,5 @@
 // Sandy (was Small Change): boot, game state, camera, particles, HUD.
-import { W, H, ART, QUALITY_SAVED, startLoop, createInput, clamp, lerp, rng } from './engine/core.js';
+import { W, H, ART, startLoop, createInput, clamp, lerp, rng } from './engine/core.js';
 import { createRenderer, MAX_LIGHTS } from './engine/renderer.js';
 import { createLayer, drawText, drawTextK, textWidth, hex } from './engine/painter.js';
 import { ROOMS } from './game/rooms/index.js';
@@ -61,24 +61,13 @@ function loadSettings() {
   try { Object.assign(s, JSON.parse(localStorage.getItem('small-change-settings') || '{}')); } catch (e) { /* storage off */ }
   return s;
 }
-// Quality (core.js reads it at load): 'high' | 'low' are the player's; 'auto-low' is the game's own call.
+// Quality (core.js reads it at load): 'high' (HD, the default) or 'low' (LOW POWER), the player's choice only.
 function setQuality(q, reload) {
   try { localStorage.setItem('sandy-quality', q); } catch (e) { /* storage off: nothing to keep */ }
   if (reload && !params.has('test')) location.reload();
 }
-// A device that can't keep ~40 fps at HIGH drops to LOW once, by itself: after the first few seconds of frames (the
-// load hitch skipped), if the median frame is over 24 ms it saves 'auto-low' and reloads on the title screen (or keeps
-// it for the next visit mid-game). A choice the player made in SETTINGS is never overridden.
-if (!params.has('test') && !params.has('art') && !QUALITY_SAVED && ART > 1) {
-  const qt = setInterval(() => {
-    const ft = window.__perf && window.__perf.frameTimes;
-    if (!ft || ft.length < 240 || document.visibilityState !== 'visible') return;
-    clearInterval(qt);
-    const v = ft.slice(60).sort((a, b) => a - b), med = v[Math.floor(v.length / 2)], p10 = v[Math.floor(v.length * 0.1)], p90 = v[Math.floor(v.length * 0.9)];
-    const capped30 = p10 > 31 && p90 < 36; // a steady 30 Hz is a capped display or a battery saver, not a slow device
-    if (med > 24 && !capped30) setQuality('auto-low', game.state === 'title');
-  }, 1000);
-}
+// Dec 5 (Justin): "default should be the hd mode, then users can switch to low power mode if they want". The game no
+// longer drops itself to LOW on a slow device (the Dec 4 auto-low); SETTINGS > QUALITY switches HD / LOW POWER.
 function saveSettings() { try { localStorage.setItem('small-change-settings', JSON.stringify(game.settings)); } catch (e) { /* storage off */ } }
 
 // Abilities each pickup kind grants, and the line shown when Kit picks it up.
@@ -115,7 +104,7 @@ const GATED = Object.assign(Object.create(null), {
   get held() { return input.held; }, get pressed() { return input.pressed; }, get mouse() { return input.mouse; },
   left: () => anyReady('KeyA', 'ArrowLeft'), right: () => anyReady('KeyD', 'ArrowRight'),
   up: () => anyReady('KeyW', 'ArrowUp'), down: () => anyReady('KeyS', 'ArrowDown'),
-  jumpHeld: () => anyReady('Space', 'KeyW', 'ArrowUp', 'KeyZ', 'KeyC'), slowHeld: () => anyReady('ShiftLeft', 'ShiftRight', 'KeyQ'),
+  jumpHeld: () => anyReady('Space', 'KeyW', 'ArrowUp', 'KeyZ', 'KeyC'), slowHeld: () => anyReady('ShiftLeft', 'ShiftRight'),
   walkHeld: () => anyReady('ControlLeft', 'ControlRight'), interact: () => anyReady('KeyE'),
 });
 for (const k of ['jumpPressed', 'slashPressed', 'throwPressed', 'rollPressed', 'slidePressed', 'interactPressed', 'endStep']) GATED[k] = (...a) => input[k](...a);
@@ -288,7 +277,7 @@ function startFloor(n, zoneId) {
   enterZone(zoneId ? zoneIndex(f, zoneId) : 0, true);
   if (audio.prefetchMusic) { if (n >= RONIN_FLOOR - 2) audio.prefetchMusic('boss'); if (n >= RONIN_FLOOR - 1) audio.prefetchMusic('ronin'); } // fight music from the floor before its fight
   game.titleCard = { s: f.name, sub: f.sub || '', t: 3.2, fast: true };
-  if (game.state !== 'title') scores.startRun(n); // the server notes when the stage began (its time check)
+  if (game.state !== 'title' && n !== TRAINING_FLOOR) scores.startRun(n); // the server notes when the stage began (its time check); training is not timed
   if (game.state !== 'title' && (!params.has('test') || params.has('saves'))) try { localStorage.setItem('small-change-floor', String(n)); } catch (e) { /* storage off */ }
 }
 // The end (Justin, Dec 3): THANKS FOR PLAYING, then back to the menu. Dec 4 (Justin: "after the collector, it should say
@@ -297,6 +286,8 @@ function startFloor(n, zoneId) {
 const END_MENU = { id: 'menu', s: 'EXIT TO MAIN MENU' }, END_RONIN = { id: 'ronin', s: 'FIGHT ???' };
 let END_BTNS = [END_MENU];
 const RONIN_FLOOR = 6;
+const TRAINING_FLOOR = 0; // floor 0, src/game/floors/training.js: NEW GAME starts here
+const inTraining = () => !!(game.floor && game.floor.n === TRAINING_FLOOR);
 function startSecret() { startFloor(RONIN_FLOOR); game.state = 'play'; game.missQuietT = 0.4; game.roninEndT = 0; game.bossEndT = 0; }
 function endBtnRects() { return END_BTNS.map((b, i) => { const w = textWidth(b.s) + 16; return { ...b, x: Math.floor((W - w) / 2), y: 192 + i * 22, w, h: 15 }; }); }
 function updateEnd(dt) {
@@ -328,21 +319,25 @@ function drawEnd() {
   drawCrosshair(null);
 }
 // The pause menu (Justin, Dec 3): resume, restart the stage (the floor from its start), or quit to the menu.
-const PAUSE_BTNS = [{ id: 'resume', s: 'RESUME' }, { id: 'settings', s: 'SETTINGS' }, { id: 'restart', s: 'RESTART STAGE' }, { id: 'quit', s: 'QUIT TO MENU' }];
-function pauseBtnRects() { return PAUSE_BTNS.map((b, i) => ({ ...b, x: 28, y: 84 + i * 22, w: 128, h: 15 })); }
+// In training, RESTART STAGE gives way to SKIP TRAINING (a death already restarts the bay).
+const PAUSE_ALL = [{ id: 'resume', s: 'RESUME' }, { id: 'settings', s: 'SETTINGS' }, { id: 'restart', s: 'RESTART STAGE' }, { id: 'quit', s: 'QUIT TO MENU' }];
+const PAUSE_TRAINING = PAUSE_ALL.map((b) => (b.id === 'restart' ? { id: 'skip', s: 'SKIP TRAINING' } : b));
+const pauseBtns = () => (inTraining() ? PAUSE_TRAINING : PAUSE_ALL);
+function pauseBtnRects() { return pauseBtns().map((b, i) => ({ ...b, x: 28, y: 84 + i * 22, w: 128, h: 15 })); }
 function updatePause() {
-  const rs = pauseBtnRects(), mx = input.mouse.x, my = input.mouse.y, n = PAUSE_BTNS.length;
+  const rs = pauseBtnRects(), mx = input.mouse.x, my = input.mouse.y, n = rs.length;
   const hov = rs.findIndex((r) => mx >= r.x && mx < r.x + r.w && my >= r.y && my < r.y + r.h);
   if (game.pauseMx !== mx || game.pauseMy !== my) { if (hov >= 0) game.pauseSel = hov; game.pauseMx = mx; game.pauseMy = my; }
   if (input.pressed.has('KeyW') || input.pressed.has('ArrowUp')) game.pauseSel = ((game.pauseSel || 0) + n - 1) % n;
   if (input.pressed.has('KeyS') || input.pressed.has('ArrowDown')) game.pauseSel = ((game.pauseSel || 0) + 1) % n;
   const go = (input.mouse.clicked && hov >= 0) || input.jumpPressed() || input.pressed.has('Enter');
-  if (go) pauseAction(PAUSE_BTNS[input.mouse.clicked && hov >= 0 ? hov : game.pauseSel || 0].id);
+  if (go) pauseAction(rs[input.mouse.clicked && hov >= 0 ? hov : game.pauseSel || 0].id);
 }
 function pauseAction(id) {
   if (id === 'settings') { game.menu = { page: 'settings', sel: 0, inPause: true }; return; } // the title's settings page, over the pause
   game.paused = false; game.pauseSel = 0;
   if (id === 'resume') return;
+  if (id === 'skip') { game.results = null; startFloor(1); game.state = 'play'; game.missQuietT = 0.4; return; }
   const n = game.floor ? game.floor.n : 1;
   game.replay = null; game.sceneReplay = null; game.tape = null; game.kitDeath = null; game.results = null;
   if (id === 'quit') freshRun();
@@ -370,7 +365,7 @@ function loadRun() {
 }
 function saveRun() { if (params.has('test') && !params.has('saves')) return; try { localStorage.setItem('small-change-progress', JSON.stringify(progress)); } catch (e) { /* storage off */ } }
 function markBeaten(n) { if (!progress.beaten.includes(n)) { progress.beaten.push(n); progress.beaten.sort((a, b) => a - b); saveRun(); } }
-function savedFloor() { try { return +localStorage.getItem('small-change-floor') || 0; } catch (e) { return 0; } }
+function savedFloor() { try { const v = localStorage.getItem('small-change-floor'); return v == null || v === '' || isNaN(+v) ? null : +v; } catch (e) { return null; } } // 0 = training
 function applyMix() { const s = game.settings; if (audio.setVolume) audio.setVolume(s.master ?? 0.8); if (audio.setMix) audio.setMix({ music: s.music ?? 1, sfx: s.sfx ?? 1 }); if (audio.setMuted) audio.setMuted(!!s.mute); }
 // Audio settings (Justin, Dec 4 pm: "in the settings, make an audio slider and all that"): master, music and sound
 // effects sliders plus mute, on the title's SETTINGS page and in the pause menu (SETTINGS), saved in localStorage.
@@ -381,7 +376,7 @@ function menuItems() {
   const onoff = (b) => (b ? 'ON' : 'OFF');
   if (m.page === 'levels') {
     // Justin, Dec 3: every stage and the secret fight are open from the start
-    const out = FLOORS.map((f, i) => ({ id: 'floor', n: i + 1, s: f.name }));
+    const out = [{ id: 'floor', n: TRAINING_FLOOR, s: getFloor(TRAINING_FLOOR).name }, ...FLOORS.map((f, i) => ({ id: 'floor', n: i + 1, s: f.name }))];
     out.push({ id: 'back', s: 'BACK' });
     return out;
   }
@@ -392,12 +387,12 @@ function menuItems() {
     { id: 'mute', s: 'MUTE ALL       ' + onoff(S.mute) },
     { id: 'shake', s: 'SCREEN SHAKE   ' + onoff(S.shake) },
     ...(m.inPause ? [] : [{ id: 'fullscreen', s: 'FULLSCREEN     ' + onoff(!!document.fullscreenElement) }]),
-    ...(m.inPause ? [] : [{ id: 'quality', s: 'QUALITY        ' + (ART === 1 ? 'LOW' : 'HIGH') }]), // reloads the page, so title only
+    ...(m.inPause ? [] : [{ id: 'quality', s: 'QUALITY        ' + (ART === 1 ? 'LOW POWER' : 'HD') }]), // reloads the page, so title only
     { id: 'back', s: 'BACK' },
   ];
   if (m.page === 'controls') return [{ id: 'back', s: 'BACK' }];
   if (m.page === 'board') return [...BOARDS, { id: 'back', s: 'BACK' }];
-  const cont = savedFloor();
+  const cont = savedFloor() !== null;
   return [
     { id: 'continue', s: 'CONTINUE', off: !cont },
     { id: 'new', s: 'NEW GAME' },
@@ -450,8 +445,8 @@ function updateMenu() {
   if (!go || it.off) return;
   const S = game.settings;
   switch (it.id) {
-    case 'continue': playFrom(() => startFloor(savedFloor() || 1)); break;
-    case 'new': try { localStorage.removeItem('small-change-floor'); } catch (e) { /* storage off */ } playFrom(() => startFloor(1)); break;
+    case 'continue': playFrom(() => startFloor(savedFloor() ?? 1)); break;
+    case 'new': try { localStorage.removeItem('small-change-floor'); } catch (e) { /* storage off */ } playFrom(() => startFloor(TRAINING_FLOOR)); break; // Dec 5 (Justin): training first
     case 'levels': case 'settings': case 'controls': menuGo(it.id); break;
     case 'board': openBoards(); break;
     case 'show': break; // picking a board just shows it
@@ -586,13 +581,13 @@ const MOVE_STEPS = [
 const DROP_STEP = { id: 'drop', keys: ['S'], text: 'DROP THROUGH' };
 function updateMoveLesson(p, events, room) {
   const z = game.floor && game.zone ? game.zone.def : null, U = game.used;
-  if (!z || game.floor.n !== 1) { game.moveLesson = null; return; }
+  if (!z || (game.floor.n !== 1 && game.floor.n !== TRAINING_FLOOR)) { game.moveLesson = null; return; }
   const M = game.moveLesson || (game.moveLesson = { x0: p.x, step: null, still: 0 });
   for (const ev of events) if (ev.type === 'jump') U.jump = (U.jump || 0) + 1;
   if (Math.abs(p.x - M.x0) > 24) U.move = U.move || 1;
   if (p.dropThrough > 0) U.drop = U.drop || 1;
   M.still = p.grounded && Math.abs(p.vx) < 1 && onOneWayOnly(room, p) ? M.still + 1 : 0;
-  const next = z.id === '1-1' ? MOVE_STEPS.find((s) => !(U[s.id] > 0)) : null;
+  const next = z.id === '1-1' || z.id === '0-1' ? MOVE_STEPS.find((s) => !(U[s.id] > 0)) : null;
   M.step = next ? next.id : (!(U.drop > 0) && M.still > 18 ? 'drop' : null);
 }
 function drawMoveLesson(cam) {
@@ -636,7 +631,7 @@ function resetZone(mode) {
   game.readyT = READY_T; game.readyKeys = READY_T > 0 ? new Set(input.held) : null; p.graceT = Math.max(p.graceT, READY_T); // see READY_T
   p.idleGrace = mode === 'enter' ? 0 : 2.0; // on a spawn or restart an idle Kit stays safe up to 2 s; any input ends it (sharper enemy sight, Dec 3)
   const sl = game.slow;
-  if (mode !== 'enter') sl.meter = z.meter ?? 1; // walking into the next zone keeps what's left (Justin, Dec 3: no free refills)
+  if (mode !== 'enter' || z.refill) sl.meter = z.meter ?? 1; // training bays (z.refill) start full; walking into the next zone keeps what's left (Justin, Dec 3: no free refills)
   sl.on = false; sl.lock = false; sl.k = 1; sl.idle = 0;
   game.staggerT = 0; game.hitstop = 0;
   // gate: closed (SOLID tiles) while any counted enemy lives
@@ -681,6 +676,7 @@ const STAGE_REPLAYS = !params.has('test') || params.has('replays');
 function goOnFrom(n) { markBeaten(n); if (n >= RONIN_FLOOR - 1) endGame(n === RONIN_FLOOR - 1); else { startFloor(n + 1); game.state = 'play'; } } // the Collector (floor 5) ends the game; the ??? is a choice on the card
 function advanceZone(i) {
   const f = game.floor.def;
+  if (i >= f.zones.length && game.floor.n === TRAINING_FLOOR) { startFloor(1); game.state = 'play'; return; } // training goes straight on to stage 1: no card, no time
   if (i >= f.zones.length) {
     game.state = 'results';
     const fl = game.floor, kills = game.kills - fl.kills0;
@@ -1343,7 +1339,7 @@ function coinBurst(x, y, dir, n) {
 // thrown apart). Shift and clicks are read here as presses this step.
 function roninFinaleStep(p, dt) {
   const r = game.ronin, events = [];
-  const fin = { shift: ['ShiftLeft', 'ShiftRight', 'KeyQ'].some((k) => input.pressed.has(k)), click: input.slashPressed() };
+  const fin = { shift: ['ShiftLeft', 'ShiftRight'].some((k) => input.pressed.has(k)), click: input.slashPressed() };
   updateRonin(r, { room: game.room, player: p, slow: game.slow, time: game.time, fin }, dt, events);
   for (const ev of events) {
     if (ev.type === 'spark') sparks(ev.x, ev.y, 5, [255, 200, 120]);
@@ -1921,6 +1917,7 @@ function drawHud() {
   }
   drawMeter();
   drawEnemiesLeft();
+  drawTeach();
   if (WORDS) for (const q of game.prompts) drawPrompt(q);
   if (WORDS) for (const q of game.popups) drawText(hud, q.s, Math.round(q.x - game.cam.x - textWidth(q.s) / 2), Math.round(q.y - game.cam.y), q.c || YEL, Math.min(255, q.t * 400));
   if (WORDS && game.titleCard) { // area title card: fades in and out near the top
@@ -1979,6 +1976,23 @@ function drawEnemiesLeft() {
   const n = enemiesLeft(); if (!n || game.state !== 'play') return;
   const s = n + (n === 1 ? ' ENEMY LEFT' : ' ENEMIES LEFT'), tw = textWidth(s), x = W - 8 - tw;
   hud.rect(x - 4, 6, tw + 8, 13, [8, 7, 12], 175); drawText(hud, s, x, 9, [255, 120, 130]);
+}
+// Training (floor 0): the bay's lesson in keycaps under the meter, with the bay's number, until its men are down.
+// game.teach is what's on screen (tools/e2e-training.mjs reads it).
+function drawTeach() {
+  game.teach = null;
+  const zs = game.zone, z = zs && zs.def;
+  if (!inTraining() || !z || !z.teach || zs.cleared || game.state !== 'play') return;
+  const T = z.teach, parts = [{ t: zs.idx + 1 + '/' + game.floor.def.zones.length, c: DIM }];
+  if (T.hold) parts.push({ t: 'HOLD' });
+  T.keys.forEach((k, i) => { if (i) parts.push({ t: T.join || '/' }); parts.push({ k }); });
+  parts.push({ t: T.text });
+  game.teach = parts.map((pt) => pt.k || pt.t).join(' ');
+  const widths = parts.map((pt) => (pt.k ? textWidth(pt.k) + 4 : textWidth(pt.t)) + 5);
+  const total = widths.reduce((a, b) => a + b, 0) - 5, y = 28 + Math.round(Math.sin(game.time * 3));
+  let x = Math.floor((W - total) / 2);
+  hud.rect(x - 6, y - 4, total + 12, 17, [8, 7, 12], 200); hud.rect(x - 6, y + 12, total + 12, 1, TEAL);
+  parts.forEach((pt, i) => { if (pt.k) keycap(pt.k, x, y); else drawText(hud, pt.t, x, y + 2, pt.c || WHITE); x += widths[i]; });
 }
 const METER_Y = 8; // tools/e2e-hud.mjs reads where the bars sit
 function drawMeter() {
@@ -2320,7 +2334,7 @@ function render() {
   if (game.state !== 'replay') drawHud();
   if (game.state !== 'title' && game.room.hooks && game.room.hooks.drawHud) game.room.hooks.drawHud(api, hud);
   if (game.state !== 'title' && game.state !== 'replay' && game.floor) { drawZoneHud(); drawRestartPrompt(); drawKitTag(cam); drawLastEnemy(cam); }
-  if ((game.state === 'play' || game.state === 'dead' || game.state === 'rewind' || game.state === 'door') && game.floor) scores.drawHud(ui, game.floor.t * 1000); // Dec 4: the stage clock (Justin: "just a timer for speed"); no score anywhere
+  if ((game.state === 'play' || game.state === 'dead' || game.state === 'rewind' || game.state === 'door') && game.floor && !inTraining()) scores.drawHud(ui, game.floor.t * 1000); // Dec 4: the stage clock (Justin: "just a timer for speed"); no score anywhere
   if (game.state === 'results' && game.results) drawResults();
   if (game.state === 'replay' && game.replay) drawReplay();
   if (rewindK > 0) drawRewind(rewindK);
@@ -2357,7 +2371,7 @@ if (FLOOR_MODE) {
   const zid = params.get('zone');
   let n = +params.get('floor') || (zid ? +zid.split('-')[0] : 0);
   if (!n && !params.has('test')) try { n = +localStorage.getItem('small-change-floor') || 0; } catch (e) { n = 0; }
-  if (!getFloor(n)) n = 1;
+  if (!getFloor(n) || (n === TRAINING_FLOOR && params.get('floor') !== '0' && !(zid && zid.startsWith('0-')))) n = 1; // training only when asked for by name (NEW GAME, Continue, ?floor=0)
   startFloor(n, zid);
   if (params.has('secret')) startSecret(); // test hook: straight into the secret boss
 } else loadRoom(ROOMS[params.get('room') || START_ROOM](), params.get('entry'));

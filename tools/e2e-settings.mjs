@@ -59,11 +59,17 @@ check('pause > SETTINGS opens the audio settings; Esc returns to the pause menu'
 // &test, which always runs art 1), so the saved choice is what decides.
 await page.goto(base + 'index.html?test&art=1');
 await page.waitForFunction(() => window.__game && window.__menuItems, null, { timeout: 60000 });
-const qRows = await page.evaluate(() => { __game.menu = { page: 'settings', sel: 0 }; const t = __menuItems().map((i) => i.id); __game.menu = { page: 'settings', sel: 0, inPause: true }; return { title: t, pause: __menuItems().map((i) => i.id) }; });
+const qRows = await page.evaluate(() => { __game.menu = { page: 'settings', sel: 0 }; const t = __menuItems().map((i) => i.id); window.__q1 = __menuItems().find((i) => i.id === 'quality').s; __game.menu = { page: 'settings', sel: 0, inPause: true }; return { title: t, pause: __menuItems().map((i) => i.id) }; });
+const lowLabel = await page.evaluate(() => window.__q1);
 check('title SETTINGS has QUALITY; the pause menu does not (it reloads the page)', qRows.title.includes('quality') && !qRows.pause.includes('quality'), qRows);
 const artAt = async (q) => { await page.evaluate((q) => localStorage.setItem('sandy-quality', q), q); await page.goto(base + 'index.html?play'); await page.waitForFunction(() => window.__game && window.__art, null, { timeout: 120000 }); return page.evaluate(() => window.__art); };
-const lo = await artAt('low'), hi = await artAt('high');
+const lo = await artAt('low'), hi = await artAt('high'), auto = await artAt('auto-low');
 check('QUALITY LOW loads at art x1 and HIGH at art x3', lo === 1 && hi === 3, { lo, hi });
+// Dec 5 (Justin): "default should be the hd mode, then users can switch to low power mode": the game's old
+// auto-low (dropping a slow device to x1 by itself) is ignored, and with nothing saved the game is HD
+await page.evaluate(() => localStorage.removeItem('sandy-quality')); await page.goto(base + 'index.html?play'); await page.waitForFunction(() => window.__game && window.__art, null, { timeout: 120000 });
+const dflt = await page.evaluate(() => window.__art);
+check('HD by default, an old auto-low is ignored, and at art x1 the row reads LOW POWER', dflt === 3 && auto === 3 && /QUALITY\s+LOW POWER$/.test(lowLabel), { dflt, auto, lowLabel });
 await page.evaluate(() => localStorage.removeItem('sandy-quality'));
 check('no page errors', errors.length === 0, errors.slice(0, 3));
 console.log(fails ? `${fails} FAILED` : `ALL PASS (${checks} checks)`);

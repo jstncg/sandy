@@ -9,12 +9,12 @@ export const TILE = 8;
 // Step-driven tests (&test) default to art 1: game logic is all in world px, and SwiftShader renders 9x the pixels at
 // art 3 about 9x slower. Visual tools (snap, shots, light meter, zone smoke, maps) pass &art=3 explicitly.
 const qs = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
-// QUALITY (Dec 4, low-end devices): the player's saved choice, or the one the game made for a device that couldn't hold
-// the frame rate (main.js autoQuality). LOW is art x1: 9x fewer pixels for the CPU to draw and the GPU to light.
+// QUALITY: HD (art x3) by default; the player's own LOW POWER choice in SETTINGS (Dec 5, Justin) drops it to art x1.
+// LOW is art x1: 9x fewer pixels for the CPU to draw and the GPU to light.
 let savedQuality = null;
 try { savedQuality = typeof localStorage !== 'undefined' ? localStorage.getItem('sandy-quality') : null; } catch (e) { /* storage off */ }
 export const QUALITY_SAVED = savedQuality;
-const artParam = qs ? +qs.get('art') || (qs.has('test') ? 1 : savedQuality === 'low' || savedQuality === 'auto-low' ? 1 : 0) : 0;
+const artParam = qs ? +qs.get('art') || (qs.has('test') ? 1 : savedQuality === 'low' ? 1 : 0) : 0; // Dec 5 (Justin): HD by default; only the player's own LOW POWER choice drops it (an old 'auto-low' is ignored)
 export const ART = artParam >= 1 && artParam <= 4 ? Math.round(artParam) : 3;
 
 export function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -115,7 +115,7 @@ export function createInput(canvas) {
     jumpHeld: () => any('Space', 'KeyW', 'ArrowUp', 'KeyZ', 'KeyC'),
     jumpPressed: () => anyPressed('Space', 'KeyW', 'ArrowUp', 'KeyZ', 'KeyC'),
     slashPressed: () => mouse.clicked || anyPressed('KeyJ'),
-    slowHeld: () => any('ShiftLeft', 'ShiftRight', 'KeyQ'),
+    slowHeld: () => any('ShiftLeft', 'ShiftRight'),
     throwPressed: () => mouse.rightClicked || anyPressed('KeyK'),
     rollPressed: () => anyPressed('KeyS', 'ArrowDown'),
     walkHeld: () => any('ControlLeft', 'ControlRight'),
