@@ -16,6 +16,15 @@ The full history is in git (`git log`, and this file's own history: `git log -p 
 - Checks: `node tools/test.mjs` (lint, build, core suites; `--all` for every suite). Known flaky: `e2e-stages` times
   out under heavy CPU load (seen Dec 4 during the doc audit), so rerun it alone before calling it a failure.
 
+## Dec 5, 01:30 UTC: hi-res text font, LEADERBOARD page (integrator, on main)
+
+- Text: at art x3 every HUD/menu string draws from a 12x15-art-px font rendered from JetBrains Mono 800 (OFL,
+  credited in README) by `tools/gen-font.mjs` into `src/engine/font-hi.js`, at 1x/2x/3x, same 4x5 world-px cell so no
+  layout moved. The HUD layer is now an art-res texture. QUALITY LOW keeps the 3x5 font. Test: `tools/check-font.mjs`.
+- LEADERBOARD (main menu item, or click the title's full-run panel): full run (stages 1-5) plus a board per stage,
+  THE COLLECTOR (5) and ??? (6, the Ronin) included, each row with its record; the right panel shows the top 10 and
+  your rank. Read-only over the existing per-stage `best` table: no server or schema change. Tests in e2e-scores.
+
 ## Dec 5, 00:40 UTC: going public as Sandy (wl70zb)
 
 - README (play link, screenshots in `docs/media/`, controls), MIT LICENSE, page description and link preview

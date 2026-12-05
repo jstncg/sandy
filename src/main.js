@@ -1,7 +1,7 @@
 // Sandy (was Small Change): boot, game state, camera, particles, HUD.
 import { W, H, ART, QUALITY_SAVED, startLoop, createInput, clamp, lerp, rng } from './engine/core.js';
 import { createRenderer, MAX_LIGHTS } from './engine/renderer.js';
-import { createLayer, drawText, textWidth, hex } from './engine/painter.js';
+import { createLayer, drawText, drawTextK, textWidth, hex } from './engine/painter.js';
 import { ROOMS } from './game/rooms/index.js';
 import { createPlayer, updatePlayer, drawPlayer, refillDash, slashHit, slashActive, onOneWayOnly } from './game/player.js';
 import { muzzle, createEnemy, resetEnemy, updateEnemy, drawEnemy, enemyLights, killEnemy, updateBullets, alertNearby, aggroAll, setEnemyGlow, hearNoise, deflectBullets, enemyHitBy, populate, populateItems, drawBullets, drawItem, floorRuns, slashEnemies, steerEnemies, coordinate, spotBodies, hearShot } from './game/enemies.js';
@@ -15,7 +15,7 @@ import { getFloor, zoneIndex, FLOORS, TEAL, counted, aliveCount, closeGate, open
 import { updateCorridors } from './game/corridors.js';
 import { createProps, resetProps, updateProps, slashProps, shotProps, alarmProps, failsafeProps, losBlocked, drawProps, drawCorridors, propLights, setPropsUsed } from './game/props.js';
 import { createBoss, resetBossPhase, updateBoss, slashBoss, drawBoss, bossLights, drawBossBar } from './game/boss.js';
-import { createScores } from './game/scores.js';
+import { createScores, fmtClock } from './game/scores.js';
 import { createRonin, updateRonin, slashRonin, drawRonin, roninLights, drawRoninBar, drawRoninLine, roninSandeOn, roninRealTime, roninFrozen, RONIN } from './game/ronin.js';
 
 const canvas = document.getElementById('game');
@@ -29,7 +29,7 @@ const params = new URLSearchParams(location.search);
 const renderer = createRenderer(canvas);
 const input = createInput(canvas);
 const audio = createAudio();
-const dyn = createLayer(W, H, ART), hud = createLayer(W, H);
+const dyn = createLayer(W, H, ART), hud = createLayer(W, H, ART); hud.hiText = true; // HUD at art res: its letters are the hi-res font (painter.js drawTextK)
 // dyn, but every pixel also marks keep-hue (aux G) so the time-slow green grade leaves it in its own colours
 const dynKeep = Object.create(dyn); dynKeep.keepHue = true;
 dynKeep.px = (x, y, c, a = 255) => { dyn.px(x, y, c, a); if (a > 120) dyn.aux(x, y, 1, 150); };
@@ -396,6 +396,7 @@ function menuItems() {
     { id: 'back', s: 'BACK' },
   ];
   if (m.page === 'controls') return [{ id: 'back', s: 'BACK' }];
+  if (m.page === 'board') return [...BOARDS, { id: 'back', s: 'BACK' }];
   const cont = savedFloor();
   return [
     { id: 'continue', s: 'CONTINUE', off: !cont },
@@ -403,12 +404,23 @@ function menuItems() {
     { id: 'levels', s: 'LEVEL SELECT' },
     { id: 'settings', s: 'SETTINGS' },
     { id: 'controls', s: 'CONTROLS' },
+    { id: 'board', s: 'LEADERBOARD' }, // every stage's board (below)
     { id: 'name', s: scores.S.me ? 'NAME: ' + scores.S.me.name : 'SIGN UP' }, // the scoreboard name (scores.js)
   ];
 }
+// The LEADERBOARD page (Justin, Dec 5: "you should be able to expand and see more details ... speed per stage and
+// speed in total", the Collector and the Ronin each their own board). The list on the left picks a board, with its
+// record beside it; the right shows that board's top 10 and where you are. Stage 6 is the Ronin, who the game only
+// ever names ???. Open it from the menu or by clicking the full-run panel on the title. The server already keeps a
+// best time per player per stage (worker/index.js), so the page only reads: nothing is migrated or reset.
+const BOARDS = [{ id: 'show', key: 'run', s: 'FULL RUN', t: 'FASTEST FULL RUN (STAGES 1-5)' },
+  ...FLOORS.map((f, i) => { const n = i + 1, name = n === RONIN_FLOOR ? '???' : f.name; return { id: 'show', key: n, s: (n <= 4 ? n + ' ' : '') + name, t: n === RONIN_FLOOR ? '??? (THE RONIN)' : (n <= 4 ? 'STAGE ' + n + ': ' : '') + name }; })];
+const BOARD_PANEL = { x: 196, y: 44, w: 264 };
+function openBoards() { menuGo('board'); scores.refreshAll(); }
+const OVERALL = { x: 240, y: 70, w: 180, rows: 10 }; // the full-run panel on the title; a click on it opens the page
 function menuRects(items) {
-  const m = game.menu, top = m.page === 'controls' ? 228 : m.page === 'settings' ? 76 : 92, w = m.page === 'settings' ? 240 : 150;
-  const x = m.page === 'main' && !m.inPause ? 60 : Math.floor((W - w) / 2); // main page: the leaderboard sits to its right
+  const m = game.menu, top = m.page === 'controls' ? 228 : m.page === 'settings' ? 76 : m.page === 'board' ? 54 : 92, w = m.page === 'settings' ? 240 : m.page === 'board' ? 152 : 150;
+  const x = m.page === 'board' ? 26 : m.page === 'main' && !m.inPause ? 60 : Math.floor((W - w) / 2); // main page: the leaderboard sits to its right
   return items.map((it, i) => ({ ...it, x, y: top + i * 19, w, h: 15 }));
 }
 function menuGo(page) { game.menu.page = page; game.menu.sel = page === 'main' ? 0 : 0; if (page === 'main') { const it = menuItems(); game.menu.sel = it[0].off ? 1 : 0; } }
@@ -432,6 +444,8 @@ function updateMenu() {
     if (mx >= r.x + SLIDER.dx - 6 && Math.abs((S[r.id] ?? 1) - v) > 0.004) { S[r.id] = Math.round(v * 20) / 20; saveSettings(); audio.start(); applyMix(); }
   }
   if (input.pressed.has('Escape') && m.page !== 'main') { if (m.inPause) { game.menu = null; return; } menuGo('main'); return; }
+  if (m.page === 'main' && !m.inPause && input.mouse.clicked && hov < 0 && mx >= OVERALL.x && mx < OVERALL.x + OVERALL.w && my >= OVERALL.y && my < OVERALL.y + 30 + OVERALL.rows * 9 + 24) { openBoards(); return; }
+  if (m.page === 'board' && it.key !== undefined) m.shown = it.key; // the board on the right follows the cursor
   const go = (input.mouse.clicked && hov >= 0) || input.pressed.has('Space') || input.pressed.has('Enter') || input.pressed.has('KeyZ') || input.interactPressed(); // not W/Up: those move the cursor
   if (!go || it.off) return;
   const S = game.settings;
@@ -439,6 +453,8 @@ function updateMenu() {
     case 'continue': playFrom(() => startFloor(savedFloor() || 1)); break;
     case 'new': try { localStorage.removeItem('small-change-floor'); } catch (e) { /* storage off */ } playFrom(() => startFloor(1)); break;
     case 'levels': case 'settings': case 'controls': menuGo(it.id); break;
+    case 'board': openBoards(); break;
+    case 'show': break; // picking a board just shows it
     case 'name': scores.openEntry(); break;
     case 'floor': playFrom(() => startFloor(it.n)); break;
     case 'secret': playFrom(() => startSecret()); break;
@@ -454,15 +470,16 @@ function updateMenu() {
 function drawMenu() {
   ensureMenu();
   const m = game.menu, items = menuItems(), rs = menuRects(items);
-  const head = { main: '', levels: 'LEVEL SELECT', settings: 'SETTINGS', controls: '' }[m.page];
+  const head = { main: '', levels: 'LEVEL SELECT', settings: 'SETTINGS', controls: '', board: 'LEADERBOARD' }[m.page];
   if (m.page === 'controls') drawControls('CONTROLS', 50);
   else hud.rect(rs[0].x - 10, rs[0].y - (head ? 22 : 10), rs[0].w + 20, rs.length * 19 + (head ? 28 : 16), [8, 7, 12], 200);
-  if (head) drawText(hud, head, Math.floor((W - textWidth(head)) / 2), rs[0].y - 16, MAG);
+  if (head) drawText(hud, head, m.page === 'board' ? rs[0].x + Math.floor((rs[0].w - textWidth(head)) / 2) : Math.floor((W - textWidth(head)) / 2), rs[0].y - 16, MAG);
   rs.forEach((r, i) => {
     const sel = m.sel === i;
     hud.rect(r.x, r.y, r.w, r.h, sel ? [40, 20, 46] : [16, 10, 20], 230);
     if (sel) { hud.rect(r.x, r.y, r.w, 1, MAG); hud.rect(r.x, r.y + r.h - 1, r.w, 1, MAG); }
     drawText(hud, r.s, r.x + 8, r.y + 4, r.off ? [70, 66, 80] : sel ? WHITE : [200, 195, 210]);
+    if (r.key !== undefined) { const t = scores.record(r.key), s = t == null ? '--' : fmtClock(t); drawText(hud, s, r.x + r.w - 6 - textWidth(s), r.y + 4, sel ? [255, 205, 110] : DIM); }
     if (r.slider) { // a track, its fill and a knob, then the value in percent
       const v = clamp(game.settings[r.id] ?? 1, 0, 1), tx = r.x + SLIDER.dx, ty = r.y + 6, fw = Math.round(v * SLIDER.w), dim = game.settings.mute;
       hud.rect(tx, ty, SLIDER.w, 3, [46, 40, 56]);
@@ -1892,10 +1909,11 @@ function drawHud() {
     // big title: 2x scaled text
     const tw = textWidth(t) * 3;
     bigText(hud, t, Math.floor((W - tw) / 2), 14, 3, [255, 150, 225]);
-    const s = 'A RAINY NIGHT. ONE SMALL BLADE. THE WHOLE TRIAD.';
-    drawText(hud, s, Math.floor((W - textWidth(s)) / 2), 40, DIM);
+    const s = 'CAN YOU SURVIVE THE NIGHT?'; // Justin, Dec 5: "just say 'can you survive the night?'"
+    if (!game.menu || game.menu.page !== 'board') drawText(hud, s, Math.floor((W - textWidth(s)) / 2), 40, DIM); // the board page needs the room
     drawMenu();
-    if (game.menu && game.menu.page === 'main') scores.drawOverall(ui, 240, 70, 180);
+    if (game.menu && game.menu.page === 'main') scores.drawOverall(ui, OVERALL.x, OVERALL.y, OVERALL.w, OVERALL.rows, true);
+    if (game.menu && game.menu.page === 'board') { const b = BOARDS.find((q) => q.key === (game.menu.shown ?? 'run')) || BOARDS[0]; scores.drawBoard(ui, b.key, b.t, BOARD_PANEL.x, BOARD_PANEL.y, BOARD_PANEL.w); }
     scores.drawWelcome(ui);
     scores.drawEntry(ui);
     drawCrosshair(null);
@@ -2111,14 +2129,7 @@ function drawPerf() {
   drawText(hud, s, W - textWidth(s) - 7, H - 12, slow ? YEL : [140, 220, 160]);
 }
 
-function bigText(L, s, x, y, k, c, alpha = 255) {
-  const tmp = createLayer(textWidth(s) + 1, 6);
-  drawText(tmp, s, 0, 0, c);
-  for (let j = 0; j < 6; j++) for (let i = 0; i < tmp.w; i++) {
-    const a = tmp.albedo[(j * tmp.w + i) * 4 + 3];
-    if (a) L.rect(x + i * k, y + j * k, k, k, c, alpha);
-  }
-}
+function bigText(L, s, x, y, k, c, alpha = 255) { drawTextK(L, s, x, y, k, c, alpha); }
 
 function drawPickup(k) {
   const sx = Math.round(k.x - game.cam.x), sy = Math.round(k.y - game.cam.y + Math.sin(game.time * 3) * 1.5);

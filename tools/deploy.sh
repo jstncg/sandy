@@ -14,3 +14,4 @@ if ! grep -q '^database_id' wrangler.toml; then
   echo "scoreboard database: sandy-scores ($ID)"
 fi
 npx --yes wrangler@4 deploy
+node tools/verify-live.mjs https://sandy.ryulabs.co/ # fails loudly if the live page doesn't serve this build

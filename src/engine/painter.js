@@ -1,3 +1,4 @@
+import { CHARS as HI_CHARS, HI } from './font-hi.js';
 // CPU pixel painter. Everything in the game is drawn by code into these buffers, then lit on the GPU.
 // A layer has two RGBA buffers:
 //   albedo: surface color (alpha = coverage)
@@ -257,8 +258,34 @@ const GLYPHS = {
   ',': '000000000010100', '(': '010100100100010', ')': '010001001001010', '=': '000111000111000', '%': '101001010100101', '$': '011110010011110', '<': '001010100010001', '>': '100010001010100',
 };
 export function textWidth(s) { return s.length * 4 - 1; }
-export function drawText(L, s, x, y, c, a = 255) {
-  s = s.toUpperCase();
+// The hi-res HUD font (Justin, Dec 5: "make the fonts less pixel-y ... increase the number of pixels used so they look
+// like much better letters"). A layer at art scale 3 with L.hiText draws each letter as a 12k x 15k art-px glyph in
+// the same 4k x 5k world-px cell as the 3x5 font, so every layout (textWidth) is unchanged. LOW quality (art 1) keeps
+// the 3x5 font. Glyphs: src/engine/font-hi.js (tools/gen-font.mjs).
+const HI_GLYPH = {};
+function hiGlyph(k, chr) {
+  const key = k + chr; if (key in HI_GLYPH) return HI_GLYPH[key];
+  const i = HI_CHARS.indexOf(chr), hex = i < 0 ? null : HI[k].split(',')[i];
+  let bits = null;
+  if (hex) { bits = new Uint8Array(hex.length * 4); for (let j = 0; j < hex.length; j++) { const v = parseInt(hex[j], 16); bits[j * 4] = v >> 3 & 1; bits[j * 4 + 1] = v >> 2 & 1; bits[j * 4 + 2] = v >> 1 & 1; bits[j * 4 + 3] = v & 1; } }
+  return (HI_GLYPH[key] = bits);
+}
+export function drawTextK(L, s, x, y, k, c, a = 255) {
+  s = String(s).toUpperCase();
+  if (!(L.hiText && L.s === 3 && HI[k])) { // world-px font, scaled up by k
+    if (k === 1) { drawText3x5(L, s, x, y, c, a); return; }
+    for (let n = 0; n < s.length; n++) { const g = GLYPHS[s[n]] || GLYPHS[' ']; for (let j = 0; j < 5; j++) for (let i = 0; i < 3; i++) if (g[j * 3 + i] === '1') L.rect(x + (n * 4 + i) * k, y + j * k, k, k, c, a); }
+    return;
+  }
+  const cw = 12 * k, ch = 15 * k, X0 = Math.round(x * 3), Y0 = Math.round(y * 3);
+  for (let n = 0; n < s.length; n++) {
+    const b = hiGlyph(k, s[n]); if (!b) continue;
+    const gx = X0 + n * cw;
+    for (let j = 0; j < ch; j++) for (let i = 0; i < cw; i++) if (b[j * cw + i]) L.hp(gx + i, Y0 + j, c, a);
+  }
+}
+export function drawText(L, s, x, y, c, a = 255) { drawTextK(L, s, x, y, 1, c, a); }
+function drawText3x5(L, s, x, y, c, a) {
   for (let k = 0; k < s.length; k++) {
     const g = GLYPHS[s[k]] || GLYPHS[' '];
     for (let j = 0; j < 5; j++) for (let i = 0; i < 3; i++) if (g[j * 3 + i] === '1') L.px(x + k * 4 + i, y + j, c, a);

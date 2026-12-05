@@ -2,6 +2,7 @@
 // Each ES module is inlined as text; at load time a tiny loader turns them into blob: modules in dependency order.
 import fs from 'node:fs';
 import path from 'node:path';
+import { execSync } from 'node:child_process';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 await import('./blockouts-to-js.mjs'); // docs/blockouts/*.txt -> src/game/rooms/blockouts.js
@@ -45,11 +46,16 @@ for (const a of order) {
   body += `__m[${JSON.stringify(name)}] = (() => {\n${src}\nreturn { ${names.join(', ')} };\n})();\n`;
 }
 const loader = `\n'use strict';\n{\nconst __m = {};\ntry {\n${body.replace(/<\/script/g, '<\\/script')}\n} catch (e) { document.body.insertAdjacentHTML('beforeend', '<pre style="color:#f88;padding:16px">' + String(e && e.stack || e).replace(/[<&]/g, '') + '</pre>'); throw e; }\n}`;
+// Build stamp (daily review, Dec 5): commit + build time in the page, so tools/deploy.sh can prove the live site
+// serves this exact build (on Dec 4 a deploy line never went live and nobody noticed for an hour).
+const sha = (() => { try { return execSync('git rev-parse --short HEAD', { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() + (execSync('git status --porcelain --untracked-files=no', { cwd: root }).toString().trim() ? '-dirty' : ''); } catch (e) { return 'nogit'; } })();
+const stamp = sha + '@' + new Date().toISOString().replace(/\.\d+Z$/, 'Z');
 const html = `<meta charset="utf-8">
+<meta name="sandy-build" content="${stamp}">
 <title>Sandy</title>
-<meta name="description" content="A rainy night. One small blade. The whole Triad. Sandy is a fast neon action platformer: slow time, clear the room, race the global leaderboard. Free in your browser.">
+<meta name="description" content="Can you survive the night? Sandy is a fast neon action platformer: slow time, clear the room, race the global leaderboard. Free in your browser.">
 <meta property="og:title" content="Sandy">
-<meta property="og:description" content="A rainy night. One small blade. The whole Triad. Free in your browser.">
+<meta property="og:description" content="Can you survive the night? Free in your browser.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://sandy.ryulabs.co/">
 <meta property="og:image" content="https://sandy.ryulabs.co/og.png">

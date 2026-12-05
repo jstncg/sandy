@@ -13,7 +13,7 @@ const { chromium } = createRequire(import.meta.url)(process.env.PW || 'playwrigh
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const out = path.resolve(process.argv[2] || 'test-results/scores'); fs.mkdirSync(out, { recursive: true });
 let fails = 0, checks = 0;
-const MIN_CHECKS = 28;
+const MIN_CHECKS = 36;
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail ?? '')}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -68,6 +68,26 @@ await page.evaluate(() => { __advanceZone(__game.floor.def.zones.length); }); aw
 st = await page.evaluate(() => ({ me: __scores.S.stage[1].me, top: __scores.S.stage[1].time[0] }));
 check('a faster run goes to the top of the fastest board', st.me && st.me.rank === 1 && st.top.name === 'KITFAN' && st.top.time === 50200, st);
 await page.screenshot({ path: path.join(out, 'results.png') });
+// the LEADERBOARD page (Justin, Dec 5): a click on the title's full-run panel expands into every board
+await page.evaluate(() => { __game.state = 'title'; __game.menu = null; __step(3); });
+st = await page.evaluate(() => ({ items: __menuItems().map((i) => i.id) }));
+check('the main menu has a LEADERBOARD item', st.items.includes('board'), st);
+await page.evaluate(() => {
+  const c = document.getElementById('game'), r = c.getBoundingClientRect(), o = { clientX: r.left + 300 / 480 * r.width, clientY: r.top + 130 / 270 * r.height, button: 0, bubbles: true };
+  c.dispatchEvent(new MouseEvent('mousemove', o)); __step(1); c.dispatchEvent(new MouseEvent('mousedown', o)); __step(1); window.dispatchEvent(new MouseEvent('mouseup', o)); __step(2);
+});
+st = await page.evaluate(() => ({ page: __game.menu.page, items: __menuItems().map((i) => i.s) }));
+check('clicking the full-run panel opens the LEADERBOARD page: the full run, stages 1-4, the Collector and ??? (the Ronin)', st.page === 'board' && st.items.join() === 'FULL RUN,1 GOM MARKET,2 THE STACKS,3 SKYLINE,4 TRIAD TOWER,THE COLLECTOR,???,BACK', st);
+const shown = [];
+for (let i = 0; i < 7; i++) { shown.push(await page.evaluate(() => { __step(1); return __game.menu.shown ?? 'run'; })); await press('ArrowDown'); }
+check('moving down the list shows each board in turn', shown.join() === 'run,1,2,3,4,5,6', shown);
+st = await page.evaluate(() => ({ r1: __scores.record(1), r5: __scores.record(5), top5: __scores.S.stage[5].time[0].time, run: __scores.record('run'), runTop: __scores.S.overall.top[0] }));
+check("each row shows that board's record: your 50.2 s on stage 1, the Collector's fastest, the fastest complete run", st.r1 === 50200 && st.r5 === st.top5 && st.run === st.runTop.time && st.runTop.stages === 5, st);
+await page.evaluate(() => { __game.menu.sel = 5; __step(2); });
+await page.screenshot({ path: path.join(out, 'leaderboard-collector.png') });
+await press('Escape');
+st = await page.evaluate(() => __game.menu.page);
+check('Esc goes back to the main menu', st === 'main', st);
 check('no page errors in the UI run', errors.length === 0, errors);
 await page.close(); server.close();
 
@@ -131,6 +151,8 @@ if (up) {
   check('a faster player goes above', r.code === 200 && r.j.board.me.rank === 1 && r.j.board.time[1].name === 'KITFAN', r.j && r.j.board);
   r = await api('finish', { token: T2, run: run5, stage: 5, time: 6000 });
   check('another stage has its own board', r.code === 200 && r.j.board.stage === 5 && r.j.board.time.length === 1, r.j && r.j.board);
+  r = await api('board?stage=6', null, T);
+  check('the ??? fight has a board of its own (empty so far)', r.code === 200 && r.j.stage === 6 && r.j.time.length === 0, r.j);
   await gp.evaluate(() => { __game.floor.t = 4.1; __advanceZone(__game.floor.def.zones.length); });
   await sleep(800); await gp.evaluate(() => __step(1));
   g = await gp.evaluate(() => ({ state: __game.state, last: __scores.S.last, me: __scores.S.stage[1] && __scores.S.stage[1].me }));
@@ -143,6 +165,12 @@ if (up) {
   check('the 11th sign-up from one address in an hour is rate limited', codes.join() === '201,201,201,429', codes);
   await gp.evaluate(() => { __game.state = 'title'; __game.menu = null; __step(2); }); await sleep(400); await gp.evaluate(() => __step(1));
   await gp.screenshot({ path: path.join(out, 'title-live.png') });
+  await gp.evaluate(() => { __game.menu.sel = __menuItems().findIndex((i) => i.id === 'board'); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Enter' })); __step(1); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Enter' })); __step(2); });
+  await sleep(900); await gp.evaluate(() => __step(1));
+  g = await gp.evaluate(() => { const S = __scores.S; return { page: __game.menu.page, s1: S.stage[1] && S.stage[1].time.map((x) => x.name + ':' + x.time), s5: S.stage[5] && S.stage[5].time.map((x) => x.name + ':' + x.time), s6: S.stage[6] && S.stage[6].time.length, me1: S.stage[1] && S.stage[1].me, run: S.overall && S.overall.top.length }; });
+  check('the LEADERBOARD page loads every stage board from the server', g.page === 'board' && g.s1 && g.s1[0] === 'NEONRAT:4100' && g.s5 && g.s5.join() === 'RIVAL:6000' && g.s6 === 0 && g.me1 && g.me1.rank === 1 && g.run === 3, g);
+  await gp.evaluate(() => { __game.menu.sel = 5; __step(2); });
+  await gp.screenshot({ path: path.join(out, 'leaderboard-live.png') });
   check('no page errors against the real Worker', gerr.length === 0, gerr);
   await gp.close();
 }

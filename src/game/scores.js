@@ -7,6 +7,7 @@
 // ?scoresmock fills the boards with made-up rows (mockups and UI tests), ?signup shows the sign-up box under ?test.
 import { NAME_MAX, cleanName, nameProblem } from './names.js';
 
+export const STAGE_COUNT = 6; // 1-4 the districts, 5 the Collector, 6 the ??? (the Ronin), as worker/index.js
 const KEY = 'sandy-player', SKIP = 'sandy-signup-skipped';
 const MAG = [255, 110, 210], WHITE = [235, 230, 225], DIM = [140, 135, 150], YEL = [255, 210, 90], RED = [255, 70, 80];
 const TEAL = [90, 230, 220], GOLD = [255, 205, 110], PANEL = [8, 7, 12];
@@ -45,6 +46,13 @@ export function createScores(params) {
   // ---------- boards ----------
   async function refreshOverall() { const j = await call('board'); if (j.offline) S.status = 'offline'; else if (!j.error) { S.overall = j; S.status = 'ok'; } }
   async function refreshStage(n) { const j = await call('board?stage=' + n); if (!j.offline && !j.error) S.stage[n] = j; }
+  // the LEADERBOARD page (Justin, Dec 5): the full run and every stage's board, the Collector and ??? included
+  function refreshAll() { refreshOverall(); for (let n = 1; n <= STAGE_COUNT; n++) refreshStage(n); }
+  // the record on one board, for the page's list: the fastest full run (all stages) or the stage's fastest time
+  function record(key) {
+    if (key === 'run') { const O = S.overall, r = O && O.top && O.top[0]; return r && r.stages >= (O.stages || 5) ? r.time : null; }
+    const B = S.stage[key], r = B && B.time && B.time[0]; return r ? r.time : null;
+  }
 
   // ---------- runs ----------
   function startRun(stage) {
@@ -148,8 +156,8 @@ export function createScores(params) {
     center(ui, 'ENTER: OK    ESC: ' + (E.mode === 'rename' ? 'CANCEL' : 'PLAY WITHOUT A NAME'), ui.W / 2, b.y + b.h + 6, DIM);
   }
   // The full-run board (title and end card): each player's best on stages 1-5 added up; most stages first.
-  function drawOverall(ui, x, y, w, rows = 10) {
-    const h = 30 + rows * 9 + 14;
+  function drawOverall(ui, x, y, w, rows = 10, more = false) {
+    const h = 30 + rows * 9 + 14 + (more ? 10 : 0);
     panel(ui, x, y, w, h);
     center(ui, 'FASTEST FULL RUN', x + w / 2, y + 6, MAG);
     const cN = x + 14, cS = x + w - 44, cT = x + w - 6;
@@ -164,11 +172,13 @@ export function createScores(params) {
       right(ui, String(i + 1), x + 10, yy, i === 0 ? GOLD : DIM);
       ui.drawText(ui.hud, r.name, cN, yy, c); right(ui, r.stages + '/' + all, cS, yy, r.stages >= all ? c : DIM); right(ui, fmtClock(r.time), cT, yy, c);
     });
-    const fy = y + h - 11;
+    const fy = y + h - 11 - (more ? 10 : 0);
     if (S.me) {
       const m = O && O.me;
       center(ui, m ? 'YOU: ' + ordinal(m.rank) + '   ' + m.stages + '/' + all + ' STAGES   ' + fmtClock(m.time) : S.me.name + ': NO STAGES CLEARED YET', x + w / 2, fy, TEAL);
     } else center(ui, 'NOT SIGNED UP: PICK A NAME IN THE MENU', x + w / 2, fy, YEL);
+    if (more) center(ui, 'CLICK FOR EVERY STAGE', x + w / 2, y + h - 11, DIM);
+    return h;
   }
   // The stage card's board: this stage's fastest times, then where this run's best landed (or why it didn't).
   function drawStage(ui, n, x, y, w = 200, rows = 8) {
@@ -196,6 +206,31 @@ export function createScores(params) {
     else if (m) s = 'YOUR BEST: ' + fmtClock(m.time) + '   ' + ordinal(m.rank) + ' IN THE WORLD';
     if (s) center(ui, s, x + w / 2, fy, c);
   }
+  // One board in full on the LEADERBOARD page: key 'run' (the full run) or a stage number. Top 10, then where you are.
+  function drawBoard(ui, key, title, x, y, w, rows = 10) {
+    const run = key === 'run', B = run ? S.overall : S.stage[key], h = 30 + rows * 10 + 16, all = (run && B && B.stages) || 5;
+    panel(ui, x, y, w, h, 235);
+    center(ui, title, x + w / 2, y + 6, run ? MAG : TEAL);
+    const cN = x + 22, cS = x + w - 62, cT = x + w - 8;
+    ui.drawText(ui.hud, 'NAME', cN, y + 18, DIM); if (run) right(ui, 'STAGES', cS, y + 18, DIM); right(ui, 'TIME', cT, y + 18, DIM);
+    const list = (B && (run ? B.top : B.time)) || [];
+    if (!B) center(ui, S.status === 'offline' ? 'OFFLINE' : 'LOADING...', x + w / 2, y + 50, DIM);
+    else if (!list.length) center(ui, 'NO TIMES YET. BE FIRST', x + w / 2, y + 50, DIM);
+    list.slice(0, rows).forEach((r, i) => {
+      const yy = y + 30 + i * 10, mine = S.me && r.name.toUpperCase() === S.me.name.toUpperCase();
+      if (mine) ui.hud.rect(x + 2, yy - 2, w - 4, 10, [46, 22, 52]);
+      const c = mine ? WHITE : i === 0 ? GOLD : [200, 195, 210];
+      right(ui, String(i + 1), x + 14, yy, i === 0 ? GOLD : DIM);
+      ui.drawText(ui.hud, r.name, cN, yy, c);
+      if (run) right(ui, r.stages + '/' + all, cS, yy, r.stages >= all ? c : DIM);
+      right(ui, fmtClock(r.time), cT, yy, c);
+    });
+    const m = B && B.me, fy = y + h - 12;
+    if (!S.me) center(ui, 'NOT SIGNED UP: PICK A NAME IN THE MENU', x + w / 2, fy, YEL);
+    else if (m) center(ui, 'YOU: ' + ordinal(m.rank) + '   ' + (run ? m.stages + '/' + all + ' STAGES   ' : '') + fmtClock(m.time), x + w / 2, fy, TEAL);
+    else center(ui, S.me.name + (run ? ': NO STAGES CLEARED YET' : ': NOT CLEARED YET'), x + w / 2, fy, TEAL);
+    return h;
+  }
   // During play: the stage clock, top left. Nothing else (no score: Justin, Dec 4).
   function drawHud(ui, timeMs) {
     ui.bigText(ui.hud, fmtClock(timeMs), 8, 8, 2, WHITE);
@@ -207,7 +242,7 @@ export function createScores(params) {
   }
 
   if (!test || mock) refreshOverall();
-  return { S, startRun, finishRun, refreshOverall, refreshStage, openEntry, updateEntry, drawEntry, drawOverall, drawStage, drawHud, drawWelcome, needsSignup, fmtClock };
+  return { S, startRun, finishRun, refreshOverall, refreshStage, openEntry, updateEntry, drawEntry, drawOverall, drawStage, drawBoard, refreshAll, record, drawHud, drawWelcome, needsSignup, fmtClock };
 }
 
 // ---------- made-up rows for ?scoresmock ----------

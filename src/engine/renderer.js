@@ -557,7 +557,7 @@ void main(){
   // ordered dither then quantize to 6 bits per channel
   float lv = 48.;
   c = floor(c * lv + bayer(ivec2(ip))) / lv;
-  vec4 hud = texelFetch(uHud, ivec2(floor(ip / uS)), 0);
+  vec4 hud = texelFetch(uHud, ivec2(ip), 0);
   c = mix(c, hud.rgb, hud.a);
   o = vec4(c, 1.);
 }`;
@@ -666,7 +666,7 @@ export function createRenderer(canvas) {
   for (let i = 0, w = W >> 1, h = H >> 1; i < 5; i++, w = Math.max(1, w >> 1), h = Math.max(1, h >> 1)) BL.push([target(w, h, true), target(w, h, true)]);
   // tuning: exposure, bloom threshold/knee, background blur (sigma in internal px), ghost and pulse
   const LOOK = { exposure: 1.55, ambient: 0.8, thr: 0.62, knee: 0.4, emit: 0.7, bloom: 1, farBlur: 2.6, midBlur: 1.1, ghost: 0.12, pulseLen: 0.45 };
-  const dynT = texture(RW, RH, null), dynXT = texture(RW, RH, null), hudT = texture(W, H, null);
+  const dynT = texture(RW, RH, null), dynXT = texture(RW, RH, null), hudT = texture(RW, RH, null); // the HUD is at art res too (its letters: painter.js drawTextK)
 
   let room = null;
   const bw = (L) => L.bw || L.w, bh = (L) => L.bh || L.h, ls = (L) => L.s || 1;
