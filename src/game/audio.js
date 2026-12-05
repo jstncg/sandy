@@ -48,10 +48,12 @@ export function createAudio() {
   // Sandevistan: a long reverb that swells in as time slows (world bus and every one-shot), and an optional real
   // music tracks (music/main.mp3, boss.mp3, ronin.mp3 next to the page) that replace the procedural loop and ride the same tape.
   let sfx = null, slowSend = null, trackState = 'none';
+  let out = null, tap = null; // the final mix, tapped by recordTap
+  let menuVol = 1; // the menus play the theme quieter (MENU_VOL)
   let musicOn = true, musicOut = null, musicDry = null, duck = null, padBus = null, arpBus = null, bassBus = null, drumBus = null;
   let snareBus = null, verbSend = null, delayIn = null, delay = null, crunch = null, mStep = 0, nextStep = 0;
   const RAIN_VOL = 0.7; // scales every room's rain bed and the ambient drops
-  const MUSIC_VOL = 0.68, TRACK_VOL = 0.55; // 0.4 -> 0.68 is +4.6 dB, RAIN_VOL 0.7 is -3.1 dB on the rain (tools/mix-check.mjs). Earlier, measured: a mastered track at 1.1 gave output RMS 0.17 vs 0.06 for the synth loop and drowned the sfx
+  const MUSIC_VOL = 0.68, TRACK_VOL = 0.55, MENU_VOL = 0.4; // 0.4 -> 0.68 is +4.6 dB, RAIN_VOL 0.7 is -3.1 dB on the rain (tools/mix-check.mjs). Earlier, measured: a mastered track at 1.1 gave output RMS 0.17 vs 0.06 for the synth loop and drowned the sfx
 
   // Per-viewer preference only: mute and volume survive a reload when storage works.
   try {
@@ -240,6 +242,7 @@ export function createAudio() {
     muteGain = gain(muted ? 0 : 1);
     master = gain(volume);
     chain(master, muteGain, limiter, ctx.destination);
+    out = limiter;
 
     // world bus: ambience, chase and music. tapeLP closes in time slow. tapeNode is the shared tape detune (cents).
     tapeLP = filt('lowpass', 20000, 0.9);
@@ -403,7 +406,7 @@ export function createAudio() {
   ];
 
   function buildMusic() {
-    musicOut = gain(musicOn ? MUSIC_VOL * musicVol : 0); musicOut.connect(world);
+    musicOut = gain(musicOn ? MUSIC_VOL * musicVol * menuVol : 0); musicOut.connect(world);
     musicDry = gain(1); musicDry.connect(musicOut);
     duck = gain(1); duck.connect(musicDry); // sidechain pump: dipped on every kick
     // reverb: generated stereo impulse, 1.8 s exponential tail
@@ -598,7 +601,7 @@ export function createAudio() {
     if (!ctx || !musicOut) return;
     const t = ctx.currentTime;
     musicOut.gain.cancelScheduledValues(t);
-    musicOut.gain.setTargetAtTime(on ? MUSIC_VOL * musicVol : 0, t, on ? 0.05 : 0.35);
+    musicOut.gain.setTargetAtTime(on ? MUSIC_VOL * musicVol * menuVol : 0, t, on ? 0.05 : 0.35);
     if (on) { mStep = 0; nextStep = t + 0.08; }
   }
 
@@ -636,7 +639,7 @@ export function createAudio() {
     if (typeof m.music === 'number') musicVol = Math.max(0, Math.min(1, m.music));
     if (typeof m.sfx === 'number') sfxVol = Math.max(0, Math.min(1, m.sfx));
     if (!ctx) return;
-    if (musicOut && musicOn) musicOut.gain.setTargetAtTime(MUSIC_VOL * musicVol, ctx.currentTime, 0.05);
+    if (musicOut && musicOn) musicOut.gain.setTargetAtTime(MUSIC_VOL * musicVol * menuVol, ctx.currentTime, 0.05);
     if (sfx) sfx.gain.setTargetAtTime(1.35 * sfxVol, ctx.currentTime, 0.05);
   }
   function setVolume(v) {
@@ -663,6 +666,19 @@ export function createAudio() {
     music(on = true) { setMusic(on); return musicOn; },
     // Which track plays: 'main', 'boss' or 'ronin' (crossfades; cheap to call every frame)
     musicScene(name) { setScene(name); },
+    // The final mix as a MediaStream, for the F9 recorder (starts the sound if it hasn't started yet).
+    recordTap() {
+      start(); if (!ctx || !ctx.createMediaStreamDestination) return null;
+      if (!tap) { tap = ctx.createMediaStreamDestination(); out.connect(tap); }
+      return tap.stream;
+    },
+    // Title and menus: the same theme, quieter. Off as soon as a run starts.
+    menu(on) {
+      const v = on ? MENU_VOL : 1;
+      if (v === menuVol) return;
+      menuVol = v;
+      if (ctx && musicOut && musicOn) musicOut.gain.setTargetAtTime(MUSIC_VOL * musicVol * menuVol, ctx.currentTime, 0.4);
+    },
     // Fetch and decode a fight track ahead of its fight ('boss' or 'ronin'); cheap to call again
     prefetchMusic(name) { prefetch(name); },
     toggleMute() { setMuted(!muted); return muted; },

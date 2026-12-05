@@ -17,6 +17,7 @@ import { createProps, resetProps, updateProps, slashProps, shotProps, alarmProps
 import { createBoss, resetBossPhase, updateBoss, slashBoss, drawBoss, bossLights, drawBossBar } from './game/boss.js';
 import { createScores, fmtClock } from './game/scores.js';
 import { createRonin, updateRonin, slashRonin, drawRonin, roninLights, drawRoninBar, drawRoninLine, roninSandeOn, roninRealTime, roninFrozen, RONIN } from './game/ronin.js';
+import { initRecorder } from './game/recorder.js';
 
 const canvas = document.getElementById('game');
 function resize() {
@@ -29,6 +30,7 @@ const params = new URLSearchParams(location.search);
 const renderer = createRenderer(canvas);
 const input = createInput(canvas);
 const audio = createAudio();
+initRecorder(canvas, audio); // F9: record the game with its sound, saved to Downloads
 const dyn = createLayer(W, H, ART), hud = createLayer(W, H, ART); hud.hiText = true; // HUD at art res: its letters are the hi-res font (painter.js drawTextK)
 // dyn, but every pixel also marks keep-hue (aux G) so the time-slow green grade leaves it in its own colours
 const dynKeep = Object.create(dyn); dynKeep.keepHue = true;
@@ -414,7 +416,7 @@ function menuRects(items) {
 }
 function menuGo(page) { game.menu.page = page; game.menu.sel = page === 'main' ? 0 : 0; if (page === 'main') { const it = menuItems(); game.menu.sel = it[0].off ? 1 : 0; } }
 function ensureMenu() { if (!game.menu) { game.menu = { page: 'main', sel: 0 }; menuGo('main'); } }
-function playFrom(fn) { audio.start(); applyMix(); freshRun(); game.state = 'play'; fn(); game.missQuietT = 0.4; game.menu = null; if (game.zone && game.zone.def.prompt) say(game.zone.def.prompt, 4); }
+function playFrom(fn) { audio.start(); applyMix(); if (audio.menu) audio.menu(false); freshRun(); game.state = 'play'; fn(); game.missQuietT = 0.4; game.menu = null; if (game.zone && game.zone.def.prompt) say(game.zone.def.prompt, 4); }
 function updateMenu() {
   ensureMenu();
   const m = game.menu, items = menuItems(), rs = menuRects(items), n = items.length, mx = input.mouse.x, my = input.mouse.y;
@@ -1367,6 +1369,8 @@ function update(dt) {
   game.time += dt;
   if (game.state === 'end') { updateEnd(dt); input.endStep(); return; }
   if (game.state === 'title') {
+    if (input.pressed.size || input.mouse.clicked) { audio.start(); applyMix(); } // browsers only allow sound after a key or click
+    if (audio.menu) audio.menu(true);
     if (!scores.updateEntry(input, dt)) updateMenu(); // the sign-up box, while open, takes the keys
     titleCam(dt);
     input.endStep();
