@@ -1,11 +1,17 @@
 // Every game-feel number in one place (the critics tune these, not the code).
 export const T = {
   HIT_W: 6, HIT_H: 14, SLIDE_H: 6, // SLIDE_H = the low (rolling) hitbox height
-  RUN: 180, WALK: 46, SNEAK: 46, ACCEL: 3400, DECEL: 4700, TURN: 5000, // Dec 4: Kit outruns everyone (thugs run 150, the Ronin is 90% of Kit) and stops on a dime: full run in 0.05 s, stop in 0.04 s (was RUN 128, ACCEL 1400, DECEL 1700, TURN 2400; then 160)
+  // Dec 5 (Justin: "as fast as possible"): full run and turns in one frame (was ACCEL 3400, TURN 5000: 4 and 5 frames).
+  // Speed above a run (a roll, a wall kick) is kept and fades at GROUND_DRAG / CARRY_DRAG instead of being cut.
+  RUN: 180, WALK: 46, SNEAK: 46, ACCEL: 12000, DECEL: 4700, TURN: 12000, GROUND_DRAG: 600,
   AIR_MULT: 0.95,
-  // jump (forgiving): higher jump, long coyote and buffer, strong apex hang while Jump is held
-  GRAVITY: 860, MAX_FALL: 280, FAST_FALL: 430, FAST_FALL_G: 1.7,
-  JUMP: 290, JUMP_CUT: 0.45, COYOTE: 0.16, BUFFER: 0.16, CORNER: 5, APEX_V: 60, APEX_G: 0.5,
+  // jump (Dec 5, Justin: "two options, tap jump and hold jump, both fixed heights"): every jump launches tall; let go
+  // of Jump within JUMP_HOLD of pressing it and it snaps to the short arc. Heights are exact (px), whatever the timing.
+  // Falling is heavier than rising (FALL_G) after a short hang just past the apex (APEX_V, APEX_G), so jumps are snappy.
+  // Down pressed in the air is a fast fall straight away, even while rising (FAST_FALL_KICK).
+  GRAVITY: 860, FALL_G: 1.6, MAX_FALL: 340, FAST_FALL: 460, FAST_FALL_G: 1.7, FAST_FALL_KICK: 140,
+  JUMP_TALL: 48, JUMP_SHORT: 24, JUMP_HOLD: 0.08,
+  COYOTE: 0.16, BUFFER: 0.16, CORNER: 5, APEX_V: 24, APEX_G: 0.75,
   // wall: slide + wall jump only. A wall jump while holding toward the wall (or nothing) comes back to the same wall,
   // so one wall can be scaled by repeated wall jumps. Holding away kicks further out. Wall jumps are fixed height.
   WALL_SLIDE_MAX: 34, WALL_JUMP_VX: 120, WALL_JUMP_AWAY_VX: 185, WALL_JUMP_VY: 280, WALL_JUMP_LOCK: 0.08,
@@ -21,7 +27,7 @@ export const T = {
   SLASH_GROUND_LUNGE: 170, SLASH_PUSH: 90, SLASH_AIR_FLOAT: 0.6,
   SLASH_NUDGE: 70, SLASH_NUDGE_T: 0.14, SLASH_NUDGE_DRAG: 420, // Dec 4: every air slash nudges Kit a little along the aim (about 3 px of lift at most), never a jump
   // dodge roll (S / Down on the ground): invulnerable the whole roll, low hitbox
-  ROLL_TIME: 0.35, ROLL_SPEED: 250, ROLL_END_SPEED: 140, ROLL_COOLDOWN: 0.12,
+  ROLL_TIME: 0.35, ROLL_SPEED: 250, ROLL_END_SPEED: 180, ROLL_COOLDOWN: 0.12, // Dec 5: a roll never ends below a run (was 140)
   // Sandevistan afterimages (time slow and lunges)
   GHOST_EVERY: 0.035, GHOST_LIFE: 0.5, GHOST_MAX: 16,
   STEAL_TIME: 0.3, STEAL_REACH: 20,
@@ -30,3 +36,7 @@ export const T = {
   SUSPECT_RATE: 0.5, SUSPECT_DECAY: 0.6, SEE_SLOPE: 0.4, NOISE_RADIUS: 78, NOISE_SUSPECT: 0.5,
   ENFORCER_WALK: 26, ENFORCER_CHASE: 80, LOOKOUT_WALK: 32, LOOKOUT_CHASE: 84, LOSE_TIME: 1.6, SEARCH_TIME: 1.8,
 };
+
+// Launch speed (px/s) whose apex is exactly h px with the game's step (gravity added before the move, 60 fps).
+export const launchSpeed = (h, g = T.GRAVITY, dt = 1 / 60) => g * dt / 2 + Math.sqrt((g * dt) ** 2 / 4 + 2 * g * Math.max(0, h));
+T.JUMP = launchSpeed(T.JUMP_TALL); // the tall jump's launch; the Ronin's jump is derived from it

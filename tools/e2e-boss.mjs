@@ -166,8 +166,9 @@ const { page, errors, ev } = await open();
     const { p, b, g } = __setup(200, 300, -1);
     p.x = 120; b.ai = 1; b.gapT = 0; // next attack in the list is the charge
     const tellOk = __waitState(() => b.state === 'chargeTell', 10) >= 0;
-    __waitState(() => b.state === 'charge', 60); __waitState(() => Math.abs(b.x - p.x) < 40, 60); __key('KeyS', true); __step(1); __key('KeyS', false);
-    const stun = __waitState(() => b.state === 'stun', 120);
+    // Dec 5: a roll no longer passes through the dash; a tall jump over him does
+    __waitState(() => b.state === 'charge', 60); __waitState(() => Math.abs(b.x - p.x) < 110, 60); __key('Space', true);
+    const stun = __waitState(() => b.state === 'stun', 120); __key('Space', false); __waitState(() => p.grounded, 60);
     const alive = g.state === 'play', face = b.facing;
     p.x = b.x - face * 26; p.y = b.ar.floorY; p.vx = 0; p.slashCD = 0; __step(1);
     const h0 = b.hits; __click(0, b.x, b.y - 30);
@@ -190,7 +191,8 @@ const { page, errors, ev } = await open();
 {
   const sk = await ev(() => {
     const { p, b, g } = __setup(120, 300, -1);
-    p.invuln = 99; b.state = 'chargeTell'; b.t = 0; b.dir = -1; b.facing = -1;
+    b.state = 'chargeTell'; b.t = 0; b.dir = -1; b.facing = -1;
+    p.x = b.x + 120; // behind him: the dash kills through invulnerability (Dec 5), so Kit stays out of its path
     __waitState(() => b.state === 'charge', 60);
     const n = __waitState(() => b.state !== 'charge', 120);
     p.invuln = 0;

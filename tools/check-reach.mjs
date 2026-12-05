@@ -38,7 +38,7 @@ function scripts(onWall, side) {
   const out = [];
   const D = [-1, 0, 1];
   if (!onWall) {
-    for (const d of D) for (const sw of [99, 6, 14, 22]) for (const d2 of (sw === 99 ? [d] : D.filter((x) => x !== d))) for (const hold of [30, 8])
+    for (const d of D) for (const sw of [99, 6, 14, 22]) for (const d2 of (sw === 99 ? [d] : D.filter((x) => x !== d))) for (const hold of [30, 2]) // hold = the tall jump, a 2-frame tap = the short hop (Dec 5: two fixed heights)
       out.push({ press: [0], hold, dir: (f) => (f < sw ? d : d2) });
     for (const d of [-1, 1]) out.push({ press: [], dir: () => d }); // walk off
     out.push({ press: [0], down: true, dir: () => 0 }); // drop through a catwalk

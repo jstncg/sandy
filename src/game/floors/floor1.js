@@ -95,7 +95,7 @@ export const FLOOR = {
         // they are all in the water, and cut the cable near its high end: the long strand drops into the canal.
         TP(260, 352, -1, 200, 330),
         TP(420, 208, 1, 320, 600), // on the service gantry, walking away from the start ledge (Q)
-        T(396, 288, -1), T(400, 352, 1), T(608, 352, 1), T(668, 288, -1),
+        T(396, 288, -1), T(476, 352, 1), T(608, 352, 1), T(668, 288, -1), // Dec 5 arc spacing (tools/check-arc-spacing.mjs): the floor thug stood inside the arc column (400)
         TP(820, 352, -1, 740, 890),
         { kind: 'turret', id: 'laser-1-3', x: 896, y: 300, face: -1, mount: 'wall', mustKill: true, armored: true, patrol: null, turnEvery: 0 },
         T(1000, 352, -1),

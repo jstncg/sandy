@@ -28,7 +28,7 @@ export const BOSS = {
   // under the catwalk slab while the hitbox reached Kit's boots on it; now his cap shows above the catwalk top)
   SPRITE: 1.08,
   WALK: 52, KEEP: 130, HITS: 9, PER_PHASE: 3, INTRO: 1.2,
-  GAP: [0.45, 0.28, 0.1], // breathers (were 0.7 / 0.55 / 0.4); a chained attack follows after CHAIN_GAP
+  GAP: [0.45, 0.2, 0.1], // breathers (were 0.7 / 0.55 / 0.4; phase 2 0.28 until Dec 5: "make timing tighter in phase 2 ... but not as tight as phase 3"); a chained attack follows after CHAIN_GAP
   CHAIN_GAP: 0.08,
   LEAP_TELL: 0.28, LEAP_TIME: 0.6, DROP_TIME: 0.5, HOP_TIME: 0.6, SKID: 46, // 30% slower jumps (Justin, Dec 4: "make jumping slower"); were 0.42 / 0.36 / 0.42
   MISSILE_TELL: 0.36, MISSILE_LOCK: 0.3, MISSILES: [0, 1, 1], MISSILE_EVERY: 0.55, MISSILE_SPEED: 660, MISSILE_LAUNCH: 260, MISSILE_TURN: 6.5, // were 0.6 / 0.5 / 0.95 / 520 / 180 / 6
@@ -49,6 +49,10 @@ export const BOSS = {
   // and dodge"); a red marker on the catwalk shows where for the whole jump. Half-width past the body:
   CRUSH_PAD: 6,
   AIM_FIRST: 0.3, AIM_NEXT: 0.26, AIM_LOCK: 0.14, SHOTS: 3, BULLET: 330, // were 0.4 / 0.35 / 0.2
+  // the dash (Justin, Dec 5: "never be able to roll through collector. dash kills everything it runs towards/touches";
+  // dodge it by jumping over, from the floor or off a catwalk): he runs bent low, CHARGE_H tall, so Kit's tall jump (48)
+  // clears him with good timing; a roll or slow time does not save Kit.
+  CHARGE_H: 42,
   CHARGE_TELL: 0.45, CHARGE_SPEED: 340, STUN: 1.4, // were 0.6 / 1.9; the stun is still long enough to run in and cut his back
   STAGGER: 1.8, // phase 3: an aimed rocket knocks him reeling, back to Kit, this long
   MINE_TELL: 0.3, MINE_EVERY: 0.2, MINE_FLIGHT: 0.7, MINE_G: 600, MINE_LIFE: 7, MINE_BACK: 320, MINE_BLAST: 16,
@@ -62,9 +66,12 @@ const K = BOSS;
 // air at the right moment. 'hop' is a dash from one catwalk to the other. Mines stay as rare as before.
 export const ORDER = [
   ['volley', 'charge', 'volley>charge', 'volley', 'charge', 'stomp', 'charge'],
-  // phase 2 (Justin, Dec 4 late: "make it mainly missiles"): about half missiles, a third shockwaves, the rest gunfire,
-  // one missile at a time and MISSILE_GAP apart; while the gap runs he walks (startAttack). No jumps in phase 2.
-  ['missiles', 'stomp', 'missiles', 'volley', 'missiles', 'stomp', 'missiles', 'volley', 'missiles', 'stomp'],
+  // phase 2 (Justin, Dec 5: "there should be a bit more jumps and gunshots and missiles", tighter but not phase 3):
+  // missiles as often as MISSILE_GAP allows, the gun in between instead of walking, shockwaves, and some jumps (no
+  // shot at the top: that stays phase 3's). Was Dec 4 late "mainly missiles" with no jumps and a walk while the gap ran.
+  // Jumps: a leap shoots once at the top ("jump and shoot"), and 'drop+missiles' comes down right next to Kit with a
+  // missile leaving as he lands ("jumps really close to the player and shoots the middle missile").
+  ['missiles', 'volley', 'leap', 'drop+missiles', 'missiles', 'stomp', 'volley', 'missiles', 'leap>hop', 'volley', 'drop+missiles', 'missiles', 'stomp+missiles', 'volley'],
   // phase 3: jumps everywhere (each jump fires on the way up), missiles held to the gap
   ['leap>hop', 'volley', 'drop+missiles', 'leap>hop', 'charge', 'volley>leap', 'stomp', 'leap>hop', 'volley>missiles', 'drop', 'mines', 'leap>hop', 'stomp+missiles'],
 ];
@@ -115,7 +122,7 @@ export function resetBossPhase(b) {
 // Helpers
 
 const kitBox = (p) => ({ x0: p.x - 3, x1: p.x + 3, y0: p.y - (p.h || 14), y1: p.y });
-const bodyBox = (b) => ({ x0: b.x - b.w / 2, x1: b.x + b.w / 2, y0: b.y - b.h, y1: b.y });
+const bodyBox = (b) => ({ x0: b.x - b.w / 2, x1: b.x + b.w / 2, y0: b.y - (b.state === 'charge' ? K.CHARGE_H : b.h), y1: b.y }); // bent low in the dash
 const overlap = (a, c) => a.x0 < c.x1 && a.x1 > c.x0 && a.y0 < c.y1 && a.y1 > c.y0;
 const inBox = (x, y, q, pad = 0) => x > q.x0 - pad && x < q.x1 + pad && y > q.y0 - pad && y < q.y1 + pad;
 const SY = (v) => v * K.SPRITE; // a point on the painted figure, in world px from his feet
@@ -250,7 +257,9 @@ export function updateBoss(b, ctx, dt, events) {
       const skid = b.phase > 0 ? K.SKID : 0; // phase 2 on: he stops short of the wall (he learned)
       const lim = b.dir > 0 ? ar.x1 - b.w / 2 - skid : ar.x0 + b.w / 2 + skid;
       b.x += b.vx * dt;
-      if (!p.caught && !(p.invuln > 0) && overlap(kitBox(p), bodyBox(b))) killKit(p, events, 'charge');
+      // the charge kills whatever it touches: no i-frames count, a roll's included (Justin, Dec 5: "never be able to roll
+      // through collector. dash kills everything it runs towards/touches/in its way", at 1x or in slow time)
+      if (!p.caught && overlap(kitBox(p), bodyBox(b))) killKit(p, events, 'charge');
       if ((b.dir > 0 && b.x >= lim) || (b.dir < 0 && b.x <= lim)) {
         b.x = lim; b.vx = 0;
         if (skid) { events.push({ type: 'shake', k: 2 }); toIdle(b); } // a skid, a glare, no opening
@@ -303,7 +312,7 @@ export function updateBoss(b, ctx, dt, events) {
     case 'leap': case 'drop': { // a ballistic hop between the floor and a catwalk
       const J = b.jump, u = clamp(b.t / J.T, 0, 1);
       b.x = J.x0 + (J.x1 - J.x0) * u; b.y = J.y0 + (J.y1 - J.y0) * u - J.arc * 4 * u * (1 - u);
-      if (b.phase === 2 && !J.fired && u >= 0.45) { // phase 3: fires at the top of the jump: a missile if the gap allows, else a shot
+      if (b.phase >= 1 && !J.fired && u >= 0.45) { // phases 2-3: fires at the top of the jump: a missile if the gap allows, else a shot
         J.fired = true;
         if (missileReady(b, K.MISSILE_LOCK)) { b.salvo = Math.max(b.salvo, 1); b.salvoT = Math.max(b.salvoT, K.MISSILE_LOCK); }
         else if (ctx.bullets) {
@@ -406,8 +415,7 @@ function startAttack(b, token, p, events) {
   const [head, ...rest] = String(token).split('>'), [a, add] = head.split('+');
   b.chain = rest.length ? rest.join('>') : null;
   if (add === 'missiles') b.comboMissile = true;
-  // phase 2 (Justin, Dec 4: "make it mainly missiles"): too soon for the next missile, he walks until it's ready
-  if (a === 'missiles' && b.phase === 1 && !missileReady(b, K.MISSILE_TELL + 0.25)) { b.ai--; b.chain = null; b.comboMissile = false; toIdle(b); b.gapT = Math.max(b.gapT, K.MISSILE_GAP - (b.clock + K.MISSILE_TELL + 0.25 - b.lastMissile) + 0.02); return; }
+  if (a === 'missiles' && b.phase === 1 && !b.chain && !missileReady(b, K.MISSILE_TELL + 0.25)) b.ai--; // phase 2 (Dec 5): the gun now, the missile stays next in line
   if (a === 'missiles' && !missileReady(b, K.MISSILE_TELL + 0.25)) { startAttack(b, 'volley' + (rest.length ? '>' + rest.join('>') : ''), p, events); return; } // too soon after the last one: the gun
   if (a === 'volley') { setState(b, 'volley'); b.shot = 0; b.aimT = K.AIM_FIRST; b.aimDir = null; events.push({ type: 'aim', boss: true }); }
   else if (a === 'charge') { b.dir = sign(dx) || b.facing; b.facing = b.dir; setState(b, 'chargeTell'); }
@@ -728,7 +736,8 @@ function pose(b) {
   if (s === 'idle' || s === 'sweepWalk') { P.step = Math.abs(b.vx || (s === 'sweepWalk' ? 1 : 0)) > 1 ? Math.sin(b.anim * 7) : 0; }
   if (s === 'volley') { P.arm = b.aimDir; P.recoil = b.gunT > 0 ? 1 : 0; }
   if (s === 'chargeTell') { const k = clamp(t / K.CHARGE_TELL, 0, 1); P.crouch = 6 * k; P.lean = 5 * k; P.flare = k; }
-  if (s === 'charge') { P.crouch = 4; P.lean = 7; P.flare = 1; P.step = Math.sin(b.anim * 16); }
+  if (s === 'charge') { P.crouch = 10; P.lean = 12; P.hunch = 12; P.flare = 1; // Dec 5: runs bent low (CHARGE_H) so a timed jump clears him
+    P.step = Math.sin(b.anim * 16); }
   if (s === 'stun') { P.lean = -3; P.hunch = 2; }
   if (s === 'reel') { P.lean = -4 + Math.sin(b.clock * 9); P.hunch = 3; P.crouch = 3; }
   if (s === 'leapTell') { const k = clamp(t / K.LEAP_TELL, 0, 1); P.crouch = 8 * k; P.armUp = 0.6 * k; }

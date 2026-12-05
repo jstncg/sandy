@@ -28,18 +28,21 @@ export const RONIN = {
   SLOWER,
   ROUNDS: 5, HITS: 6, // 5 rounds of hits; the bar has a 6th sliver left for the finale, which he walks away from
   W: 8, H: 28, INTRO: 0.6,
+  UP_X: 90, UP_Y: 96, UP_TELL: 0.08, UP_CD: 0.3, // the chase up (upChase): jump at Kit on a catwalk above and cut on the way up
   STALL_T: 1.6, STALL_H: 60, SUPER_TELL: 0.32, SUPER_T: 0.5, SUPER_ARC: 18, // the anti-camping leap (stallCheck)
   // movement, derived from Kit's (tuning.js): every speed is Kit's x SLOWER (1.0 since Dec 4: "i want to make ??? as fast
   // as me"). Gravity is Kit's x SLOWER^2 so a jump always reaches Kit's height. Air dash and slide match Kit's roll.
   RUN: T.RUN * SLOWER, ACC: T.ACCEL * SLOWER, WALK: T.RUN * SLOWER * 0.4, // WALK: his walk at Kit in the slow (Dec 4 pm: a brisk walk, not a stroll)
   JUMP: T.JUMP * SLOWER,
-  G: T.GRAVITY * SLOWER * SLOWER, MAX_FALL: T.MAX_FALL * SLOWER,
+  G: T.GRAVITY * SLOWER * SLOWER, MAX_FALL: T.MAX_FALL * SLOWER, FALL_G: T.FALL_G, APEX_V: T.APEX_V * SLOWER, APEX_G: T.APEX_G, // Kit's heavier fall (Dec 5)
+  BRAKE: 3400, // his slides to a stop (after a cut, clash, block, intro): fight timing, kept at the old value when Kit's acceleration went instant (Dec 5); he speeds up at ACC like Kit
   WJ_VX: T.WALL_JUMP_AWAY_VX * SLOWER, WJ_VY: T.WALL_JUMP_VY * SLOWER,
   ROLL: T.ROLL_SPEED * SLOWER, ROLL_T: T.ROLL_TIME, SLIDE: T.ROLL_SPEED * SLOWER, AIR_DASH: T.ROLL_SPEED * SLOWER,
   SANDE_RUN: T.RUN * SLOWER,
   SPACE: [44, 70, 56, 84], // the gaps he likes to keep while he circles
   // attacks (cuts, not travel): the slash lunge and his Sandevistan strike
   LUNGE_TELL: 0.2, LUNGE: 330, LUNGE_T: 0.16, LUNGE_END: 0.14, BLADE_R: 13, CLASH: 0.2, CLASH_PUSH: 180, BLOCK: 0.18,
+  SANDE_CLEAR: 0.6, // his Sandevistan waits until Kit has been out of his own this long
   SANDE_FIRST: 1.5, SANDE_K: 0.1, SANDE_WIND: 0.13, SANDE_STRIKE: 0.14, SANDE_LUNGE: 300,
   SANDE_MAX: 2.0, // he walks at Kit this long at most, then cuts from wherever he is
   RECOVER: 0.5, // a whiffed strike (Kit rolled through it) leaves him turning: a cut there dazes him
@@ -112,7 +115,7 @@ const kitParries = (r, p) => !!p.slash && p.slash.t < 0.16 && !p.caught && sign(
 
 // tile physics: gravity, walls (r.wall = side touched), floors and one-way catwalks (dropT drops through)
 function physics(r, dt, gravity = true) {
-  if (gravity) r.vy = Math.min(r.vy + K.G * dt, K.MAX_FALL);
+  if (gravity) r.vy = Math.min(r.vy + K.G * (r.vy < 0 ? 1 : r.vy < K.APEX_V ? K.APEX_G : K.FALL_G) * dt, K.MAX_FALL);
   r.dropThrough = r.dropT > 0; if (r.dropT > 0) r.dropT -= dt;
   r.wall = 0;
   if (moveX(r.room, r, r.vx * dt)) { r.wall = sign(r.vx); r.vx = 0; }
@@ -133,6 +136,7 @@ export function updateRonin(r, ctx, dt, events) {
   const dx = p.x - r.x, dy = (p.y - 7) - (r.y - 13), dist = Math.hypot(dx, dy), calm = p.caught || p.graceT > 0;
   // the duel window: Kit's Sandevistan must go on within win(r) of the tell starting (holding it from before does not count)
   const sl = ctx.slow, now = ctx.time ?? 0;
+  r.kitClearT = sl && sl.on ? 0 : (r.kitClearT ?? 9) + dt; // how long Kit has been out of his own slow time
   if (r.tellAt != null && !r.matched && (r.state === 'sandeTell' || r.state === 'sandeWalk') && now - r.tellAt <= win(r) + 1e-6) {
     if (sl && sl.on && (sl.onAt ?? -9) >= r.tellAt) { r.matched = true; events.push({ type: 'roninMatched', x: p.x, y: p.y - 10 }); }
   }
@@ -153,14 +157,15 @@ export function updateRonin(r, ctx, dt, events) {
   }
 
   switch (r.state) {
-    case 'intro': { face(); r.vx = approach(r.vx, 0, K.ACC * dt); if (!calm && r.t >= K.INTRO) set(r, 'hunt'); break; }
+    case 'intro': { face(); r.vx = approach(r.vx, 0, K.BRAKE * dt); if (!calm && r.t >= K.INTRO) set(r, 'hunt'); break; }
     case 'hunt': r.now = now; hunt(r, p, dt, dx, dy, dist, calm, events); break;
     case 'superTell': case 'superJump': superLeap(r, dt, events); return;
     case 'lungeTell': { // a crouch and a glint: his blade is about to dash along the aim
-      if (r.grounded) r.vx = approach(r.vx, 0, K.ACC * 2 * dt); else { r.vy *= 0.8; grav = false; }
+      if (r.grounded) r.vx = approach(r.vx, 0, K.BRAKE * 2 * dt); else { r.vy *= 0.8; grav = false; }
       face();
       if (r.t >= (r.tell || K.LUNGE_TELL)) {
-        const l = Math.hypot(dx, dy) || 1; r.aim = { x: dx / l, y: dy / l };
+        const ax = r.upAim ? r.upAim.x - r.x : dx, ay = r.upAim ? r.upAim.y - (r.y - 13) : dy; r.upTop = r.upAim ? r.upAim.y : null; r.upAim = null; // a cut up onto Kit's catwalk aims just over its edge
+        const l = Math.hypot(ax, ay) || 1; r.aim = { x: ax / l, y: ay / l };
         if (r.grounded && r.aim.y > -0.35) { r.aim.y = Math.min(r.aim.y, 0.15); const m = Math.hypot(r.aim.x, r.aim.y) || 1; r.aim.x /= m; r.aim.y /= m; }
         set(r, 'lunge'); r.vx = r.aim.x * K.LUNGE; r.vy = r.aim.y * K.LUNGE; r.facing = sign(r.aim.x) || r.facing;
         events.push({ type: 'roninSlash', x: r.x + r.facing * 12, y: r.y - 14 });
@@ -177,9 +182,10 @@ export function updateRonin(r, ctx, dt, events) {
         killKit(p, events);
       }
       if (r.wall && r.state === 'lunge') { r.t = 99; }
+      if (r.state === 'lunge' && r.upTop != null && r.y - 13 <= r.upTop) { r.t = 99; r.vy = 0; r.upTop = null; } // the cut up stops just over Kit's catwalk
       if (r.t >= (r.state === 'lunge' ? K.LUNGE_T : K.SANDE_STRIKE)) {
         if (r.state === 'sandeStrike') { set(r, 'sandeRecover'); r.vx = r.aim.x * 30; events.push({ type: 'roninOpen', x: r.x, y: r.y - 20 }); } // he overshoots: turning, open to a cut
-        else { set(r, 'lungeEnd'); r.vx *= 0.35; r.vy = Math.min(r.vy, 0) * 0.3; }
+        else { set(r, 'lungeEnd'); r.vx *= 0.35; r.vy = Math.min(r.vy, 0) * 0.3; r.upTop = null; }
       }
       break;
     }
@@ -203,12 +209,12 @@ export function updateRonin(r, ctx, dt, events) {
       break;
     }
     case 'counter': { // he parried Kit: a beat, then the counter-cut
-      r.vx = approach(r.vx, 0, K.ACC * dt); face();
+      r.vx = approach(r.vx, 0, K.BRAKE * dt); face();
       if (r.t >= 0.02) { set(r, 'lungeTell'); r.tell = K.COUNTER_TELL; }
       break;
     }
-    case 'lungeEnd': { r.vx = approach(r.vx, 0, K.ACC * dt); if (r.t >= K.LUNGE_END) { set(r, 'hunt'); r.actT = 0.12; } break; }
-    case 'clash': case 'block': { r.vx = approach(r.vx, 0, K.ACC * 0.6 * dt); if (r.t >= (r.state === 'clash' ? K.CLASH : K.BLOCK)) { set(r, 'hunt'); r.actT = 0.1; } break; }
+    case 'lungeEnd': { r.vx = approach(r.vx, 0, K.BRAKE * dt); if (r.t >= K.LUNGE_END) { set(r, 'hunt'); r.actT = 0.12; } break; }
+    case 'clash': case 'block': { r.vx = approach(r.vx, 0, K.BRAKE * 0.6 * dt); if (r.t >= (r.state === 'clash' ? K.CLASH : K.BLOCK)) { set(r, 'hunt'); r.actT = 0.1; } break; }
     case 'roll': { ghost(0.12); if (r.t >= K.ROLL_T) { const thru = r.rollThru; r.rollThru = false; face(); if (thru && dist < 120) { set(r, 'lungeTell'); r.tell = 0.14; } else { set(r, 'hunt'); r.actT = 0.05; } } break; }
     case 'vault': { // over Kit's head; once past him (or at the top), he turns and cuts down
       face(); if (r.wall && !r.grounded) { r.vx = -r.wall * K.WJ_VX; r.vy = -K.WJ_VY * 0.8; events.push({ type: 'roninKick', x: r.x, y: r.y - 16 }); }
@@ -225,14 +231,14 @@ export function updateRonin(r, ctx, dt, events) {
       break;
     }
     case 'sandeTell': { // the tiny tell (0.25 s): eyes flare aqua, a ring snaps in. Then the world slows for everyone but him.
-      r.vx = approach(r.vx, 0, K.ACC * 2 * dt); face();
+      r.vx = approach(r.vx, 0, K.BRAKE * 2 * dt); face();
       if (r.t >= tellT(r)) { set(r, 'sandeWalk'); r.lostT = 0; events.push({ type: 'roninSlow', x: r.x, y: r.y - 20 }); }
       break;
     }
     case 'sandeWalk': { // his own time. Matched: he walks at Kit at a normal pace (Justin), climbing if Kit is up high
       if (!r.matched) { // Kit hasn't answered: he stands ready until the window closes, then he is through Kit
         if (r.tellAt == null || now - r.tellAt > win(r)) { blink(r, p, events); break; }
-        r.vx = approach(r.vx, 0, K.ACC * dt); face(); break;
+        r.vx = approach(r.vx, 0, K.BRAKE * dt); face(); break;
       }
       if (!(sl && sl.on)) { r.lostT = (r.lostT || 0) + dt; if (r.lostT > K.LOST_T) { blink(r, p, events); break; } } else r.lostT = 0; // Kit let go: he crawls again
       if (Math.floor(r.t / 0.06) !== Math.floor((r.t - dt) / 0.06)) ghost(0.6);
@@ -246,7 +252,7 @@ export function updateRonin(r, ctx, dt, events) {
       break;
     }
     case 'sandeWind': { // a short wind-up, blade glinting: Kit's cue to parry or roll
-      if (r.grounded) r.vx = approach(r.vx, 0, K.ACC * 3 * dt); else { grav = false; r.vy *= 0.7; }
+      if (r.grounded) r.vx = approach(r.vx, 0, K.BRAKE * 3 * dt); else { grav = false; r.vy *= 0.7; }
       face(); ghost(0.4);
       if (r.t >= K.SANDE_WIND) {
         const l = Math.hypot(dx, dy) || 1; r.aim = { x: dx / l, y: dy / l };
@@ -255,18 +261,18 @@ export function updateRonin(r, ctx, dt, events) {
       break;
     }
     case 'sandeRecover': { // a whiffed strike: he turns back. A cut here dazes him; then his time runs out
-      r.vx = approach(r.vx, 0, K.ACC * 0.5 * dt);
+      r.vx = approach(r.vx, 0, K.BRAKE * 0.5 * dt);
       if (r.t >= K.RECOVER) endSande(r, events, 0.15);
       break;
     }
     case 'daze': { // knocked back, reeling: Kit runs in for the cut that counts
-      r.vx = approach(r.vx, 0, K.ACC * 0.12 * dt);
+      r.vx = approach(r.vx, 0, K.BRAKE * 0.12 * dt);
       if (r.t >= K.DAZE_T) endSande(r, events, 0.2);
       break;
     }
-    case 'shove': { r.vx = approach(r.vx, 0, K.ACC * 0.4 * dt); if (r.t >= K.SHOVE_T) endSande(r, events, 0.25); break; }
+    case 'shove': { r.vx = approach(r.vx, 0, K.BRAKE * 0.4 * dt); if (r.t >= K.SHOVE_T) endSande(r, events, 0.25); break; }
     case 'parting': { // the 5th cut: both bounce apart; he lands, straightens, and speaks
-      r.vx = approach(r.vx, 0, K.ACC * 0.3 * dt);
+      r.vx = approach(r.vx, 0, K.BRAKE * 0.3 * dt);
       if (r.t > 0.5 && r.grounded && !r.line) { r.line = { s: K.LINE, t: 0 }; events.push({ type: 'roninLine', x: r.x, y: r.y - 34 }); }
       if (r.line) { r.line.t += dt; face(); }
       if (r.line && r.line.t >= K.LINE_T) { set(r, 'leave'); events.push({ type: 'roninSlow', x: r.x, y: r.y - 20, leave: true }); }
@@ -340,6 +346,7 @@ function superLeap(r, dt, events) {
 // beats commits to a slash lunge. Every 4 to 6.5 s (SANDE_GAPS) he goes into his own time.
 function hunt(r, p, dt, dx, dy, dist, calm, events) {
   if (stallCheck(r, p, dt, calm)) return;
+  if (upChase(r, p, dt, dx, calm, events)) return;
   const ad = Math.abs(dx), want = K.SPACE[r.n % K.SPACE.length];
   if (Math.abs(dx) > 2) r.facing = sign(dx);
   // run to his gap: toward Kit if too far, away if too close (he circles instead of standing in front)
@@ -364,7 +371,9 @@ function hunt(r, p, dt, dx, dy, dist, calm, events) {
   if (r.actT > 0) return;
   r.n++;
   const pick = r.n % 6;
-  if (r.sandeT <= 0 && r.grounded && dist < 230) { set(r, 'sandeTell'); r.tellAt = r.now; r.matched = false; events.push({ type: 'roninSlowTell', x: r.x, y: r.y - 22, final: finale(r) }); return; }
+  // never while Kit is in his Sandevistan, nor in the beat after it (Justin, Dec 5: having to drop slow time and hit it
+  // again in 0.x s when he flashes blue made it impossible). Gate: tools/e2e-ronin.mjs.
+  if (r.sandeT <= 0 && r.grounded && dist < 230 && r.kitClearT >= K.SANDE_CLEAR) { set(r, 'sandeTell'); r.tellAt = r.now; r.matched = false; events.push({ type: 'roninSlowTell', x: r.x, y: r.y - 22, final: finale(r) }); return; }
   if (r.climbT > 0 && !r.grounded) { r.actT = 0.05; return; } // mid-climb: get up there first
   if (!r.grounded && dist < 220 && (r.airDashes || 0) < K.AIR_DASHES) { airDash(r, p, events, pick); return; } // in the air: dash
   if (dist < 150 && dy > -30 && dy < 70) {
@@ -382,6 +391,30 @@ function hunt(r, p, dt, dx, dy, dist, calm, events) {
   const wallSide = r.x - r.ar.x0 < 60 ? -1 : r.ar.x1 - r.x < 60 ? 1 : 0;
   if (wallSide && r.grounded && pick % 2 === 0) { set(r, 'kick'); r.vx = wallSide * K.RUN; r.vy = -K.JUMP * 0.9; r.grounded = false; events.push({ type: 'roninJump', x: r.x, y: r.y }); return; }
   r.actT = [0.22, 0.3, 0.18, 0.34, 0.26, 0.2][pick];
+}
+
+// The chase up (Justin, Dec 5: "make him chase down the player more. so if the player is in the middle platform, don't
+// just run at the bottom. immediately jump up and slash"). Kit standing on a catwalk up to UP_Y above him: he runs in
+// under Kit (within UP_X), jumps at him and, near the top of the jump, cuts up along a short tell (UP_TELL), aimed so
+// he ends just over the catwalk's edge (one-way catwalks let him through from below). Solid wall shelves keep the climb
+// from their open side (climbGoal); the anti-camping leap (stallCheck) stays the last resort. Gate: tools/e2e-ronin.mjs.
+function upChase(r, p, dt, dx, calm, events) {
+  r.upCD = Math.max(0, (r.upCD || 0) - dt);
+  if (r.upCut) {
+    if (r.grounded) { r.upCut = false; return false; }
+    const tx = p.x, ty = p.y - 22, cy = r.y - 13; // his centre's goal: his feet end ~9 px over Kit's catwalk
+    r.vx = approach(r.vx, clamp((tx - r.x) * 6, -K.RUN, K.RUN), K.ACC * dt);
+    if (Math.abs(dx) > 2) r.facing = sign(dx);
+    if (r.vy > -70 || Math.hypot(tx - r.x, ty - cy) < K.LUNGE * K.LUNGE_T) { r.upCut = false; r.upAim = { x: tx, y: ty }; set(r, 'lungeTell'); r.tell = K.UP_TELL; }
+    return true;
+  }
+  if (calm || !r.grounded || r.upCD > 0 || !p.grounded || p.caught) return false;
+  const kp = perchAt(r.ar, p.x, p.y), up = r.y - p.y;
+  if (!kp || kp.solid || up < 22 || up > K.UP_Y) return false;
+  if (Math.abs(dx) > K.UP_X) { r.vx = approach(r.vx, sign(dx) * K.RUN, K.ACC * dt); r.facing = sign(dx); return true; } // in under him first
+  r.vy = -K.JUMP; r.vx = clamp(dx * 3, -K.RUN, K.RUN); r.grounded = false; r.upCut = true; r.upCD = K.UP_CD; r.climbT = 0;
+  r.facing = sign(dx) || r.facing; events.push({ type: 'roninJump', x: r.x, y: r.y });
+  return true;
 }
 
 // An air dash: a straight blink through the air (no gravity, afterimages) to a spot near Kit: behind him, above him,

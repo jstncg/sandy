@@ -26,7 +26,60 @@ The full history is in git (`git log`, and this file's own history: `git log -p 
 - Sandevistan is Shift only. Q was a silent alternate key from the Dec 3 combat redesign (a72d91f), never shown.
 - QUALITY: HD (art x3) by default; only the player's own LOW POWER choice drops to art x1. The old automatic
   drop to low on slow frames is gone and an old saved 'auto-low' is ignored (e2e-settings).
-- The camera rework is a separate thread; it hands its branch to the integrator.
+- The camera rework (1tb4nk, below) merged on top.
+
+## Dec 5, 05:00 UTC: natural camera (1tb4nk)
+
+- Lead is earned by ground covered (0.45 px per px run, up to 98 px), with a +-22 px camera window and a 32 px turn
+  threshold (Keren's "Scroll Back" talk, Celeste's Player.cs). Measured on 4-2's open floor, old -> new: turn peak camera
+  speed 398 -> 261 px/s (Kit runs 180), turn camera path 1.56x -> 1.15x Kit's, fight-on-the-spot drift 106 px / 3
+  reversals -> 41 px / 0, picture ahead at a run 266 -> 266, settle 0.58 -> 0.5 s. Vertical unchanged (jumps: 0 px).
+- `tools/e2e-camera.mjs` used to run on 1-1, where the deflect lesson's wall held Kit at x 236 with the camera on the
+  room edge: it never measured a moving camera. Now it runs on 4-2 and also gates turn speed, swing drift and hops.
+
+## Dec 5, 06:15 UTC: the Ronin chases Kit up the catwalks (5nhqso)
+
+- The Ronin never starts his Sandevistan (the blue flash) while Kit is in his own, and waits SANDE_CLEAR 0.6 s after
+  Kit leaves it (Justin: dropping slow time and hitting it again in 0.x s was impossible). The old "held from before"
+  miss case is gone with it. Gate: e2e-ronin.
+
+- Slash magnetism (Justin: "they shouldn't be punished for just barely missing"): a cut that misses every man but would
+  reach one with Kit up to MAGNET.RANGE 14 px (1.75 tiles) further along the swing carries Kit there at 300 px/s
+  (3 frames, inside the 7-frame live window). Never past a wall, a hazard or a ledge, never at a guarded front, men only
+  (bosses and the Ronin are untouched). Normal reach is 34 px centre to centre. Gate: tools/check-magnet.mjs.
+- Roll-behind grace: after Kit crosses to a brute's or parry thug's other side, a cut from that side lands for 0.45 s
+  even if he has turned round (was 0: he turned as soon as he felt Kit), and Kit counts as behind until 2 px in front of
+  his centre (was 1 px behind it). Gate: tools/check-backstab.mjs.
+
+- Justin: "if the player is in the middle platform, don't just run at the bottom. immediately jump up and slash".
+  `upChase` in `src/game/ronin.js`: Kit standing on a catwalk up to UP_Y (96 px) above him, he runs in under Kit (UP_X
+  90 px), jumps, and near the top cuts up at Kit (UP_TELL 0.08 s), stopping just over the catwalk so he lands on it.
+  Solid wall shelves still use the side climb, with the 1.6 s anti-camp leap as the last resort.
+- Measured (Kit still, invulnerable, Ronin from 5 floor spots): middle catwalk reached in 0.3 to 0.95 s, was 1.1 to 1.7 s
+  (slowest from right under it). Gate: e2e-ronin "jumps up and cuts Kit down within 1 s".
+
+## Dec 5, 05:30 UTC: movement speed pass, parry aim assist, arc spacing, Collector dash and phase 2 (5nhqso)
+
+- (Reverted 07:10 UTC on Justin's word: the phase 3 mid-jump missile knockdown, `reelFall`, is gone again; a rocket that
+  meets him mid-leap is blocked as before.)
+- e2e-boss jumps the charge instead of rolling, and keeps Kit out of the phase 2 skid (the dash ignores invulnerability).
+
+- Jump: two fixed heights. Every jump launches tall (48 px, 6 tiles); let go within 80 ms (`JUMP_HOLD`) and it snaps to
+  the short hop (24 px, 3 tiles), exact whatever the timing (`launchSpeed` in tuning.js). No held apex hang any more.
+- Down pressed in the air fast-falls at once, even mid-rise (Down on the ground stays the roll).
+- Full run in 1 frame, turns in 2 (were 4 and 5). Fall gravity 1.6x rise, max fall 340: a full jump is 38 frames in
+  the air (was 48). A running slash keeps the run (was cut to 35%), rolls end at run speed, speed above a run fades
+  (`GROUND_DRAG`, `CARRY_DRAG`) instead of snapping back. moveY now closes sub-pixel gaps on contact.
+- Ronin: falls and accelerates like Kit; his braking stays the old 3400 (`RONIN.BRAKE`) for fight timing.
+- Parry aim assist (`ASSIST` in enemies.js): a slashed bullet flies at the man in clear sight nearest the slash within
+  75 deg, its own shooter within 90 deg and preferred by 20 deg. Test: tools/check-parry-assist.mjs.
+- Arc spacing (tools/check-arc-spacing.mjs): every man past a blue arc leaves room for a whole roll (75 px, started
+  with Kit's front at the arc), so Kit can roll out and then slash. Moved: 1-3 floor thug, 3-2 and 3-3 shotgunners, 3-3 gunman.
+- Collector dash kills whatever it touches, rolls and slow time included (before: a roll passed straight through).
+  He runs bent low (`CHARGE_H` 42), so a timed tall jump clears him, from the floor or off a catwalk.
+- Collector phase 2: jumps (a shot or missile at the top), drop next to Kit with a missile, more gunfire, breather
+  0.2 s (was 0.28; phase 3 0.1). MISSILE_GAP unchanged. Numbers in tools/e2e-collector.mjs output.
+- New tools: check-move (movement numbers), route-time (movement-only shortest route per zone).
 
 ## Dec 5, 01:30 UTC: hi-res text font, LEADERBOARD page (integrator, on main)
 

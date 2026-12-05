@@ -419,7 +419,7 @@ if (false) { // 3-7: falling into the electric pit below the walkway ends the tr
   check('3-7: a fall into the electric pit ends the try within 4 s', r.deaths === 1 && r.secs <= 4, r);
   await page.close();
 }
-{ // 5-1: roll through his charge, chase him to the wall and cut his back while he is stunned (fun check: he turned first)
+{ // 5-1: jump over his charge (Dec 5: a roll no longer passes through the dash), chase him to the wall and cut his back while he is stunned
   const { page, ev } = await open('5-1');
   const r = await ev(() => {
     const g = __game, p = g.player, B = g.boss; let f = 0;
@@ -432,16 +432,16 @@ if (false) { // 3-7: falling into the electric pit below the walkway ends the tr
     p.invuln = 0; const hits0 = B.hits, dir = B.dir; const dbg = []; const D = (t) => dbg.push([t, Math.round(p.x), Math.round(B.x), B.state, p.roll > 0]);
     D('tell');
     let g2 = 0; while (g2++ < 60 && B.state !== 'charge') __step(1);
-    while (g2++ < 120 && B.state === 'charge' && Math.abs(B.x - p.x) > 62) __step(1); // he closes in; roll when he is close
-    D('roll'); __key(dir > 0 ? 'KeyA' : 'KeyD', true); __key('KeyS', true); __step(1); __key('KeyS', false);
+    while (g2++ < 120 && B.state === 'charge' && Math.abs(B.x - p.x) > 110) __step(1); // he closes in; a tall jump over him
+    D('jump'); __key('Space', true);
     while (g2++ < 160 && B.state === 'charge') __step(1);
-    __key(dir > 0 ? 'KeyA' : 'KeyD', false); D('stun');
+    __key('Space', false); while (g2++ < 220 && !p.grounded) __step(1); D('stun');
     const k = dir > 0 ? 'KeyD' : 'KeyA'; __key(k, true); let h = 0;
     while (h++ < 200 && !p.caught && Math.abs(B.x - p.x) > 26 && B.state === 'stun') __step(1);
     __key(k, false); const st = B.state; __click(B.x, B.y - 30); __step(12);
     return { dbg, waited: f, stateAtReach: st, gap: Math.round(Math.abs(B.x - p.x)), hit: B.hits !== hits0, alive: !p.caught };
   });
-  check('5-1: roll his charge, run him down and cut his back during the stun', r.hit && r.alive && r.stateAtReach === 'stun', r);
+  check('5-1: jump his charge, run him down and cut his back during the stun', r.hit && r.alive && r.stateAtReach === 'stun', r);
   await page.close();
 }
 { // 5-1: a death restarts the whole fight (Justin, Dec 3)

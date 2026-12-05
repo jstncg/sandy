@@ -1,7 +1,7 @@
 // Kit: controller (game-feel numbers in tuning.js) and a procedural pixel rig drawn every frame.
 // Katana Zero style controls: slash toward the aim (no lunge: a slash never moves Kit, Justin Dec 3), dodge roll on S/Down, wall slide + wall jump, walk on Ctrl, fast fall on Down in the air.
 // While time is slowed (p.slowmo, set by main) and during a lunge, Kit leaves Sandevistan afterimages.
-import { T } from './tuning.js';
+import { T, launchSpeed } from './tuning.js';
 import { approach, clamp, sign, TILE, ART } from '../engine/core.js';
 import { moveX, moveY, onGround, overlapsSolid, tileAt, SOLID, ONEWAY } from './world.js';
 import { hex } from '../engine/painter.js';
@@ -10,7 +10,7 @@ const DEG = Math.PI / 180, TAU = Math.PI * 2;
 export function createPlayer(x, y) {
   return {
     x, y, w: T.HIT_W, h: T.HIT_H, vx: 0, vy: 0, facing: 1,
-    grounded: false, coyote: 0, buffer: 0, jumping: false, lastVy: 0,
+    grounded: false, coyote: 0, buffer: 0, jumping: false, jumpY: 0, holdT: 0, ffLatch: false, lastVy: 0,
     wallDir: 0, wallCoyote: 0, wallLock: 0, lastWall: 0,
     abilities: { dash: true, walljump: true },
     // dashes = the strong air lunge (1 per airtime); dashT = time left in the lunge
@@ -89,7 +89,7 @@ function startSlash(p, input, room, cam, events) {
   // Justin, Dec 3: Kit has no slash lunge at all (the Ronin has it). A slash never moves Kit: on the ground he plants
   // his feet, in the air his jump carries on, with a short hang on the first swing so a cut at the apex can still land.
   const boost = false;
-  if (p.grounded) { dust(p, 4, -(Math.abs(a.x) > 0.15 ? sign(a.x) : p.facing)); p.vx *= 0.35; }
+  if (p.grounded) dust(p, 4, -(Math.abs(a.x) > 0.15 ? sign(a.x) : p.facing)); // Dec 5: a running slash keeps the run (was vx x 0.35)
   else {
     const f = Math.pow(0.5, p.airSwings || 0);
     p.airSwings = (p.airSwings || 0) + 1;
@@ -161,6 +161,7 @@ function stepPlayer(p, input, room, dt, events, cam) {
   // read this step's presses first so a press during the hit-freeze is kept
   p.slashBuf = input.slashPressed && input.slashPressed() ? T.ACTION_BUFFER : p.slashBuf - dt;
   p.buffer = input.jumpPressed() ? T.BUFFER : p.buffer - dt;
+  p.holdT = input.jumpPressed() ? 0 : input.jumpHeld() ? p.holdT + dt : p.holdT; // how long this press of Jump has been held
   const rollPressed = !!(input.rollPressed && input.rollPressed());
 
   if (p.caught) { // knocked flat: slide to a stop under gravity
@@ -244,8 +245,10 @@ function stepPlayer(p, input, room, dt, events, cam) {
     if (p.wallLock > 0) p.wallLock -= dt;
     else if (p.nudgeT > 0 && !p.grounded && (dir === 0 || dir === sign(p.vx)) && Math.abs(p.vx) > (dir ? max : 0)) {
       p.vx = approach(p.vx, dir * max, T.SLASH_NUDGE_DRAG * dt); // an air slash's nudge fading (Dec 4)
-    } else if (p.fling && !p.grounded && (dir === 0 || dir === sign(p.vx)) && Math.abs(p.vx) > max) {
-      p.vx = approach(p.vx, dir * max, T.CARRY_DRAG * dt); // keep lunge momentum, fade it
+    } else if (Math.abs(p.vx) > max && (dir === sign(p.vx) || (dir === 0 && !p.grounded && p.fling))) {
+      // Dec 5 (Justin: "as fast as possible"): speed above a run (roll, roll-jump, wall kick) is kept while Kit pushes
+      // the same way and fades, instead of the instant acceleration snapping it back to a run
+      p.vx = approach(p.vx, sign(p.vx) * max, (p.grounded ? T.GROUND_DRAG : T.CARRY_DRAG) * dt);
     } else if (dir !== 0) {
       const turning = sign(p.vx) !== dir && p.vx !== 0;
       p.vx = approach(p.vx, dir * max, (turning ? T.TURN : T.ACCEL) * air * sl * dt);
@@ -263,7 +266,7 @@ function stepPlayer(p, input, room, dt, events, cam) {
   // jump
   if (p.buffer > 0) {
     if (p.coyote > 0 && p.roll <= 0) {
-      p.vy = -T.JUMP; p.coyote = 0; p.buffer = 0; p.jumping = true;
+      p.vy = -T.JUMP; p.coyote = 0; p.buffer = 0; p.jumping = true; p.jumpY = p.y; p.ffLatch = false;
       events.push({ type: 'jump', x: p.x, y: p.y });
     } else if (p.abilities.walljump !== false && (p.wallDir || p.wallCoyote > 0) && !p.grounded) {
       const wd = p.wallDir || p.lastWall || 1, away = dir === -wd;
@@ -273,14 +276,25 @@ function stepPlayer(p, input, room, dt, events, cam) {
       events.push({ type: 'walljump', x: p.x, y: p.y, dir: -wd });
     }
   }
-  if (p.jumping && !input.jumpHeld() && p.vy < 0) { p.vy *= T.JUMP_CUT; p.jumping = false; }
+  // two fixed heights (Justin, Dec 5): Jump let go within JUMP_HOLD of the press snaps the rise to the short arc;
+  // held that long, the tall arc is committed and letting go no longer matters
+  if (p.jumping && p.vy < 0) {
+    if (!input.jumpHeld()) {
+      const v = launchSpeed(T.JUMP_SHORT - (p.jumpY - p.y), T.GRAVITY, dt);
+      p.vy = Math.max(p.vy, -v); p.jumping = false;
+    } else if (p.holdT >= T.JUMP_HOLD) p.jumping = false;
+  }
   if (p.vy >= 0) p.jumping = false;
 
-  // gravity: apex hang while Jump is held, fast fall while Down is held
+  // fast fall: Down pressed in the air starts it at once, even while rising (Down on the ground is the roll); Down held
+  // from before (a drop through a catwalk) starts it once the rise is spent
+  if (!p.grounded && rollPressed && p.roll <= 0) { p.ffLatch = true; p.jumping = false; if (p.vy < T.FAST_FALL_KICK) p.vy = T.FAST_FALL_KICK; }
+  if (p.grounded || !input.down()) p.ffLatch = false;
+  // gravity: rising at GRAVITY, a short hang just past the apex, then a heavier fall (FALL_G)
   let g = T.GRAVITY, maxFall = T.MAX_FALL;
-  if (!p.grounded && Math.abs(p.vy) < T.APEX_V && input.jumpHeld()) g *= T.APEX_G;
-  p.fastFall = !p.grounded && input.down() && p.vy > -40;
-  if (p.fastFall) { g *= T.FAST_FALL_G; maxFall = T.FAST_FALL; }
+  if (!p.grounded && p.vy >= 0) g *= p.vy < T.APEX_V ? T.APEX_G : T.FALL_G;
+  p.fastFall = !p.grounded && input.down() && (p.ffLatch || p.vy > -40);
+  if (p.fastFall) { g = T.GRAVITY * T.FALL_G * T.FAST_FALL_G; maxFall = T.FAST_FALL; }
   if (p.vy < maxFall) p.vy = Math.min(p.vy + g * dt, maxFall);
   else p.vy = approach(p.vy, maxFall, 900 * dt);
   if (p.wallDir && !p.fastFall && dir !== -p.wallDir && p.vy > T.WALL_SLIDE_MAX) p.vy = approach(p.vy, T.WALL_SLIDE_MAX, 2400 * dt);

@@ -4,7 +4,7 @@ import { createRenderer, MAX_LIGHTS } from './engine/renderer.js';
 import { createLayer, drawText, drawTextK, textWidth, hex } from './engine/painter.js';
 import { ROOMS } from './game/rooms/index.js';
 import { createPlayer, updatePlayer, drawPlayer, refillDash, slashHit, slashActive, onOneWayOnly } from './game/player.js';
-import { muzzle, createEnemy, resetEnemy, updateEnemy, drawEnemy, enemyLights, killEnemy, updateBullets, alertNearby, aggroAll, setEnemyGlow, hearNoise, deflectBullets, enemyHitBy, populate, populateItems, drawBullets, drawItem, floorRuns, slashEnemies, steerEnemies, coordinate, spotBodies, hearShot } from './game/enemies.js';
+import { muzzle, createEnemy, resetEnemy, updateEnemy, drawEnemy, enemyLights, killEnemy, updateBullets, alertNearby, aggroAll, setEnemyGlow, hearNoise, deflectBullets, enemyHitBy, populate, populateItems, drawBullets, drawItem, floorRuns, slashEnemies, slashMagnet, stepMagnet, trackBackstab, steerEnemies, coordinate, spotBodies, hearShot } from './game/enemies.js';
 import { buildNav } from './game/nav.js';
 import { lightLevel, overlapsSolid, lineOfSight, solidAtPx } from './game/world.js';
 import { createAudio } from './game/audio.js';
@@ -1208,7 +1208,7 @@ function snapCamera() {
   game.cam.x = clamp(p.x - W / 2, 0, r.w - W);
   game.cam.y = clamp(p.y - H * CAM.ANCHOR, 0, Math.max(0, r.h - H));
   if (game.floor && game.zone) Object.assign(game.cam, clampCam(p.x - W / 2, p.y - H * CAM.ANCHOR, game.zone.def.box, r));
-  game.camS = { vx: 0, vy: 0, look: 0, lookV: 0, dir: p.facing || 1, dirT: 0, cx: p.x, floorY: p.y, tx: null };
+  game.camS = { vx: 0, vy: 0, look: 0, dir: p.facing || 1, back: 0, px: p.x, cx: p.x, floorY: p.y, tx: null };
 }
 
 function respawn() {
@@ -1499,6 +1499,12 @@ function update(dt) {
   else if (game.respawnFreeze > 0) { game.respawnFreeze -= dt; p.vx = 0; }
   else if (game.staggerT > 0) { game.staggerT -= dt; updatePlayer(p, NOINPUT, room, pdt, events, game.cam); } // parried
   else updatePlayer(p, game.readyKeys && game.readyKeys.size ? GATED : input, room, pdt, events, game.cam);
+  { // slash magnetism and the roll-behind grace (enemies.js MAGNET, BACKSTAB; Justin, Dec 5)
+    const zid = game.zone && game.zone.id, men = game.floor ? game.enemies.filter((e) => e.zone === zid) : game.enemies;
+    if (p.slash && p.slash.t === 0 && !p.slash.magTried) { p.slash.magTried = true; p.magnet = slashMagnet(p, men, room, (x, y, r) => slashHit(p, x, y, r || 0)); }
+    stepMagnet(p, room, pdt);
+    trackBackstab(men, p, pdt);
+  }
   // one hit point: a zap or a fall is death, straight back to the start of the scene
   if (!p.caught && room.hazards && room.hazards.some((z) => !(z.arc && !z.fence && p.roll > 0) && !z.off && p.x + p.w / 2 > z.x && p.x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - p.h < z.y + z.h))
     zapKill(p, events);
@@ -1541,7 +1547,7 @@ function update(dt) {
     if (slashActive(p)) slashEnemies(game.floor ? game.enemies.filter((e) => e.zone === zid) : game.enemies, p, hitFn, room, events);
     if (p.slash.t >= 99 || events.some((ev) => ev.type === 'parry' || ev.type === 'block')) p.slash.t = 99;
     if (slashActive(p)) {
-      deflectBullets(game.bullets, hitFn, p.slash.dx, p.slash.dy, events);
+      deflectBullets(game.bullets, hitFn, p.slash.dx, p.slash.dy, events, game.enemies.filter((e) => !e.dead && (!game.floor || e.zone === zid)), room); // aim assist: back at the man the slash points roughly toward
       for (const l of game.lanterns) if (l.cool <= 0 && hitFn(l.x, l.y, 6)) useLantern(l, p);
       if (game.boss && game.floor) slashBoss(game.boss, hitFn, p.slash.dx, p.slash.dy, p, events);
       if (game.ronin && game.floor) slashRonin(game.ronin, hitFn, p, events, game.slow.on);
@@ -1788,21 +1794,23 @@ function titleCam(dt) {
   updateParticles(dt);
 }
 
-// Camera (Justin, Dec 4: "the camera work also feels a little weird? like not smooth enough. i feel really dizzy").
-// The old one lerped toward Kit plus a look-ahead of half his speed (up to 50 px, flipping side on every turn) and a
-// vertical look on every jump, so the view swung on every step and hop. Now:
-// - horizontal: a dead zone (Kit moves DZ px either side of the focus before the camera does anything), a gentle
-//   look-ahead of LOOK px toward the way he has been running for TURN s (a quick turn back and forth doesn't swing the
-//   view), eased by its own slow spring, and a critically damped follow (no overshoot, no wobble);
+// Camera. Built from Itay Keren's GDC 2015 talk "Scroll Back: The Theory and Practice of Cameras in Side-Scrollers"
+// (camera window, forward focus, platform snapping, smoothing, curb camera motion) and Celeste's published Player.cs
+// (one smoothing step toward a target clamped to the room, no camera motion it doesn't need).
+// - horizontal: a camera window of +-DZ px (Kit can step, swing and feint inside it and nothing moves); a lead of up to
+//   LOOK px toward the way Kit is heading, EARNED BY GROUND COVERED (LEAD px of lead per px run), so while it builds the
+//   camera moves at most 1 + LEAD times Kit's speed, and it only starts crossing over after TURN_PX px the other way;
+//   standing, aiming and slashing in place hold it. Then a critically damped follow (no overshoot, no wobble).
 // - vertical: platform snapping. The camera holds the floor Kit last stood on and only moves when he lands on a new
 //   one, or when a fall or a climb takes him near the top or bottom of the screen;
 // - the zone and room limits clamp the TARGET, so at an edge the spring settles instead of fighting a clamp;
 // - shake is light and capped (SHAKE in render).
-// Dec 4 pm (Justin, live build: "the camera isnt catching up to the player"): at a full run the two x springs trailed
-// the focus by ~61 px plus the 18 px dead zone, more than the 34 px look-ahead, so Kit ran 47 px right of centre with
-// less picture ahead of him than behind. Now the springs are quicker (lag ~29 px at a run), the dead zone is 8 px and the
-// look-ahead is 64 px, built in ~0.4 s: Kit runs left of centre with the picture ahead. tools/e2e-camera.mjs measures it.
-const CAM = { DZ: 8, LOOK: 76, TURN: 0.12, LOOK_T: 0.4, X_T: 0.15, Y_T: 0.26, PRE: 0.08, PRE_Y: 0.12, ANCHOR: 0.62, TOP: 0.3, BOTTOM: 0.8, FALL: 40 };
+// History: Dec 4 (Justin: "i feel really dizzy") the old speed-based look-ahead flipped side on every turn. Dec 4 pm
+// ("the camera isnt catching up") the springs got quicker. Dec 5 ("i want the camera to be more natural"): the lead was
+// built by time, so every turn swung the full 152 px of lead across in ~0.4 s and the view moved at 2.2x Kit's run
+// speed (398 px/s, path 1.56x Kit's); a fight on the spot dragged it 106 px with 3 direction changes. Now 261 px/s,
+// 1.15x, and 41 px with none, with the same picture ahead at a run. tools/e2e-camera.mjs measures all of it.
+const CAM = { DZ: 22, LOOK: 98, LEAD: 0.45, TURN_PX: 48, JUMP_PX: 40, X_T: 0.12, Y_T: 0.26, PRE: 0.08, PRE_Y: 0.12, ANCHOR: 0.62, TOP: 0.3, BOTTOM: 0.8, FALL: 40 };
 // Critically damped spring toward target (Game Programming Gems 4, 'Critically Damped Ease-In/Ease-Out Smoothing'),
 // stable at any dt. Returns [position, velocity].
 function smoothDamp(cur, target, vel, t, dt) {
@@ -1815,12 +1823,16 @@ function updateCamera(dt) {
   const p = game.player, r = game.room;
   if (!game.camS) snapCamera();
   const S = game.camS;
-  // look-ahead: follows the way Kit has been running for TURN s, eased slowly
-  const runDir = Math.abs(p.vx) > 60 ? Math.sign(p.vx) : 0;
-  if (runDir && runDir !== S.dir) { S.dirT += dt; if (S.dirT >= CAM.TURN) { S.dir = runDir; S.dirT = 0; } } else S.dirT = 0;
-  const lookTo = runDir ? S.dir * CAM.LOOK : S.look; // standing still holds the look-ahead: no drift after Kit stops
-  [S.look, S.lookV] = smoothDamp(S.look, lookTo, S.lookV, CAM.LOOK_T, dt);
-  // dead zone around the focus point
+  // look-ahead, earned by ground covered (not by time or speed): every px Kit moves the way he is heading adds LEAD px
+  // of lead, up to LOOK. So the camera can only outpace Kit by LEAD (x1.4) while it builds, a turn needs TURN_PX of
+  // ground the other way before the lead starts to cross over, and standing, aiming or swinging in place moves nothing.
+  const mx = p.x - S.px; S.px = p.x;
+  if (mx && Math.abs(mx) < CAM.JUMP_PX) {
+    const d = Math.sign(mx);
+    if (d !== S.dir) { S.back += Math.abs(mx); if (S.back >= CAM.TURN_PX) { S.dir = d; S.back = 0; } }
+    if (d === S.dir) { S.back = 0; S.look = clamp(S.look + mx * CAM.LEAD, -CAM.LOOK, CAM.LOOK); }
+  }
+  // camera window: Kit (plus his lead) moves DZ px either side before the camera does anything
   const fx = p.x + S.look;
   if (fx > S.cx + CAM.DZ) S.cx = fx - CAM.DZ; else if (fx < S.cx - CAM.DZ) S.cx = fx + CAM.DZ;
   // platform snapping: hold the last floor; move for a new floor, a long fall, or Kit near the top/bottom edge

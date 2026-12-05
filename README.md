@@ -25,11 +25,11 @@ Keyboard and mouse, in a desktop browser.
 | Key | Action |
 | --- | --- |
 | A / D or arrows | Move |
-| W or Space | Jump (wall jump on a wall) |
-| Click | Slash toward the cursor |
+| W or Space | Tap for a short hop, hold for a tall jump (wall jump on a wall) |
+| Click | Slash toward the cursor (a slashed bullet flies back at whoever you point roughly toward) |
 | Hold Shift | Slow time |
 | Right click | Pick up or throw an item |
-| S | Roll (dodges, goes under low gaps) |
+| S | Roll (dodges, goes under low gaps); in the air, fast fall |
 | S or S + Space on a thin ledge | Drop down |
 | Ctrl | Walk |
 | M | Mute |

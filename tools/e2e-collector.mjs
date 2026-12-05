@@ -9,7 +9,7 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const server = http.createServer((req, res) => { const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!fs.existsSync(p)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); fs.createReadStream(p).pipe(res); }).listen(0);
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-let fails = 0, checks = 0; const MIN_CHECKS = 14; // vacuous-truth guard (tools/lint.mjs test-guard)
+let fails = 0, checks = 0; const MIN_CHECKS = 20; // vacuous-truth guard (tools/lint.mjs test-guard)
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 const { BOSS, spriteTop } = await import(root + '/src/game/boss.js');
 // his drawn head reaches the top of his hitbox in every pose that moves him, the dash included (Justin, Dec 4 evening:
@@ -17,7 +17,9 @@ const { BOSS, spriteTop } = await import(root + '/src/game/boss.js');
 {
   const b0 = { phase: 0, state: 'idle', t: 0.1, clock: 0, vx: 0, anim: 0, facing: 1, gunOut: false, aimDir: null, gunT: 0, mineT: 0, h: BOSS.H, w: BOSS.W, x: 100, y: 200 };
   const tops = Object.fromEntries(['idle', 'charge', 'leap', 'drop', 'volley'].flatMap((st) => [0, 2].map((ph) => [st + ph, spriteTop({ ...b0, state: st, phase: ph })])));
-  check(`his drawn top (x${BOSS.SPRITE}) is at or above the hitbox top (${-BOSS.H}) in every moving pose, the dash included`, Object.values(tops).every((t) => t <= -BOSS.H), tops);
+  // the dash (Dec 5) runs bent low with a lower hitbox (CHARGE_H): his drawn top must still reach it, and sit close to it
+  const tooLow = Object.entries(tops).filter(([k, t]) => t > -(k.startsWith('charge') ? BOSS.CHARGE_H : BOSS.H));
+  check(`his drawn top (x${BOSS.SPRITE}) is at or above the hitbox top (${-BOSS.H}; ${-BOSS.CHARGE_H} bent low in the dash) in every moving pose`, !tooLow.length && tops.charge0 >= -BOSS.CHARGE_H - 4, { tops, tooLow });
 }
 const errors = [];
 async function open() {
@@ -53,11 +55,15 @@ const fight = ([phase, secs]) => {
   check(`phase 2: missiles never closer than ${BOSS.MISSILE_GAP} s apart`, p2.launches >= 3 && p2.minGap >= BOSS.MISSILE_GAP - 0.02, p2);
   check(`phase 3: missiles never closer than ${BOSS.MISSILE_GAP} s apart`, p3.launches >= 3 && p3.minGap >= BOSS.MISSILE_GAP - 0.02, p3);
   check('the gap holds across gunfire: missile, gun, missile still waits the full gap', p2.gunBetween + p3.gunBetween >= 2, { p2: p2.gunBetween, p3: p3.gunBetween });
-  // phase 2 (Justin, Dec 4 evening): missiles, the shockwave and gunfire, about a third each (missile launches, stomps, volleys)
-  const trio = { missiles: p2.launches, shockwave: p2.starts.stomp || 0, gun: p2.starts.volley || 0 }, tot = trio.missiles + trio.shockwave + trio.gun;
-  const share = Object.fromEntries(Object.entries(trio).map(([k, v]) => [k, Math.round(v / tot * 100)]));
-  console.log('phase 2 trio', JSON.stringify(trio), JSON.stringify(share));
-  check('phase 2 is mainly missiles: missiles 40-60%, shockwaves 20-40%, gunfire 10-30% of those attacks, nothing else over 10% of all its attacks', share.missiles >= 40 && share.missiles <= 60 && share.shockwave >= 20 && share.shockwave <= 40 && share.gun >= 10 && share.gun <= 30 && Object.entries(p2.starts).every(([k, v]) => ['volley', 'stomp', 'missiles'].includes(k) || v * 10 <= Object.values(p2.starts).reduce((a, b) => a + b, 0)), { trio, share, starts: p2.starts });
+  // phase 2 (Justin, Dec 5: "there should be a bit more jumps and gunshots and missiles", "make timing tighter in phase 2,
+  // but not as tight as phase 3"): missiles, gunfire, jumps (a shot at the top, a drop next to Kit with a missile) and
+  // shockwaves all show up; more attacks a minute than before (Dec 4: 52 in 60 s), fewer than phase 3
+  const p2n = Object.values(p2.starts).reduce((a, b) => a + b, 0), p3n = Object.values(p3.starts).reduce((a, b) => a + b, 0);
+  const jumps2 = (p2.starts.leap || 0) + (p2.starts.drop || 0);
+  console.log('attacks per minute: phase 2', p2n, 'phase 3', p3n, '| phase 2 boss shots', p2.shots, 'missiles', p2.launches, 'jumps', jumps2);
+  check('phase 2 mixes everything: missiles, gunfire, jumps (each at least 15% of attack starts) and shockwaves', p2.launches * 100 >= 15 * p2n && (p2.starts.volley || 0) * 100 >= 15 * p2n && jumps2 * 100 >= 15 * p2n && (p2.starts.stomp || 0) >= 2, { starts: p2.starts, launches: p2.launches });
+  check('phase 2 is busier than it was (52 attacks a minute) but phase 3 stays the busiest', p2n > 52 && p3n > p2n && BOSS.GAP[1] > BOSS.GAP[2], { p2: p2n, p3: p3n, gaps: BOSS.GAP });
+  check('phase 2 jumps shoot: boss gunshots up on the Dec 4 build (30 in 60 s)', p2.shots > 30, { shots: p2.shots });
   check('phase 3 jumps a lot: jumps are at least a third of its attacks', ((p3.starts.leap || 0) + (p3.starts.drop || 0)) * 3 >= Object.values(p3.starts).reduce((a, b) => a + b, 0), p3.starts);
   check(`phase 3 walks fast (${BOSS.P3_WALK} px/s, phase 1-2 ${BOSS.WALK})`, p3.walkMax >= BOSS.P3_WALK - 5 && p2.walkMax <= BOSS.WALK + 5, { p2: p2.walkMax, p3: p3.walkMax });
   await page.close();
@@ -130,6 +136,54 @@ const MISSILE_BOT = () => {
   check('a missile not sent back kills Kit even when he hugs the Collector (both sides)', hugL.base.out === 'dead' && hugR.base.out === 'dead', { left: hugL.base, right: hugR.base });
   check('a missile can be sent back at 1x with no Sandevistan from mid range: at least 100 ms of frames work', mid.ms >= 100, mid);
   check('and when Kit hugs him: at least 100 ms of frames work on each side', hugL.ms >= 100 && hugR.ms >= 100, { left: hugL, right: hugR });
+  await page.close();
+}
+{ // Justin, Dec 5: "are you able to sandy and roll through him during his dash? i don't want to make that possible".
+  // Before Dec 5 the roll's invulnerability let Kit roll straight through the charge, at 1x and in slow time.
+  const roll = async (slow) => { const page = await open(); const r = await page.evaluate((slow) => {
+    const g = __game, b = g.boss, p = g.player, k = (c, d) => window.dispatchEvent(new KeyboardEvent(d ? 'keydown' : 'keyup', { code: c }));
+    b.phase = 0; b.onLedge = null; b.y = b.ar.floorY; b.x = b.ar.x0 + 60; b.dir = 1; b.facing = 1; b.state = 'charge'; b.t = 0;
+    p.x = b.x + 120; p.y = b.ar.floorY; p.vx = 0; p.vy = 0; p.invuln = 0; p.graceT = 0; p.idleGrace = 0; p.caught = false; p.roll = 0; p.rollCD = 0; p.facing = -1;
+    if (slow) k('ShiftLeft', true);
+    let rolled = false, dead = false, passed = false, f = 0;
+    for (; f < 120 && !dead && !passed; f++) {
+      if (!rolled && p.x - b.x < 60) { k('KeyA', true); k('KeyS', true); rolled = true; __tick(1); k('KeyS', false); }
+      else __tick(1);
+      dead = !!p.caught || g.state === 'dead'; passed = p.x < b.x - 12;
+    }
+    k('KeyA', false); k('ShiftLeft', false);
+    return { rolled, dead, passed, frames: f, rollLeft: +p.roll.toFixed(2), state: b.state };
+  }, slow); await page.close(); return r; };
+  const r1 = await roll(false), r2 = await roll(true);
+  check('rolling into his charge (the dash) kills Kit: no rolling through it at 1x or in slow time', r1.rolled && r1.dead && !r1.passed && r2.rolled && r2.dead && !r2.passed, { x1: r1, slow: r2 });
+}
+{ // ...and the way to beat the dash (Justin, Dec 5: "jump over or get on catwalk and jump over from there"): he runs bent
+  // low (BOSS.CHARGE_H), so a timed tall jump clears him; standing still on the floor or on a low catwalk dies.
+  const page = await open();
+  const trial = (o) => page.evaluate((o) => {
+    const g = __game, b = g.boss, p = g.player, k = (c, d) => window.dispatchEvent(new KeyboardEvent(d ? 'keydown' : 'keyup', { code: c }));
+    g.state = 'play'; g.readyT = 0; g.respawnFreeze = 0; g.staggerT = 0; p.caught = false; g.bullets.length = 0;
+    b.phase = 0; b.onLedge = null; b.y = b.ar.floorY; b.x = o.bx; b.dir = 1; b.facing = 1; b.state = 'charge'; b.t = 0; b.hits = 0;
+    p.x = o.kx; p.y = o.ky; p.vx = 0; p.vy = 0; p.invuln = 0; p.graceT = 0; p.idleGrace = 0; p.roll = 0; p.facing = -1; p.buffer = 0; p.coyote = 0;
+    __tick(1); // settle (grounded)
+    let pressed = false, dead = false, f = 0;
+    for (; f < 150 && !dead && b.state === 'charge'; f++) {
+      if (o.gap !== null && !pressed && p.x - b.x <= o.gap) { k('Space', true); pressed = true; }
+      __tick(1); dead = !!p.caught || g.state === 'dead';
+    }
+    k('Space', false); for (let i = 0; i < 20; i++) __tick(1);
+    return { dead, behind: p.x < b.x, frames: f };
+  }, o);
+  const floor = (gap) => trial({ bx: 60, kx: 300, ky: 240, gap }), cat = (gap) => trial({ bx: 160, kx: 64, ky: 216, gap: gap === null ? null : -gap });
+  const stand = await floor(null), standCat = await trial({ bx: 300, kx: 420, ky: 216, gap: null });
+  const fw = [], cw = [];
+  for (let gap = 0; gap <= 230; gap += 3) { if (!(await floor(gap)).dead) fw.push(gap); }
+  for (let gap = 0; gap <= 230; gap += 3) { const r = await trial({ bx: 300, kx: 420, ky: 216, gap }); if (!r.dead) cw.push(gap); }
+  const ms = (w) => Math.round(w.length * 3 / 340 * 1000); // press distances that work, as time at his dash speed
+  console.log('dash jump windows: floor', fw.length ? `${fw[0]}-${fw.at(-1)} px (${ms(fw)} ms)` : 'none', '| low catwalk', cw.length ? `${cw[0]}-${cw.at(-1)} px (${ms(cw)} ms)` : 'none');
+  check('standing in his dash dies: on the floor and on a low catwalk', stand.dead && standCat.dead, { stand, standCat });
+  check('a timed tall jump from the floor clears the dash: at least 60 ms of press timing works', ms(fw) >= 60, { works: fw, ms: ms(fw) });
+  check('a jump off a low catwalk clears it too, with more room', ms(cw) >= ms(fw), { works: cw, ms: ms(cw) });
   await page.close();
 }
 check('no page errors', errors.length === 0, errors.slice(0, 3));

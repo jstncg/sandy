@@ -49,7 +49,7 @@ export const FLOOR = {
         T(220, 320, 1, [150, 340]),
         T(440, 256, 1), SG(548, 288, -1, 4), T(590, 288, 1),
         T(650, 320, 1, [616, 684]), G(900, 256, -1, 3),
-        BR(1015, 288, 1), T(1056, 288, -1), SG(1260, 320, -1, 3), // Dec 4: the second brute (1120) is gone: two brutes together was a wall
+        BR(1015, 288, 1), T(1056, 288, -1), SG(1268, 320, -1, 3), // Dec 5 arc spacing: 1260 -> 1268, a full roll fits past the arc. Dec 4: the second brute (1120) is gone: two brutes together was a wall
         SG(820, 160, 1, 3), SG(1200, 160, -1),
       ],
       items: [], props: [],
@@ -66,8 +66,10 @@ export const FLOOR = {
       next: { x0: -8, y0: 160, x1: 8, y1: 208 },
       enemies: [
         T(252, 384, -1), SG(416, 352, 1, 3),
-        BR(540, 368, -1), T(580, 368, 1), SG(724, 336, -1, 3),
-        G(860, 304, -1, 4), SG(1060, 208, -1),
+        BR(540, 368, -1), T(580, 368, 1), SG(652, 336, -1, 3),
+        G(792, 304, -1, 4), SG(1060, 208, -1),
+        // Dec 5 arc spacing (Justin: roll through an arc, come out of the roll, then slash): the shotgunner (724) and gunman
+        // (860) stood just past the gantry arcs, too close for a roll to finish; both now hold the near end of their gantry
         // S12 (Dec 4 slow-time pass): the two wall lasers face each other across the floating platform, the second a
         // beat after the first: stand between and send each shot home in slow time.
         BR(700, 240, 1), G(820, 240, 1, 3), { ...laser('laser-3-3b', 612, 252, -1), lag: 0.15 },

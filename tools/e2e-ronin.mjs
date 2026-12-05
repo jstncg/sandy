@@ -24,7 +24,7 @@ const server = http.createServer((req, res) => { const p = path.join(root, decod
 const base = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 let fails = 0, checks = 0;
-const MIN_CHECKS = 34; // vacuous-truth guard
+const MIN_CHECKS = 35; // vacuous-truth guard
 const check = (name, pass, detail) => { checks++; if (pass !== true) { fails++; pass = false; } console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(detail)}`); };
 
 const HELPERS = () => {
@@ -47,7 +47,7 @@ const HELPERS = () => {
     __release();
     p.x = x; p.y = y ?? fy; p.vx = 0; p.vy = 0; p.graceT = 0; p.idleGrace = 0; p.invuln = o.invuln || 0; p.slashCD = 0; p.slash = null; p.roll = 0; p.rollCD = 0; p.facing = Math.sign(rx - x) || 1;
     r.x = rx; r.y = ry ?? fy; r.vx = 0; r.vy = 0; r.state = 'hunt'; r.t = 0; r.actT = o.actT ?? 0.4; r.sandeT = o.sande ?? 99; r.ghosts = []; r.opened = false; r.dropT = 0;
-    r.facing = Math.sign(x - rx) || -1; r.grounded = r.y === fy; r.airDashes = 0; r.climbT = 0; r.matched = false; r.stallT = 0; r.super = null;
+    r.facing = Math.sign(x - rx) || -1; r.grounded = r.y === fy; r.airDashes = 0; r.climbT = 0; r.matched = false; r.stallT = 0; r.super = null; r.upCut = false; r.upTop = null; r.upAim = null; r.upCD = 0;
     g.slow.on = false; g.slow.lock = false; g.slow.forced = false; g.slow.meter = 1; g.slow.k = 1; g.respawnFreeze = 0; g.hitstop = 0;
     __step(1); return { p, r, g };
   };
@@ -179,11 +179,28 @@ const kill = await ev(() => {
 check('his slash lunge kills Kit (a slice death)', kill.died && (!kill.cause || kill.cause === 'slice'), kill);
 const rs = await ev(() => { const g = __game; g.ronin.hits = 2; __step(30); __click(240, 200); for (let i = 0; i < 240 && g.state !== 'play'; i++) __step(1); __step(2); return { state: g.state, hits: g.ronin.hits, rstate: g.ronin.state }; });
 check('a death restarts the whole fight (no hits on him)', rs.state === 'play' && rs.hits === 0, rs);
+// Justin, Dec 5: "make him chase down the player more. so if the player is in the middle platform, don't just run at the
+// bottom. immediately jump up and slash ... that way it will be harder for the players to cheese". Kit stands still on a
+// catwalk; the Ronin starts on the floor (right under Kit, or 100 px off) and must cut him down by movement alone (no
+// anti-camping leap, no Sandevistan) within 1 s. Before Dec 5 he ran off to climb a side catwalk: 1.1 to 1.7 s to reach
+// the middle catwalk, longest from right under it.
+const chase = await ev(() => {
+  const out = [];
+  for (const [name, x, y] of [['high middle catwalk', 240, 160], ['high middle, near its edge', 200, 160], ['low left catwalk', 96, 200], ['low right catwalk', 400, 200]]) for (const off of [0, 100]) {
+    const g = __game; if (__dead()) { for (let i = 0; i < 400 && __dead(); i++) { if (g.state !== 'play' && i % 30 === 0) __click(240, 200); __step(1); } __step(60); g.readyT = 0; } // back from the last death, the fight restarted
+    const rx = x + (x < 240 ? off : -off) || x, { p, r } = __setup(x, y, rx, null, { actT: 0.4 }); const seen = new Set();
+    let n = -1; for (let i = 0; i < 120; i++) { p.x = x; p.y = y; p.vx = 0; p.vy = 0; p.grounded = true; __step(1); seen.add(__game.ronin.state); if (__dead()) { n = i; break; } }
+    out.push({ name, from: rx, secs: n < 0 ? null : +(n / 60).toFixed(2), states: [...seen].join(',') });
+  }
+  if (__dead()) { for (let i = 0; i < 400 && __dead(); i++) { if (__game.state !== 'play' && i % 30 === 0) __click(240, 200); __step(1); } __step(60); __game.readyT = 0; }
+  return out;
+});
+check('Kit standing on a catwalk above him: he jumps up and cuts Kit down within 1 s, by movement alone (no leap, no Sandevistan)', chase.every((c) => c.secs !== null && c.secs <= 1 && !/super|sande/.test(c.states)), chase);
 
 // 5. his Sandevistan, Kit misses the window (off, held from before, or too late): Kit never sees him move and dies
 const miss = await ev(() => {
   const out = {};
-  for (const mode of ['off', 'early', 'late', 'slow']) {
+  for (const mode of ['off', 'late', 'slow']) {
     const { r, g } = __setup(140, null, 330, null, { sande: mode === 'early' ? 99 : 0, actT: 0 });
     if (mode === 'early') { __key('ShiftLeft', true); __step(20); r.sandeT = 0; r.actT = 0; }
     let tell = 0; for (let i = 0; i < 90 && r.state !== 'sandeTell'; i++) __step(1);
@@ -200,8 +217,22 @@ const miss = await ev(() => {
   }
   return out;
 });
-check("missed window (off / held from before / pressed late): a 0.42 s tell, then he's through Kit and Kit dies when the 0.5 s window closes", ['off', 'early', 'late'].every((m) => !miss[m].matched && miss[m].tellSecs >= 0.37 && miss[m].tellSecs <= 0.47 && miss[m].diedAfter >= 0.45 && miss[m].diedAfter <= 0.56 && miss[m].jumped > 50), miss);
+check("missed window (off / pressed late): a 0.42 s tell, then he's through Kit and Kit dies when the 0.5 s window closes", ['off', 'late'].every((m) => !miss[m].matched && miss[m].tellSecs >= 0.37 && miss[m].tellSecs <= 0.47 && miss[m].diedAfter >= 0.45 && miss[m].diedAfter <= 0.56 && miss[m].jumped > 50), miss);
 check('a slow reaction (Shift 0.4 s after the tell starts) still makes the first window', miss.slow.matched, miss.slow);
+// Justin, Dec 5: "the ronin should never use his sandy when the user is in sandy ... the user needs to sandy then unsandy
+// then sandy in the span of 0.x seconds". His tell is due, but Kit is holding his own slow time: he waits, and flashes
+// blue only RONIN.SANDE_CLEAR s after Kit lets go.
+const held = await ev(() => {
+  const { r, g } = __setup(140, null, 330, null, { sande: 0, actT: 0, invuln: 99 });
+  __key('ShiftLeft', true); let during = 0, slowOn = 0;
+  for (let f = 0; f < 50; f++) { g.player.invuln = 99; __step(1); if (r.state === 'sandeTell') during++; if (g.slow.on) slowOn++; }
+  __key('ShiftLeft', false); let after = -1;
+  for (let f = 0; f < 120 && after < 0; f++) { g.player.invuln = 99; __step(1); if (r.state === 'sandeTell') after = f; }
+  for (let i = 0; i < 90; i++) { g.player.invuln = 99; __step(1); }
+  r.state = 'hunt'; r.t = 0; r.sandeT = 99; r.actT = 99; r.matched = false; g.player.invuln = 0;
+  return { slowOnFrames: slowOn, tellsWhileHeld: during, tellAfterRelease: +(after / 60).toFixed(2) };
+});
+check(`his blue flash never starts while Kit is in slow time; it waits ${RON.SANDE_CLEAR} s after Kit leaves it`, held.slowOnFrames >= 40 && held.tellsWhileHeld === 0 && held.tellAfterRelease >= RON.SANDE_CLEAR - 0.05 && held.tellAfterRelease <= RON.SANDE_CLEAR + 0.5, held); // + the world easing back to full speed
 
 // helpers for a matched round: wait for his tell, answer it, then run in and cut
 await ev(() => {
@@ -235,9 +266,11 @@ const rd = await ev(() => {
   const c1 = __chaseCut(); const rxCut = r.x, dazed = r.state === 'daze', hits1 = r.hits - h0;
   __step(10); const knock = Math.round(Math.abs(r.x - rxCut));
   const c2 = __chaseCut(); const pxHit = p.x, hits2 = r.hits - h0, st2 = r.state;
-  __step(20); const shoved = Math.round(Math.abs(p.x - pxHit)), slowAfter = g.slow.on, lock = g.slow.lock;
-  __key('ShiftLeft', false); __step(40);
-  return { matched, walk, k, c1, dazed, hits1, knock, c2, hits2, st2, shoved, slowAfter, lock, end: r.state, alive: !__dead() };
+  __step(20); const shoved = Math.round(Math.abs(p.x - pxHit)), slowAfter = g.slow.on, lock = g.slow.lock, alive = !__dead();
+  // Kit stands idle next to him after this, so he cuts Kit down (since Dec 5 he can't flash blue in the beat after Kit's
+  // slow ends, so he lunges); keep Kit safe so the next check starts alive
+  __key('ShiftLeft', false); for (let i = 0; i < 40; i++) { p.invuln = 99; __step(1); } p.invuln = 0;
+  return { matched, walk, k, c1, dazed, hits1, knock, c2, hits2, st2, shoved, slowAfter, lock, end: r.state, alive };
 });
 check('matched: he walks at Kit at a brisk pace (his run x 0.4) while the world crawls', rd.matched && rd.k <= 0.2 && rd.walk >= RON.WALK * 0.7 && rd.walk <= RON.WALK * 1.15, rd);
 check("Kit's first cut in the slow knocks him back dazed, and does no damage", rd.c1.to === 'daze' && rd.dazed && rd.hits1 === 0 && rd.knock >= 15, rd);

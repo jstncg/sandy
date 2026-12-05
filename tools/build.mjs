@@ -39,7 +39,11 @@ for (const a of order) {
     .replace(/^export function\s+([A-Za-z_$][\w$]*)/gm, (m, n) => { names.push(n); return 'function ' + n; })
     .replace(/^export const\s+(.*)$/gm, (m, rest) => {
       const code = rest.replace(/\/\/.*$/, '');
-      for (const k of code.matchAll(/(?:^|,)\s*([A-Za-z_$][\w$]*)\s*=/g)) names.push(k[1]);
+      // names declared at the top level of the line only: a default parameter inside an arrow's (...) is not an export
+      // (Dec 5: `export const f = (h, g = 1) =>` exported g, and the bundle died with "g is not defined")
+      let depth = 0, top = '';
+      for (const ch of code) { if ('([{'.includes(ch)) depth++; else if (')]}'.includes(ch)) depth--; else if (depth === 0) top += ch; }
+      for (const k of top.matchAll(/(?:^|,)\s*([A-Za-z_$][\w$]*)\s*=/g)) names.push(k[1]);
       return 'const ' + rest;
     });
   if (/^\s*(import|export)\b/m.test(src)) throw new Error('unsupported import/export form in ' + name);

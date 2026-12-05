@@ -589,16 +589,58 @@ function updateTurret(e, p, room, dt, events, bullets) {
 // ---------------------------------------------------------------------------------------------------------------
 // Guards: which slashes bounce off. Kit is "in front" when he is on the side the enemy faces (directly overhead
 // counts as behind, so jumping over a brute works).
-function inFront(e, p) {
-  const dx = p.x - e.x;
-  if (Math.abs(dx) < 3 && p.y < e.y - e.h + 4) return false;
-  return dx * e.facing >= -1;
+// Slash magnetism (Justin, Dec 5: "if ur super close to the enemy, just allow the character to just dash slightly forward
+// and hit the enemy ... they shouldn't be punished for just barely missing"). A new slash that would miss every man but
+// would reach one with Kit up to MAGNET.RANGE px further along the swing's side carries Kit there in MAGNET.SPEED px/s
+// (a few frames, inside the cut's live window). Never into a wall, a hazard (blue arcs) or off a ledge; not toward a
+// guarded front (that would only bounce); men only (bosses and the Ronin aren't in the list). Gate: tools/check-magnet.mjs.
+export const MAGNET = { RANGE: 14, SPEED: 300 };
+export function slashMagnet(p, enemies, room, hitFn) {
+  if (!p.slash || Math.abs(p.slash.dx) < 0.2) return null;
+  const live = enemies.filter((e) => !e.dead && e.kind !== 'turret');
+  if (live.some((e) => enemyHitBy(e, hitFn))) return null; // it lands already
+  const d = sign(p.slash.dx), x0 = p.x, hazardAt = (x) => (room.hazards || []).some((z) => !z.off && x + p.w / 2 > z.x && x - p.w / 2 < z.x + z.w && p.y > z.y && p.y - p.h < z.y + z.h);
+  let best = null;
+  for (let s = 1; s <= MAGNET.RANGE && !best; s++) {
+    const x = x0 + d * s;
+    if (overlapsSolid(room, x, p.y, p.w, p.h) || hazardAt(x) || (p.grounded && !onGround(room, { ...p, x }))) break; // nothing past a wall, an arc or an edge
+    p.x = x;
+    best = live.find((e) => sign(e.x - x0) === d && enemyHitBy(e, hitFn) && !slashBlockedBy(e, p)) ? { x, d } : null;
+  }
+  p.x = x0;
+  return best;
 }
+export function stepMagnet(p, room, dt) {
+  const m = p.magnet; if (!m) return;
+  const step = clamp(m.x - p.x, -MAGNET.SPEED * dt, MAGNET.SPEED * dt);
+  if (p.caught || !p.slash || moveX(room, p, step) || Math.abs(m.x - p.x) < 0.5) p.magnet = null;
+}
+
+// Roll-behind grace (Justin, Dec 5: "a more generous hitbox for rolling behind the enemy and hitting them"): once Kit
+// crosses to a guarded man's other side (a roll under or through him, a jump over), for BACKSTAB.GRACE s a cut from that
+// side counts as his back even if he has already turned round, and Kit counts as behind until he is BACKSTAB.OVERLAP px in
+// front of his centre (was 1 px behind it). main runs trackBackstab every frame before the slash step. Gate: tools/check-backstab.mjs.
+export const BACKSTAB = { GRACE: 0.45, OVERLAP: 2 };
+export function trackBackstab(enemies, p, dt) {
+  for (const e of enemies) {
+    if (e.dead || (e.kind !== 'brute' && e.kind !== 'parry')) continue;
+    e.backT = Math.max(0, (e.backT || 0) - dt);
+    const dx = p.x - e.x, side = Math.abs(dx) < 1 ? 0 : sign(dx);
+    if (side && e.kitSide && side !== e.kitSide && !p.caught && Math.abs(p.y - e.y) < e.h) { e.backT = BACKSTAB.GRACE; e.backSide = side; }
+    if (side) e.kitSide = side;
+  }
+}
+const backOpen = (e, p) => {
+  if (e.backT > 0 && sign(p.x - e.x) === e.backSide) return true; // he just got rolled past: that side is his back for a beat
+  const dx = p.x - e.x;
+  if (Math.abs(dx) < 3 && p.y < e.y - e.h + 4) return true;
+  return dx * e.facing < BACKSTAB.OVERLAP; // was < -1 (inFront): Kit overlapping his middle now counts as behind
+};
 // -> 'parry' | 'block' | null (null = the slash lands).
 export function slashBlockedBy(e, p) {
   if (!e || e.dead) return null;
-  if (e.kind === 'parry') return e.act === 'recover' || e.staggerT > 0 || !inFront(e, p) ? null : 'parry';
-  if (e.kind === 'brute') return !inFront(e, p) ? null : 'block'; // no front opening at all (Justin, Dec 3): slide under him and cut his back
+  if (e.kind === 'parry') return e.act === 'recover' || e.staggerT > 0 || backOpen(e, p) ? null : 'parry';
+  if (e.kind === 'brute') return backOpen(e, p) ? null : 'block'; // no front opening at all (Justin, Dec 3): slide under him and cut his back
   return null;
 }
 // Kit's slash bounced: shove him PARRY_PUSH px away, stagger him PARRY_STAGGER s (player.js freeze), end the slash.
@@ -626,7 +668,7 @@ export function slashEnemies(enemies, p, hitFn, room, events) {
     }
     // armoured wall guns break to a slash too (Justin, Dec 4 pm: "i should be able to slash it and itll break. it shouldnt be
     // deflect only"); a deflected shot still breaks any turret
-    if ((e.kind === 'brute' || (e.kind === 'parry' && !(e.staggerT > 0) && e.act !== 'recover')) && !inFront(e, p)) e.styleTag = 'BACKSTAB'; // read by main's score
+    if ((e.kind === 'brute' || (e.kind === 'parry' && !(e.staggerT > 0) && e.act !== 'recover')) && backOpen(e, p)) e.styleTag = 'BACKSTAB'; // read by main's score
     else if (e.kind !== 'turret' && e.state === 'patrol' && !e.hunt) e.styleTag = 'UNSEEN'; // he never knew Kit was there
     killEnemy(e, p.slash.dx, p.slash.dy, events, { cut: e.kind !== 'turret' });
   }
@@ -831,14 +873,35 @@ export function updateBullets(bullets, enemies, room, p, dt, events) {
 
 // hitFn(x, y, r) -> true if the point is inside Kit's slash. Returns how many bullets were sent back.
 // Pellets are skipped (too many to deflect, rec 12): roll through a shotgun blast.
-export function deflectBullets(bullets, hitFn, dx, dy, events) {
-  const n = Math.hypot(dx, dy) || 1, nx = dx / n, ny = dy / n;
+// Parry aim assist (Justin, Dec 5: "aiming perfectly is way too difficult and forces them to stand still"; "very
+// forgiving, like if ur mouse is in the general direction"). A returned shot flies at the living man in clear sight
+// whose direction is closest to the slash, within ASSIST.CONE degrees of it; its own shooter within ASSIST.SHOOTER
+// degrees (the whole half the slash faces) and ASSIST.BONUS degrees ahead of the rest. Nobody in the cone: the slash.
+export const ASSIST = { CONE: 75, SHOOTER: 90, BONUS: 20, RANGE: 420 };
+export function assistAim(b, nx, ny, targets, room) {
+  let best = null, bestScore = Infinity;
+  for (const e of targets || []) {
+    if (!e || e.dead) continue;
+    const tx = e.x, ty = e.y - (e.h || 20) * 0.55, vx = tx - b.x, vy = ty - b.y, d = Math.hypot(vx, vy);
+    if (d < 1 || d > ASSIST.RANGE) continue;
+    const ang = Math.acos(clamp((vx * nx + vy * ny) / d, -1, 1)) * 180 / Math.PI, own = e === b.from;
+    if (ang > (own ? ASSIST.SHOOTER : ASSIST.CONE)) continue;
+    if (room && !clearLine(room, b.x, b.y, tx, ty)) continue;
+    const score = ang - (own ? ASSIST.BONUS : 0);
+    if (score < bestScore) { bestScore = score; best = { x: vx / d, y: vy / d, e }; }
+  }
+  return best;
+}
+
+export function deflectBullets(bullets, hitFn, dx, dy, events, targets = null, room = null) {
+  const n = Math.hypot(dx, dy) || 1;
   let count = 0;
   for (const b of bullets) {
     if (b.owner !== 'enemy' || b.kind === 'throw' || b.kind === 'pellet') continue;
     if (!hitFn(b.x, b.y, 2)) continue;
-    const sp = Math.hypot(b.vx, b.vy) * ET.DEFLECT_MULT;
-    b.vx = nx * sp; b.vy = ny * sp; b.owner = 'player'; b.t = 0; b.deflected = true;
+    const sp = Math.hypot(b.vx, b.vy) * ET.DEFLECT_MULT, aim = assistAim(b, dx / n, dy / n, targets, room);
+    const nx = aim ? aim.x : dx / n, ny = aim ? aim.y : dy / n;
+    b.vx = nx * sp; b.vy = ny * sp; b.owner = 'player'; b.t = 0; b.deflected = true; b.assist = aim ? aim.e : null;
     events.push({ type: 'deflect', x: b.x, y: b.y });
     count++;
   }

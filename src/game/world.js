@@ -66,7 +66,11 @@ export function moveY(room, a, dy) {
         if (tileAt(room, tx, ty) === SOLID) { blocked = true; break; }
       }
     }
-    if (blocked) return true;
+    if (blocked) { // close the sub-pixel gap to the contact (a fast fall from a fractional y stopped 0.5 px above a floor, not grounded)
+      const c = s > 0 ? Math.floor((ny - 0.001) / TILE) * TILE : (Math.floor((ny - a.h) / TILE) + 1) * TILE + a.h;
+      if (s > 0 ? c > a.y && c <= ny : c < a.y && c >= ny) a.y = c;
+      return true;
+    }
     a.y = ny;
     remaining -= Math.abs(s);
   }
