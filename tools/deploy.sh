@@ -1,6 +1,6 @@
 #!/bin/bash
-# Build the single-file game, publish it to GitHub Pages (the gh-pages branch, one commit, replaced on every deploy)
-# and deploy the scoreboard API (worker/index.js) to its Cloudflare Worker. The first run also creates the D1 database "sandy-scores" and writes its id into
+# The game itself goes live on every push to main: GitHub Pages serves main's root as is. This script is for the
+# scoreboard API (worker/index.js): it checks Pages serves this commit, then deploys the API to its Cloudflare Worker. The first run also creates the D1 database "sandy-scores" and writes its id into
 # wrangler.toml (tables are made by the Worker on first use, so there is no migration step).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -13,8 +13,5 @@ if ! grep -q '^database_id' wrangler.toml; then
   node -e 'const fs=require("fs");const f="wrangler.toml";fs.writeFileSync(f,fs.readFileSync(f,"utf8").replace(/database_name = "sandy-scores"\n/,m=>m+"database_id = \""+process.argv[1]+"\"\n"))' "$ID"
   echo "scoreboard database: sandy-scores ($ID)"
 fi
-pub=$(mktemp -d); cp -R dist/. "$pub"; touch "$pub/.nojekyll"
-git -C "$pub" init -q -b gh-pages && git -C "$pub" add -A && git -C "$pub" commit -qm "Build $(git rev-parse --short HEAD)"
-git -C "$pub" push -qf https://github.com/jstncg/sandy gh-pages
-node tools/verify-live.mjs https://jstncg.github.io/sandy/ --tries 40 --wait 10000 # fails loudly if Pages doesn't serve this build
+node tools/verify-live.mjs https://jstncg.github.io/sandy/ # fails loudly if Pages doesn't serve this commit
 npx --yes wrangler@4 deploy # the API, and the redirect from sandy.ryulabs.co
