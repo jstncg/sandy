@@ -41,7 +41,17 @@ export function hash2(x, y) {
 export function startLoop(update, render, manual = false) {
   const STEP = 1 / 60;
   // Test mode: no real-time loop; tests advance exact frames with window.__step(n) (deterministic playthroughs).
-  if (manual) { window.__step = (n = 1) => { for (let i = 0; i < n; i++) update(STEP); render(0); }; window.__tick = (n = 1) => { for (let i = 0; i < n; i++) update(STEP); }; render(0); return; } // __tick: no render (fast sweeps)
+  // __step paints once on the next animation frame, not once per call: a software-GL paint costs ~80 ms against ~0.05 ms
+  // for a simulation step, so painting every stepped frame made the suites 10x slower. Screenshots wait for that frame.
+  // Reading something the paint writes (game.teach, game.paintMs) inside the same evaluate needs __render() first.
+  if (manual) {
+    let queued = false;
+    const paint = () => { queued = false; render(0); };
+    window.__render = () => render(0);
+    window.__step = (n = 1) => { for (let i = 0; i < n; i++) update(STEP); if (!queued) { queued = true; requestAnimationFrame(paint); } };
+    window.__tick = (n = 1) => { for (let i = 0; i < n; i++) update(STEP); };
+    render(0); return;
+  }
   let acc = 0, last = performance.now();
   const frameTimes = [];
   // ?fps: a frame meter in the corner (frame interval over the last 240 frames: mean, p95, worst, and how many took

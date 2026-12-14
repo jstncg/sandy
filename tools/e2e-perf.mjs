@@ -35,13 +35,13 @@ const r = await page.evaluate(() => {
       if (f % 40 === 0) k('KeyW', true); if (f % 40 === 20) k('KeyW', false);
       const right = Math.floor(f / 50) % 2 === 0; k('KeyD', right); k('KeyA', !right);
       g.slow.meter = 1;
-      __step(1); ms.push(g.paintMs);
+      __step(1); __render(); ms.push(g.paintMs);
     }
     return ms.slice(-200);
   };
   const slowMs = run(true, 700);
   const trail = p.ghosts.length, slowOn = g.slow.on && !p.caught && g.state === 'play';
-  const same = (n) => { const a = []; for (let i = 0; i < n; i++) { __step(0); a.push(g.paintMs); } return q(a, 0.5); };
+  const same = (n) => { const a = []; for (let i = 0; i < n; i++) { __render(); a.push(g.paintMs); } return q(a, 0.5); };
   const withTrail = same(30); const gh = p.ghosts; p.ghosts = []; const noTrail = same(30); p.ghosts = gh;
   const tapeGhosts = g.rec && g.rec.frames.length ? Math.max(...g.rec.frames.slice(-60).map((f) => (f.p.ghosts || []).length)) : -1;
   const cursor = document.getElementById('game').style.cursor || '';
