@@ -43,7 +43,7 @@ export function startLoop(update, render, manual = false) {
   // Test mode: no real-time loop; tests advance exact frames with window.__step(n) (deterministic playthroughs).
   // __step paints once on the next animation frame, not once per call: a software-GL paint costs ~80 ms against ~0.05 ms
   // for a simulation step, so painting every stepped frame made the suites 10x slower. Screenshots wait for that frame.
-  // Reading something the paint writes (game.teach, game.paintMs) inside the same evaluate needs __render() first.
+  // Reading something the paint writes (game.teach, game.paintMs, the HUD layer) inside the same evaluate needs __render() first.
   if (manual) {
     let queued = false;
     const paint = () => { queued = false; render(0); };
