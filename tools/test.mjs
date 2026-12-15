@@ -1,5 +1,5 @@
 // One entry point for every check, so no doc has to list which tests to run.
-//   node tools/test.mjs            lint + build + the core suites (CORE below), ~5-10 min on software GL
+//   node tools/test.mjs            lint + build + the core suites (CORE below), about a minute on software GL
 //   node tools/test.mjs --all      every tools/e2e-*.mjs and tools/check-*.mjs
 //   node tools/test.mjs e2e-pits   only the named suites (lint and build always run first)
 //   node tools/test.mjs --list     list suites without running

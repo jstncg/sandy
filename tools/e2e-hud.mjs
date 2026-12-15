@@ -19,7 +19,7 @@ async function open(q) {
   await page.waitForFunction(() => window.__game && window.__step && window.__hud);
   await page.evaluate(() => {
     // rows of the HUD layer holding a colour (within 6 per channel), as [min, max]
-    window.__rowsOf = (c) => { const L = __hud, A = L.albedo; let lo = 999, hi = -1; for (let y = 0; y < L.bh; y++) for (let x = 0; x < L.bw; x++) { const i = (y * L.bw + x) * 4; if (A[i + 3] > 0 && Math.abs(A[i] - c[0]) < 7 && Math.abs(A[i + 1] - c[1]) < 7 && Math.abs(A[i + 2] - c[2]) < 7) { lo = Math.min(lo, y); hi = Math.max(hi, y); } } return hi < 0 ? null : [lo, hi]; };
+    window.__rowsOf = (c) => { __render(); const L = __hud, A = L.albedo; let lo = 999, hi = -1; for (let y = 0; y < L.bh; y++) for (let x = 0; x < L.bw; x++) { const i = (y * L.bw + x) * 4; if (A[i + 3] > 0 && Math.abs(A[i] - c[0]) < 7 && Math.abs(A[i + 1] - c[1]) < 7 && Math.abs(A[i + 2] - c[2]) < 7) { lo = Math.min(lo, y); hi = Math.max(hi, y); } } return hi < 0 ? null : [lo, hi]; };
   });
   return page;
 }
